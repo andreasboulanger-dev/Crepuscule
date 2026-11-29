@@ -2665,6 +2665,17 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     top: calc(68px + env(safe-area-inset-top, 0px)) !important;
   }
 
+  /* Même spécificité (1,0,2) que main > section:not(#view-tree) pour décaler TOUTES les pages sous la Dynamic Island */
+  main > section:not(#view-tree) {
+    padding-top: calc(72px + env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #view-search,
+  main > section#view-search:not(#view-tree) {
+    padding-top: calc(88px + env(safe-area-inset-top, 0px)) !important;
+  }
+
   #macos-toast {
     bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
   }
@@ -2710,12 +2721,57 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
-  /* Toolbar mobile compacte et centrée */
+  /* Toolbar mobile compacte : titre en flex naturel pour ne jamais chevaucher les boutons < > ou Recherche */
   #toolbar-sidebar-spacer,
   #toolbar-sidebar-spacer.is-pinned {
-    width: 12px !important;
-    min-width: 12px !important;
-    max-width: 12px !important;
+    width: 10px !important;
+    min-width: 10px !important;
+    max-width: 10px !important;
+  }
+
+  #toolbar-center-title-wrapper,
+  #toolbar-sidebar-spacer.is-pinned ~ #toolbar-center-title-wrapper {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    transform: none !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    overflow: hidden !important;
+    padding: 0 4px !important;
+  }
+
+  #center-toolbar-tab-title {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    font-size: 14px !important;
+  }
+
+  #title-main-word {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #title-breadcrumb {
+    min-width: 0 !important;
+    flex-shrink: 1 !important;
+  }
+
+  #title-sub-word {
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* Supprime le double backdrop-filter imbriqué sur iOS WebKit pour des icônes parfaitement nettes */
+  .liquid-toolbar .macos-round-btn,
+  .liquid-toolbar .macos-nav-pill,
+  .liquid-toolbar .apple-toolbar-search {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 
   /* Panneau Paramètres adapté à la largeur iPhone */
