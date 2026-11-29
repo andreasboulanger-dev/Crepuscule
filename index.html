@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.7"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.23" />
+  <link rel="stylesheet" href="styles.css?v=2026.26" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col select-none">
 
@@ -51,7 +51,7 @@
       <!-- Spacer dynamique synchronisé avec le panneau latéral (92px détaché / 268px ancré) -->
       <div id="toolbar-sidebar-spacer" class="shrink-0 pointer-events-none" aria-hidden="true"></div>
 
-      <!-- GAUCHE : Bouton Panneau Gauche + Contrôle de Navigation Précédent/Suivant Fusionné (Apple HIG Finder Pill) -->
+      <!-- GAUCHE : Bouton Panneau Gauche (desktop) + Contrôle de Navigation Précédent/Suivant Fusionné (Apple HIG Finder Pill) -->
       <div class="flex items-center gap-2">
         <button id="btn-drawer-toggle" onclick="toggleSidebar(event)" title="Afficher le panneau latéral" class="macos-round-btn shrink-0" aria-label="Afficher ou masquer le panneau latéral">
           <i id="btn-drawer-toggle-icon" data-lucide="panel-left" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
@@ -107,14 +107,76 @@
     <div id="toolbar-history-menu" class="liquid-macos-menu" style="transform-origin: top left; right: auto;"></div>
 
     <!-- =================================================================== -->
+    <!-- BARRE DE RECHERCHE FLOTTANTE SOUS LA TOOLBAR (MOBILE — APPLE SPORTS) -->
+    <!-- =================================================================== -->
+    <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print" aria-hidden="true">
+      <div class="mobile-search-bar-pill">
+        <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
+        <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
+               oninput="handleToolbarSearchInput(this.value)"
+               onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
+        <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Fermer" aria-label="Fermer la recherche">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+    <!-- =================================================================== -->
     <!-- MENU CONTEXTUEL 3 POINTS LIQUID GLASS (PORTAL HORS DU HEADER)       -->
     <!-- =================================================================== -->
     <div id="toolbar-more-menu" class="liquid-macos-menu">
-      <!-- En-tête : Session / Arbre actif -->
-      <button type="button" id="toolbar-menu-active-tree" onclick="handleToolbarMenuAction('settings')" onmouseenter="closeExportSubmenu()" class="w-full text-left px-3 py-2 rounded-[8px] hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-[#86868B] leading-tight">Arbre actif</div>
-        <div id="toolbar-menu-tree-name" class="text-[13px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate mt-0.5">Arbre principal</div>
-      </button>
+      <!-- En-tête : Logo + Nom de l'arbre actif + Bouton Paramètres (style Apple Sports sur mobile) -->
+      <div id="toolbar-menu-active-tree" class="toolbar-menu-header-row">
+        <button type="button" onclick="handleToolbarMenuAction('settings')" onmouseenter="closeExportSubmenu()" class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
+          <img src="Logo.png" alt="" class="toolbar-menu-avatar shrink-0" />
+          <div class="min-w-0 flex-1">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-[#86868B] leading-tight">Arbre actif</div>
+            <div id="toolbar-menu-tree-name" class="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate mt-0.5">Arbre principal</div>
+          </div>
+        </button>
+        <button type="button" onclick="handleToolbarMenuAction('settings')" title="Paramètres" aria-label="Paramètres" class="toolbar-menu-gear-btn shrink-0 cursor-pointer">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Pilule Rechercher + Navigation du panneau gauche (style Apple Sports sur mobile / iPhone) -->
+      <div class="mobile-toolbar-nav-section">
+        <button type="button" onclick="openMobileToolbarSearch()" class="mobile-menu-search-pill">
+          <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
+          <span>Rechercher</span>
+        </button>
+
+        <div class="space-y-0.5 mt-2">
+          <button type="button" onclick="closeToolbarMoreMenu(); openOcrModal();" class="liquid-macos-menu-item font-semibold">
+            <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
+            <span>Saisir un acte</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('dashboard');" class="liquid-macos-menu-item">
+            <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+            <span>Tableau de bord</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('search');" class="liquid-macos-menu-item">
+            <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
+            <span>Recherche</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('tree');" class="liquid-macos-menu-item">
+            <i data-lucide="git-fork" class="w-4 h-4 shrink-0"></i>
+            <span>Mon Arbre</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('sources');" class="liquid-macos-menu-item">
+            <i data-lucide="archive" class="w-4 h-4 shrink-0"></i>
+            <span>Sources & Preuves</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('tools');" class="liquid-macos-menu-item">
+            <i data-lucide="wrench" class="w-4 h-4 shrink-0"></i>
+            <span>Outils & Utilitaires</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('analysis');" class="liquid-macos-menu-item">
+            <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
+            <span>Analyse</span>
+          </button>
+        </div>
+      </div>
 
       <!-- Séparateur discret -->
       <div class="liquid-macos-menu-divider"></div>
@@ -208,12 +270,12 @@
               <span class="sb-label text-[13px] font-semibold">Tableau de bord</span>
             </button>
 
-            <!-- 2. RECHERCHE & ARCHIVES -->
-            <button onclick="switchView('search')" id="nav-search" title="Recherche & Archives" class="sb-nav-btn nav-item cursor-pointer">
+            <!-- 2. RECHERCHE -->
+            <button onclick="switchView('search')" id="nav-search" title="Recherche" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box">
                 <i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i>
               </div>
-              <span class="sb-label text-[13px] font-medium">Recherche & Archives</span>
+              <span class="sb-label text-[13px] font-medium">Recherche</span>
             </button>
 
             <!-- 3. MON ARBRE -->
@@ -3277,7 +3339,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.35"></script>
+  <script src="app.js?v=2026.37"></script>
   <script>
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}

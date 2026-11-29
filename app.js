@@ -764,7 +764,7 @@ function getNavStateLabel(state) {
   if (!state) return 'Tableau de bord';
   const tabTitles = {
     dashboard: "Tableau de bord",
-    search: "Recherche & Archives",
+    search: "Recherche",
     tree: "Mon Arbre",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",
@@ -1243,6 +1243,34 @@ function closeToolbarMoreMenu() {
   }
 }
 
+function openMobileToolbarSearch() {
+  closeToolbarMoreMenu();
+  const bar = document.getElementById('mobile-toolbar-search-bar');
+  const inp = document.getElementById('mobile-toolbar-search-input');
+  if (!bar) return;
+  bar.classList.add('is-open');
+  bar.setAttribute('aria-hidden', 'false');
+  if (inp) {
+    setTimeout(() => { inp.focus(); }, 60);
+  }
+}
+
+function closeMobileToolbarSearch() {
+  const bar = document.getElementById('mobile-toolbar-search-bar');
+  const inp = document.getElementById('mobile-toolbar-search-input');
+  if (bar) {
+    bar.classList.remove('is-open');
+    bar.setAttribute('aria-hidden', 'true');
+  }
+  if (inp) {
+    inp.value = '';
+    inp.blur();
+  }
+}
+
+window.openMobileToolbarSearch = openMobileToolbarSearch;
+window.closeMobileToolbarSearch = closeMobileToolbarSearch;
+
 function handleToolbarMenuAction(action) {
   closeToolbarMoreMenu();
   if (action === 'import') {
@@ -1534,7 +1562,7 @@ function updateSearchToolbarTitle(subTitle = '') {
   const subWord = document.getElementById('title-sub-word');
   if (!mainWord || !breadcrumb || !subWord) return;
 
-  mainWord.textContent = "Recherche & Archives";
+  mainWord.textContent = "Recherche";
 
   if (!subTitle) {
     breadcrumb.classList.remove('opacity-100', 'max-w-[320px]');
@@ -1638,7 +1666,7 @@ function switchView(viewName, addToHistory = true) {
   // Titres pour la barre d'outils Apple macOS Liquid Glass
   const tabTitles = {
     dashboard: "Tableau de bord",
-    search: "Recherche & Archives",
+    search: "Recherche",
     tree: "Mon Arbre",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",

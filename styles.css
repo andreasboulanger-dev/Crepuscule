@@ -2681,7 +2681,195 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   }
 }
 
+/* Navigation du panneau gauche dans le menu ••• : visible uniquement sur mobile (<= 768px) */
+.mobile-toolbar-nav-section {
+  display: none;
+}
+
+.toolbar-menu-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+
+.toolbar-menu-avatar {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  object-fit: contain;
+  background: rgba(0, 0, 0, 0.06);
+  padding: 4px;
+}
+
+html.dark .toolbar-menu-avatar {
+  background: rgba(255, 255, 255, 0.12);
+  filter: invert(1);
+}
+
+.toolbar-menu-gear-btn {
+  display: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  background: rgba(0, 0, 0, 0.05);
+  transition: background-color 0.15s ease;
+}
+
+html.dark .toolbar-menu-gear-btn {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+/* Barre de recherche flottante sous la toolbar (mobile, style Apple Sports) */
+.mobile-search-bar-overlay {
+  display: none;
+  position: fixed;
+  top: calc(68px + env(safe-area-inset-top, 0px));
+  left: 16px;
+  right: 16px;
+  z-index: 45;
+  opacity: 0;
+  transform: translateY(-8px) scale(0.98);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mobile-search-bar-overlay.is-open {
+  display: block;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.mobile-search-bar-pill {
+  height: 44px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(0, 0, 0, 0.09);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+}
+
+html.dark .mobile-search-bar-pill {
+  background: rgba(38, 38, 42, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.mobile-search-bar-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 16px;
+  color: #1D1D1F;
+}
+
+html.dark .mobile-search-bar-input {
+  color: #F5F5F7;
+}
+
+.mobile-search-bar-input::placeholder {
+  color: #86868B;
+}
+
+.mobile-search-bar-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.08);
+  color: #1D1D1F;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+html.dark .mobile-search-bar-close {
+  background: rgba(255, 255, 255, 0.14);
+  color: #F5F5F7;
+}
+
 @media (max-width: 768px) {
+  #btn-drawer-toggle,
+  #toolbar-search-box {
+    display: none !important;
+  }
+
+  .mobile-toolbar-nav-section {
+    display: block;
+  }
+
+  .toolbar-menu-avatar {
+    display: block;
+  }
+
+  .toolbar-menu-gear-btn {
+    display: flex;
+  }
+
+  /* Popover style Apple Sports iOS 26/27 Liquid Glass */
+  #toolbar-more-menu {
+    width: 264px !important;
+    min-width: 264px !important;
+    padding: 12px !important;
+    border-radius: 26px !important;
+    max-height: calc(100dvh - 110px - env(safe-area-inset-top, 0px)) !important;
+    overflow-y: auto !important;
+    -webkit-backdrop-filter: blur(32px) saturate(190%) !important;
+    backdrop-filter: blur(32px) saturate(190%) !important;
+  }
+
+  html.dark #toolbar-more-menu {
+    background: rgba(34, 34, 38, 0.84) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 24px 60px rgba(0, 0, 0, 0.65) !important;
+  }
+
+  .mobile-menu-search-pill {
+    width: 100%;
+    height: 40px;
+    margin-top: 8px;
+    padding: 0 14px;
+    border-radius: 9999px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 500;
+    color: #1D1D1F;
+    background: rgba(0, 0, 0, 0.06);
+    border: 1px solid rgba(0, 0, 0, 0.06);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+
+  html.dark .mobile-menu-search-pill {
+    color: #F5F5F7;
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  #toolbar-more-menu .liquid-macos-menu-item {
+    padding: 9px 12px !important;
+    gap: 12px !important;
+    font-size: 15px !important;
+    border-radius: 12px !important;
+  }
+
   /* Sur mobile : le panneau gauche est un tiroir masqué par défaut (s'ouvre via le bouton toolbar) */
   #sidebar-slot,
   #sidebar-slot.is-pinned {
@@ -2769,7 +2957,8 @@ html.dark #view-search::-webkit-scrollbar-thumb {
 
   /* Proportions & Progressive Blur natifs iOS 26/27 (identique à Apple Santé) */
   .liquid-toolbar {
-    height: calc(60px + env(safe-area-inset-top, 0px)) !important;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
+    height: calc(64px + env(safe-area-inset-top, 0px)) !important;
     background: transparent !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
@@ -2848,18 +3037,21 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     stroke-width: 1.95 !important;
   }
 
-  /* Boutons ronds Liquid Glass iOS 26/27 nets (sans double flou puisque la barre parente n'est plus floutée) */
+  /* Boutons ronds nets : pas de 2e backdrop-filter sur la couche ::before (évite le flou WebKit iOS) */
   .liquid-toolbar .macos-round-btn,
   .liquid-toolbar .macos-nav-pill,
   .liquid-toolbar .apple-toolbar-search {
-    -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-    backdrop-filter: blur(20px) saturate(180%) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.82) !important;
+    border: 1px solid rgba(0, 0, 0, 0.08) !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06) !important;
   }
 
   html.dark .liquid-toolbar .macos-round-btn,
   html.dark .liquid-toolbar .macos-nav-pill,
   html.dark .liquid-toolbar .apple-toolbar-search {
-    background: rgba(44, 44, 46, 0.72) !important;
+    background: rgba(44, 44, 46, 0.80) !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
   }
