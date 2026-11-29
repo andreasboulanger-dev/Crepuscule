@@ -2627,3 +2627,100 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   .no-print { display: none !important; }
   body { background: #fff !important; color: #000 !important; }
 }
+
+/* ==========================================================================
+   iOS / iPhone Dynamic Island Safe Areas & Mobile Drawer (Zero Desktop Impact)
+   - Desktop: env(safe-area-inset-*) == 0px, @media (max-width: 768px) inactive.
+   - iPhone / iPad PWA standalone: respects Dynamic Island & Home Indicator.
+   ========================================================================== */
+@supports (padding-top: env(safe-area-inset-top)) {
+  body {
+    height: 100dvh;
+  }
+
+  .liquid-toolbar {
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+    height: calc(56px + env(safe-area-inset-top, 0px)) !important;
+  }
+
+  #toolbar-center-title-wrapper {
+    top: calc(env(safe-area-inset-top, 0px) + 28px) !important;
+  }
+
+  #left-sidebar {
+    top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #right-settings-sidebar {
+    top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  #search-hig-spacing-toggle {
+    top: calc(68px + env(safe-area-inset-top, 0px)) !important;
+  }
+
+  #macos-toast {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Sur mobile : le panneau gauche est un tiroir masqué par défaut (s'ouvre via le bouton toolbar) */
+  #sidebar-slot,
+  #sidebar-slot.is-pinned {
+    width: 0 !important;
+    min-width: 0 !important;
+    max-width: 0 !important;
+  }
+
+  #left-sidebar {
+    position: fixed !important;
+    left: calc(12px + env(safe-area-inset-left, 0px)) !important;
+    width: 240px !important;
+    transform: translateX(calc(-100% - 28px));
+    opacity: 0;
+    pointer-events: none;
+    z-index: 60 !important;
+    transition: transform 0.34s cubic-bezier(0.16, 1, 0.3, 1),
+                opacity 0.24s ease !important;
+  }
+
+  #left-sidebar.is-expanded {
+    transform: translateX(0) !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+
+  /* Empêche le collage :hover sur écran tactile */
+  #left-sidebar:not(.is-expanded):hover {
+    transform: translateX(calc(-100% - 28px)) !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* Contenu principal plein écran sous la toolbar + Dynamic Island */
+  main > section {
+    padding-top: calc(68px + env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* Toolbar mobile compacte et centrée */
+  #toolbar-sidebar-spacer,
+  #toolbar-sidebar-spacer.is-pinned {
+    width: 12px !important;
+    min-width: 12px !important;
+    max-width: 12px !important;
+  }
+
+  /* Panneau Paramètres adapté à la largeur iPhone */
+  #right-settings-sidebar {
+    width: min(320px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px) !important;
+  }
+}

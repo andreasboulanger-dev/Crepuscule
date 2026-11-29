@@ -1595,6 +1595,14 @@ function switchView(viewName, addToHistory = true) {
 
   currentView = viewName;
 
+  // Sur mobile (iPhone/Android), refermer automatiquement le tiroir latéral après sélection d'un onglet
+  if (typeof window !== 'undefined' && window.innerWidth <= 768 && typeof setSidebarState === 'function') {
+    const sb = document.getElementById('left-sidebar');
+    if (sb && sb.classList.contains('is-expanded')) {
+      setSidebarState('compact', false);
+    }
+  }
+
   if (addToHistory) {
     const sub = (viewName === 'analysis') ? (analysisSubView || 'overview') : undefined;
     if (viewName === 'search' && !autoOpenPersonId && typeof returnToSearchHome === 'function') {
