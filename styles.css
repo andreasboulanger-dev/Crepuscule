@@ -2746,7 +2746,8 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     min-width: 0 !important;
     max-width: 100% !important;
     overflow: hidden !important;
-    font-size: 14px !important;
+    font-size: 17px !important;
+    font-weight: 600 !important;
   }
 
   #title-main-word {
@@ -2766,17 +2767,149 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     text-overflow: ellipsis !important;
   }
 
-  /* Supprime le double backdrop-filter imbriqué sur iOS WebKit pour des icônes parfaitement nettes */
+  /* Proportions & Progressive Blur natifs iOS 26/27 (identique à Apple Santé) */
+  .liquid-toolbar {
+    height: calc(60px + env(safe-area-inset-top, 0px)) !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
+  }
+
+  html.dark .liquid-toolbar {
+    background: transparent !important;
+    border-bottom: none !important;
+    box-shadow: none !important;
+  }
+
+  .liquid-toolbar::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: -16px;
+    pointer-events: none;
+    z-index: 0;
+    background: linear-gradient(to bottom, rgba(245, 245, 247, 0.55) 0%, rgba(245, 245, 247, 0.22) 58%, rgba(245, 245, 247, 0) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
+  }
+
+  html.dark .liquid-toolbar::before {
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.22) 58%, rgba(0, 0, 0, 0) 100%);
+  }
+
+  .liquid-toolbar > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  .liquid-toolbar .macos-round-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .liquid-toolbar .macos-nav-pill {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .liquid-toolbar .macos-nav-pill.is-fused {
+    width: 89px !important;
+  }
+
+  .liquid-toolbar .macos-nav-pill-btn {
+    width: 44px !important;
+    min-width: 44px !important;
+  }
+
+  .liquid-toolbar .apple-toolbar-search {
+    height: 44px !important;
+  }
+
+  .liquid-toolbar .apple-toolbar-search:not(.is-expanded) {
+    width: 44px !important;
+  }
+
+  #btn-toolbar-search-icon {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .liquid-toolbar .macos-round-btn svg,
+  .liquid-toolbar .macos-nav-pill-btn svg,
+  #btn-toolbar-search-icon svg {
+    width: 21px !important;
+    height: 21px !important;
+    stroke-width: 1.95 !important;
+  }
+
+  /* Boutons ronds Liquid Glass iOS 26/27 nets (sans double flou puisque la barre parente n'est plus floutée) */
   .liquid-toolbar .macos-round-btn,
   .liquid-toolbar .macos-nav-pill,
   .liquid-toolbar .apple-toolbar-search {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+    -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+    backdrop-filter: blur(20px) saturate(180%) !important;
+  }
+
+  html.dark .liquid-toolbar .macos-round-btn,
+  html.dark .liquid-toolbar .macos-nav-pill,
+  html.dark .liquid-toolbar .apple-toolbar-search {
+    background: rgba(44, 44, 46, 0.72) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
   }
 
   /* Panneau Paramètres adapté à la largeur iPhone */
   #right-settings-sidebar {
     width: min(320px, calc(100vw - 24px)) !important;
     max-width: calc(100vw - 24px) !important;
+  }
+}
+
+/* ==========================================================================
+   Cartes Enquête (Naissance, Mariage, Décès, Autre) — Style Apple Santé
+   Surface mate unie (sans Liquid Glass, sans flou, sans bordure brillante)
+   ========================================================================== */
+#enquete-pills-container .macos-morph-capsule,
+#enquete-pills-container .macos-morph-capsule:hover,
+#enquete-pills-container .macos-morph-capsule.is-expanded,
+#enquete-pills-container .macos-morph-capsule.is-locked {
+  background: #FFFFFF !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: 1px solid rgba(0, 0, 0, 0.05) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+
+#enquete-pills-container .macos-morph-capsule.is-expanded {
+  border-radius: 22px !important;
+}
+
+html.dark #enquete-pills-container .macos-morph-capsule,
+html.dark #enquete-pills-container .macos-morph-capsule:hover,
+html.dark #enquete-pills-container .macos-morph-capsule.is-expanded,
+html.dark #enquete-pills-container .macos-morph-capsule.is-locked {
+  background: #1C1C1E !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light) #enquete-pills-container .macos-morph-capsule,
+  html:not(.light) #enquete-pills-container .macos-morph-capsule:hover,
+  html:not(.light) #enquete-pills-container .macos-morph-capsule.is-expanded,
+  html:not(.light) #enquete-pills-container .macos-morph-capsule.is-locked {
+    background: #1C1C1E !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
   }
 }

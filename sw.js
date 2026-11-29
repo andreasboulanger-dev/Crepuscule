@@ -4,14 +4,14 @@
    - Never caches /api/* or /media/* (preserves live local app.py workflow).
    - Uses network-first with cache fallback so updates appear immediately.
    ========================================================================== */
-const CACHE_NAME = 'lignee-pro-v2026.12';
+const CACHE_NAME = 'lignee-pro-v2026.16';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.8',
-  './styles.css?v=2026.19',
+  './styles.css?v=2026.23',
   './sf-icons.js?v=2026.7',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
