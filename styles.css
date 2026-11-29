@@ -2634,6 +2634,12 @@ html.dark #view-search::-webkit-scrollbar-thumb {
    - iPhone / iPad PWA standalone: respects Dynamic Island & Home Indicator.
    ========================================================================== */
 @supports (padding-top: env(safe-area-inset-top)) {
+  html,
+  body {
+    touch-action: manipulation;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
     height: 100dvh;
   }
@@ -2728,21 +2734,23 @@ html.dark .toolbar-menu-gear-btn {
 
 /* Barre de recherche flottante sous la toolbar (mobile, style Apple Sports) */
 .mobile-search-bar-overlay {
-  display: none;
   position: fixed;
   top: calc(68px + env(safe-area-inset-top, 0px));
   left: 16px;
   right: 16px;
   z-index: 45;
   opacity: 0;
-  transform: translateY(-8px) scale(0.98);
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.97);
   pointer-events: none;
-  transition: opacity 0.22s ease, transform 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 0.24s ease,
+              transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+              visibility 0.28s ease;
 }
 
 .mobile-search-bar-overlay.is-open {
-  display: block;
   opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
   pointer-events: auto;
 }
@@ -2903,10 +2911,19 @@ html.dark .mobile-search-bar-close {
     pointer-events: none !important;
   }
 
-  /* Contenu principal plein écran sous la toolbar + Dynamic Island */
-  main > section {
-    padding-top: calc(68px + env(safe-area-inset-top, 0px)) !important;
-    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px)) !important;
+  /* Contenu principal plein écran sous la toolbar + Dynamic Island (descend fluidement quand la barre de recherche mobile s'ouvre) */
+  main > section:not(#view-tree),
+  #view-search {
+    transition: padding-top 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  body.mobile-search-open main > section:not(#view-tree) {
+    padding-top: calc(128px + env(safe-area-inset-top, 0px)) !important;
+  }
+
+  body.mobile-search-open #view-search,
+  body.mobile-search-open main > section#view-search:not(#view-tree) {
+    padding-top: calc(144px + env(safe-area-inset-top, 0px)) !important;
   }
 
   /* Toolbar mobile compacte : titre en flex naturel pour ne jamais chevaucher les boutons < > ou Recherche */
@@ -3056,6 +3073,17 @@ html.dark .mobile-search-bar-close {
     box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
   }
 
+  /* Empêche le zoom automatique d'iOS Safari au focus des champs texte (< 16px) */
+  input[type="text"],
+  input[type="search"],
+  input[type="password"],
+  input[type="number"],
+  input[type="email"],
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+
   /* Panneau Paramètres adapté à la largeur iPhone */
   #right-settings-sidebar {
     width: min(320px, calc(100vw - 24px)) !important;
@@ -3064,44 +3092,104 @@ html.dark .mobile-search-bar-close {
 }
 
 /* ==========================================================================
-   Cartes Enquête (Naissance, Mariage, Décès, Autre) — Style Apple Santé
-   Surface mate unie (sans Liquid Glass, sans flou, sans bordure brillante)
+   Cartes Enquête (Naissance, Mariage, Décès, Autre) — Liste Groupée Apple Santé
+   Fond OLED noir (#000000) + carte mate (#1C1C1E) sans bordure + filets en retrait (18px)
    ========================================================================== */
+#enquete-pills-container {
+  background: #FFFFFF !important;
+  border: none !important;
+  border-radius: 26px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
+  gap: 0 !important;
+  padding: 2px 0 !important;
+  overflow: visible !important;
+}
+
+#enquete-pills-container > .macos-pill-slot {
+  position: relative;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-top: none !important;
+}
+
+/* Filet séparateur en retrait (inset 18px gauche/droite) identique à Apple Santé */
+#enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Hauteur de ligne généreuse style iOS (52px) */
+#enquete-pills-container .macos-morph-capsule > div:first-child {
+  min-height: 52px !important;
+  height: 52px !important;
+}
+
 #enquete-pills-container .macos-morph-capsule,
 #enquete-pills-container .macos-morph-capsule:hover,
 #enquete-pills-container .macos-morph-capsule.is-expanded,
 #enquete-pills-container .macos-morph-capsule.is-locked {
-  background: #FFFFFF !important;
+  background: transparent !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  border: 1px solid rgba(0, 0, 0, 0.05) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
 }
 
-#enquete-pills-container .macos-morph-capsule.is-expanded {
-  border-radius: 22px !important;
+html.dark #view-search {
+  background-color: #000000 !important;
+}
+
+html.dark #enquete-pills-container {
+  background: #1C1C1E !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+html.dark #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+  background: rgba(255, 255, 255, 0.10);
 }
 
 html.dark #enquete-pills-container .macos-morph-capsule,
 html.dark #enquete-pills-container .macos-morph-capsule:hover,
 html.dark #enquete-pills-container .macos-morph-capsule.is-expanded,
 html.dark #enquete-pills-container .macos-morph-capsule.is-locked {
-  background: #1C1C1E !important;
+  background: transparent !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   border: none !important;
+  border-radius: 0 !important;
   box-shadow: none !important;
 }
 
 @media (prefers-color-scheme: dark) {
+  html:not(.light) #view-search {
+    background-color: #000000 !important;
+  }
+  html:not(.light) #enquete-pills-container {
+    background: #1C1C1E !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  html:not(.light) #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+    background: rgba(255, 255, 255, 0.10);
+  }
   html:not(.light) #enquete-pills-container .macos-morph-capsule,
   html:not(.light) #enquete-pills-container .macos-morph-capsule:hover,
   html:not(.light) #enquete-pills-container .macos-morph-capsule.is-expanded,
   html:not(.light) #enquete-pills-container .macos-morph-capsule.is-locked {
-    background: #1C1C1E !important;
+    background: transparent !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     border: none !important;
+    border-radius: 0 !important;
     box-shadow: none !important;
   }
 }

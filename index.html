@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#1C1C1E" media="(prefers-color-scheme: dark)" />
@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.7"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.26" />
+  <link rel="stylesheet" href="styles.css?v=2026.31" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col select-none">
 
@@ -96,8 +96,8 @@
           <i data-lucide="more-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
 
-        <!-- Input masqué pour l'import de fichier GEDCOM ou sauvegarde complète JSON -->
-        <input type="file" id="toolbar-gedcom-import-input" accept=".ged,.gedcom,.json" onchange="handleGedcomFileSelect(event)" class="hidden" />
+        <!-- Input masqué pour l'import de fichier GEDCOM ou sauvegarde complète JSON (sans attribut accept pour éviter le grisé des .ged sur iOS Files) -->
+        <input type="file" id="toolbar-gedcom-import-input" onchange="handleGedcomFileSelect(event)" class="hidden" />
       </div>
     </header>
 
@@ -3339,7 +3339,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.37"></script>
+  <script src="app.js?v=2026.38"></script>
   <script>
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}
@@ -3349,6 +3349,13 @@
         navigator.serviceWorker.register('./sw.js').catch(function() {});
       });
     }
+    // Empêche le pinch-zoom global sur iOS Safari (tout en laissant le zoom natif dans Mon Arbre et la Carte)
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function(evtName) {
+      document.addEventListener(evtName, function(e) {
+        if (e.target && e.target.closest && (e.target.closest('#view-tree') || e.target.closest('#leaflet-map-container'))) return;
+        e.preventDefault();
+      }, { passive: false });
+    });
   </script>
 </body>
 </html>

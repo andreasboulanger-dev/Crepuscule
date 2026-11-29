@@ -1248,16 +1248,18 @@ function openMobileToolbarSearch() {
   const bar = document.getElementById('mobile-toolbar-search-bar');
   const inp = document.getElementById('mobile-toolbar-search-input');
   if (!bar) return;
+  document.body.classList.add('mobile-search-open');
   bar.classList.add('is-open');
   bar.setAttribute('aria-hidden', 'false');
   if (inp) {
-    setTimeout(() => { inp.focus(); }, 60);
+    setTimeout(() => { inp.focus(); }, 80);
   }
 }
 
 function closeMobileToolbarSearch() {
   const bar = document.getElementById('mobile-toolbar-search-bar');
   const inp = document.getElementById('mobile-toolbar-search-input');
+  document.body.classList.remove('mobile-search-open');
   if (bar) {
     bar.classList.remove('is-open');
     bar.setAttribute('aria-hidden', 'true');
@@ -1267,6 +1269,14 @@ function closeMobileToolbarSearch() {
     inp.blur();
   }
 }
+
+document.addEventListener('pointerdown', (e) => {
+  const bar = document.getElementById('mobile-toolbar-search-bar');
+  if (!bar || !bar.classList.contains('is-open')) return;
+  if (bar.contains(e.target)) return;
+  if (e.target && e.target.closest && e.target.closest('.mobile-menu-search-pill')) return;
+  closeMobileToolbarSearch();
+});
 
 window.openMobileToolbarSearch = openMobileToolbarSearch;
 window.closeMobileToolbarSearch = closeMobileToolbarSearch;
