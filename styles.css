@@ -2829,53 +2829,101 @@ html.dark .mobile-search-bar-close {
     display: flex;
   }
 
-  /* Popover style Apple Sports iOS 26/27 Liquid Glass */
+  /* Popover style Apple Sports iOS 26/27 Liquid Glass fidèle */
   #toolbar-more-menu {
-    width: 264px !important;
-    min-width: 264px !important;
-    padding: 12px !important;
-    border-radius: 26px !important;
-    max-height: calc(100dvh - 110px - env(safe-area-inset-top, 0px)) !important;
+    width: 274px !important;
+    min-width: 274px !important;
+    padding: 16px !important;
+    border-radius: 32px !important;
+    corner-shape: squircle;
+    max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px)) !important;
     overflow-y: auto !important;
-    -webkit-backdrop-filter: blur(32px) saturate(190%) !important;
-    backdrop-filter: blur(32px) saturate(190%) !important;
+    background: rgba(255, 255, 255, 0.62) !important;
+    border: 1px solid rgba(255, 255, 255, 0.65) !important;
+    box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.85), 0 24px 60px rgba(0, 0, 0, 0.16) !important;
+    -webkit-backdrop-filter: blur(40px) saturate(210%) !important;
+    backdrop-filter: blur(40px) saturate(210%) !important;
   }
 
   html.dark #toolbar-more-menu {
-    background: rgba(34, 34, 38, 0.84) !important;
-    border: 1px solid rgba(255, 255, 255, 0.18) !important;
-    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22), 0 24px 60px rgba(0, 0, 0, 0.65) !important;
+    background: rgba(32, 32, 36, 0.56) !important;
+    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.30), 0 28px 70px rgba(0, 0, 0, 0.60) !important;
+  }
+
+  .toolbar-menu-header-row {
+    padding: 2px 4px 4px 4px !important;
+  }
+
+  .toolbar-menu-avatar {
+    width: 38px !important;
+    height: 38px !important;
+    padding: 6px !important;
+  }
+
+  .toolbar-menu-gear-btn {
+    background: transparent !important;
+    width: 34px !important;
+    height: 34px !important;
+    opacity: 0.78;
+  }
+
+  .toolbar-menu-gear-btn svg {
+    width: 20px !important;
+    height: 20px !important;
   }
 
   .mobile-menu-search-pill {
     width: 100%;
-    height: 40px;
-    margin-top: 8px;
-    padding: 0 14px;
+    height: 44px;
+    margin: 12px 0 8px 0;
+    padding: 0 16px;
     border-radius: 9999px;
     display: flex;
     align-items: center;
-    gap: 10px;
-    font-size: 15px;
+    gap: 12px;
+    font-size: 16px;
     font-weight: 500;
     color: #1D1D1F;
-    background: rgba(0, 0, 0, 0.06);
-    border: 1px solid rgba(0, 0, 0, 0.06);
+    background: rgba(0, 0, 0, 0.07);
+    border: none;
     cursor: pointer;
     transition: background-color 0.15s ease;
   }
 
+  .mobile-menu-search-pill svg {
+    width: 19px !important;
+    height: 19px !important;
+    stroke-width: 2.1 !important;
+  }
+
   html.dark .mobile-menu-search-pill {
-    color: #F5F5F7;
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+    background: rgba(255, 255, 255, 0.14);
   }
 
   #toolbar-more-menu .liquid-macos-menu-item {
-    padding: 9px 12px !important;
-    gap: 12px !important;
-    font-size: 15px !important;
-    border-radius: 12px !important;
+    padding: 11px 10px !important;
+    gap: 14px !important;
+    font-size: 16px !important;
+    font-weight: 500 !important;
+    border-radius: 14px !important;
+    color: #1D1D1F !important;
+  }
+
+  html.dark #toolbar-more-menu .liquid-macos-menu-item {
+    color: #FFFFFF !important;
+  }
+
+  #toolbar-more-menu .liquid-macos-menu-item svg {
+    width: 20px !important;
+    height: 20px !important;
+    stroke-width: 2 !important;
+  }
+
+  #toolbar-more-menu .liquid-macos-menu-divider {
+    margin: 8px 6px !important;
+    opacity: 0.55;
   }
 
   /* Sur mobile : le panneau gauche est un tiroir masqué par défaut (s'ouvre via le bouton toolbar) */
@@ -3092,20 +3140,24 @@ html.dark .mobile-search-bar-close {
 }
 
 /* ==========================================================================
-   Cartes Enquête (Naissance, Mariage, Décès, Autre) — Liste Groupée Apple Santé
+   Listes Groupées Apple Santé : Enquête (#enquete-pills-container) +
+   Recherche / « Que veux tu chercher ? » / « A partir de qui? » (#search-pills-container)
    Fond OLED noir (#000000) + carte mate (#1C1C1E) sans bordure + filets en retrait (18px)
    ========================================================================== */
-#enquete-pills-container {
+#enquete-pills-container,
+#search-pills-container {
   background: #FFFFFF !important;
   border: none !important;
   border-radius: 26px !important;
+  corner-shape: squircle;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
   gap: 0 !important;
   padding: 2px 0 !important;
   overflow: visible !important;
 }
 
-#enquete-pills-container > .macos-pill-slot {
+#enquete-pills-container > .macos-pill-slot,
+#search-pills-container > .macos-pill-slot {
   position: relative;
   margin: 0 !important;
   padding: 0 !important;
@@ -3113,7 +3165,8 @@ html.dark .mobile-search-bar-close {
 }
 
 /* Filet séparateur en retrait (inset 18px gauche/droite) identique à Apple Santé */
-#enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+#enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before,
+#search-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
   content: "";
   position: absolute;
   top: 0;
@@ -3126,15 +3179,44 @@ html.dark .mobile-search-bar-close {
 }
 
 /* Hauteur de ligne généreuse style iOS (52px) */
-#enquete-pills-container .macos-morph-capsule > div:first-child {
+#enquete-pills-container .macos-morph-capsule > div:first-child,
+#search-pills-container .macos-morph-capsule > div:first-child,
+#search-pills-container button.macos-morph-capsule {
   min-height: 52px !important;
   height: 52px !important;
+  position: relative;
+}
+
+/* Chevron de navigation iOS › à droite de chaque étape (masqué quand la ligne est ouverte ou verrouillée avec bouton crayon) */
+#search-pills-container .macos-morph-capsule:not(.is-expanded) > div:first-child::after,
+#search-pills-container button.macos-morph-capsule::after,
+#enquete-pills-container .macos-morph-capsule:not(.is-expanded):not(.is-locked) > div:first-child::after {
+  content: "›";
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-52%);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  color: rgba(142, 142, 147, 0.72);
+  pointer-events: none;
+}
+
+html.dark #search-pills-container .macos-morph-capsule:not(.is-expanded) > div:first-child::after,
+html.dark #search-pills-container button.macos-morph-capsule::after,
+html.dark #enquete-pills-container .macos-morph-capsule:not(.is-expanded):not(.is-locked) > div:first-child::after {
+  color: rgba(152, 152, 157, 0.72);
 }
 
 #enquete-pills-container .macos-morph-capsule,
 #enquete-pills-container .macos-morph-capsule:hover,
 #enquete-pills-container .macos-morph-capsule.is-expanded,
-#enquete-pills-container .macos-morph-capsule.is-locked {
+#enquete-pills-container .macos-morph-capsule.is-locked,
+#search-pills-container .macos-morph-capsule,
+#search-pills-container .macos-morph-capsule:hover,
+#search-pills-container .macos-morph-capsule.is-expanded,
+#search-pills-container .macos-morph-capsule.is-locked {
   background: transparent !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -3147,20 +3229,26 @@ html.dark #view-search {
   background-color: #000000 !important;
 }
 
-html.dark #enquete-pills-container {
+html.dark #enquete-pills-container,
+html.dark #search-pills-container {
   background: #1C1C1E !important;
   border: none !important;
   box-shadow: none !important;
 }
 
-html.dark #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+html.dark #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before,
+html.dark #search-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
   background: rgba(255, 255, 255, 0.10);
 }
 
 html.dark #enquete-pills-container .macos-morph-capsule,
 html.dark #enquete-pills-container .macos-morph-capsule:hover,
 html.dark #enquete-pills-container .macos-morph-capsule.is-expanded,
-html.dark #enquete-pills-container .macos-morph-capsule.is-locked {
+html.dark #enquete-pills-container .macos-morph-capsule.is-locked,
+html.dark #search-pills-container .macos-morph-capsule,
+html.dark #search-pills-container .macos-morph-capsule:hover,
+html.dark #search-pills-container .macos-morph-capsule.is-expanded,
+html.dark #search-pills-container .macos-morph-capsule.is-locked {
   background: transparent !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
@@ -3169,22 +3257,59 @@ html.dark #enquete-pills-container .macos-morph-capsule.is-locked {
   box-shadow: none !important;
 }
 
+/* Cartes des sous-pages Enquête (Confirmation IA, Indications photo, Bilan extrait) — même style Apple Santé mat */
+#enquete-extraction-summary-card .macos-morph-capsule,
+#search-person-ai-confirm-page .macos-morph-capsule,
+#search-person-photo-indications-page .macos-morph-capsule {
+  background: #FFFFFF !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  border-radius: 26px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
+}
+
+html.dark #enquete-extraction-summary-card .macos-morph-capsule,
+html.dark #search-person-ai-confirm-page .macos-morph-capsule,
+html.dark #search-person-photo-indications-page .macos-morph-capsule {
+  background: #1C1C1E !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 @media (prefers-color-scheme: dark) {
   html:not(.light) #view-search {
     background-color: #000000 !important;
   }
-  html:not(.light) #enquete-pills-container {
+  html:not(.light) #enquete-extraction-summary-card .macos-morph-capsule,
+  html:not(.light) #search-person-ai-confirm-page .macos-morph-capsule,
+  html:not(.light) #search-person-photo-indications-page .macos-morph-capsule {
+    background: #1C1C1E !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  html:not(.light) #enquete-pills-container,
+  html:not(.light) #search-pills-container {
     background: #1C1C1E !important;
     border: none !important;
     box-shadow: none !important;
   }
-  html:not(.light) #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
+  html:not(.light) #enquete-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before,
+  html:not(.light) #search-pills-container > .macos-pill-slot:not(:first-child):not(.is-collapsed)::before {
     background: rgba(255, 255, 255, 0.10);
   }
   html:not(.light) #enquete-pills-container .macos-morph-capsule,
   html:not(.light) #enquete-pills-container .macos-morph-capsule:hover,
   html:not(.light) #enquete-pills-container .macos-morph-capsule.is-expanded,
-  html:not(.light) #enquete-pills-container .macos-morph-capsule.is-locked {
+  html:not(.light) #enquete-pills-container .macos-morph-capsule.is-locked,
+  html:not(.light) #search-pills-container .macos-morph-capsule,
+  html:not(.light) #search-pills-container .macos-morph-capsule:hover,
+  html:not(.light) #search-pills-container .macos-morph-capsule.is-expanded,
+  html:not(.light) #search-pills-container .macos-morph-capsule.is-locked {
     background: transparent !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;

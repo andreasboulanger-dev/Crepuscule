@@ -1570,28 +1570,14 @@ function updateSearchToolbarTitle(subTitle = '') {
   const mainWord = document.getElementById('title-main-word');
   const breadcrumb = document.getElementById('title-breadcrumb');
   const subWord = document.getElementById('title-sub-word');
-  if (!mainWord || !breadcrumb || !subWord) return;
+  if (!mainWord) return;
 
-  mainWord.textContent = "Recherche";
-
-  if (!subTitle) {
+  mainWord.textContent = subTitle || "Recherche";
+  if (breadcrumb) {
     breadcrumb.classList.remove('opacity-100', 'max-w-[320px]');
     breadcrumb.classList.add('opacity-0', 'max-w-0');
-    setTimeout(() => {
-      const nextPage = document.getElementById('search-person-page-next');
-      const photoPage = document.getElementById('search-person-photo-indications-page');
-      const isHome = (!nextPage || nextPage.classList.contains('hidden')) && (!photoPage || photoPage.classList.contains('hidden'));
-      if (typeof currentView !== 'undefined' && currentView === 'search' && isHome) {
-        subWord.textContent = '';
-      }
-    }, 300);
-  } else {
-    subWord.textContent = subTitle;
-    requestAnimationFrame(() => {
-      breadcrumb.classList.remove('opacity-0', 'max-w-0');
-      breadcrumb.classList.add('opacity-100', 'max-w-[320px]');
-    });
   }
+  if (subWord) subWord.textContent = '';
 }
 
 function handleToolbarMainTitleClick() {
@@ -8784,6 +8770,24 @@ function switchEnqueteHeaderToManual(event, key) {
   }
 }
 
+function renderEnqueteStepTrail(currentStep) {
+  const steps = ['Acte', 'Prompt', 'Extraction', 'Vérification'];
+  return `
+    <div class="flex items-center flex-wrap gap-1.5 pb-2.5 mb-1 border-b border-black/[0.06] dark:border-white/[0.08] text-[11.5px] select-none">
+      ${steps.map((label, i) => {
+        const stepNum = i + 1;
+        const isCurrent = stepNum === currentStep;
+        const isDone = stepNum < currentStep;
+        const cls = isCurrent
+          ? 'font-semibold text-[#007AFF] dark:text-[#0A84FF]'
+          : (isDone ? 'font-medium text-[#1D1D1F] dark:text-[#E5E5EA]' : 'font-normal text-[#86868B] dark:text-[#636366]');
+        const sep = i < steps.length - 1 ? '<span class="text-[#86868B]/60 dark:text-[#636366] text-[13px] leading-none">›</span>' : '';
+        return `<span class="${cls}">${label}</span>${sep}`;
+      }).join('')}
+    </div>
+  `;
+}
+
 function renderEnqueteBody(person, key) {
   const bodyEl = document.getElementById(`enquete-body-${key}`);
   if (!bodyEl || !person) return;
@@ -8872,6 +8876,7 @@ function renderEnqueteBody(person, key) {
 
     bodyEl.innerHTML = `
       <div class="space-y-3" onclick="event.stopPropagation()">
+        ${renderEnqueteStepTrail(4)}
         <div class="text-[12px] font-medium text-[#86868B] dark:text-[#98989D]">${confirmHeaderLabel}</div>
         <div class="space-y-2">
           ${actsPillsHtml}
@@ -8894,6 +8899,7 @@ function renderEnqueteBody(person, key) {
     const hasPrevRaw = prevRaw.trim().length > 0;
     bodyEl.innerHTML = `
       <div class="space-y-3" onclick="event.stopPropagation()">
+        ${renderEnqueteStepTrail(3)}
         <div class="enquete-prompt-box">
           <textarea id="enquete-pill-paste-textarea-${key}" rows="6" spellcheck="false" placeholder="Collez ici la réponse de l'agent IA..." onclick="event.stopPropagation()" oninput="onEnquetePillPasteInput('${key}')" class="enquete-prompt-textarea placeholder-[#86868B]">${escapeEnqueteAttr(prevRaw)}</textarea>
         </div>
@@ -8926,6 +8932,7 @@ function renderEnqueteBody(person, key) {
 
     bodyEl.innerHTML = `
       <div class="space-y-3" onclick="event.stopPropagation()">
+        ${renderEnqueteStepTrail(2)}
         <div class="flex items-center flex-wrap gap-1.5">
           ${filesChipsHtml}
           <button type="button" onclick="triggerEnqueteHeaderDocUpload(event, '${key}')" title="Ajouter d'autres actes" aria-label="Ajouter d'autres actes" class="enquete-liquid-plus-btn text-[#007AFF] dark:text-[#0A84FF]">
@@ -8950,6 +8957,7 @@ function renderEnqueteBody(person, key) {
 
   if (!locked && !hasDocument && !hasManualChoice) {
     bodyEl.innerHTML = `
+      ${renderEnqueteStepTrail(1)}
       <div class="grid grid-cols-2 gap-3">
         <input type="file" multiple id="enquete-first-doc-${key}" class="hidden" onclick="event.stopPropagation()" onchange="handleEnqueteFirstDocUpload(event, '${key}')" />
         <button type="button" onclick="event.stopPropagation(); document.getElementById('enquete-first-doc-${key}').click()" title="Insérer un ou plusieurs actes pour extraire des informations" class="enquete-choice-tile">
@@ -9083,6 +9091,7 @@ function renderEnqueteBody(person, key) {
 
   bodyEl.innerHTML = `
     <div class="space-y-4">
+      ${!locked ? renderEnqueteStepTrail(4) : ''}
       <!-- CONTRÔLE 1 : JOURNAL DES RECHERCHES NÉGATIVES (CRITÈRE GPS N°1) -->
       <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06]">
         <div class="flex items-center justify-between gap-2">
@@ -14076,23 +14085,13 @@ function updateAnalysisToolbarTitle(subView) {
     palette: "Palette"
   };
 
-  mainWord.textContent = "Analyse";
+  mainWord.textContent = (!subView || subView === 'overview') ? "Analyse" : (toolTitles[subView] || subView);
 
-  if (!subView || subView === 'overview') {
+  if (breadcrumb) {
     breadcrumb.classList.remove('opacity-100', 'max-w-[320px]');
     breadcrumb.classList.add('opacity-0', 'max-w-0');
-    setTimeout(() => {
-      if (typeof analysisSubView !== 'undefined' && analysisSubView === 'overview') {
-        subWord.textContent = '';
-      }
-    }, 300);
-  } else {
-    subWord.textContent = toolTitles[subView] || subView;
-    requestAnimationFrame(() => {
-      breadcrumb.classList.remove('opacity-0', 'max-w-0');
-      breadcrumb.classList.add('opacity-100', 'max-w-[320px]');
-    });
   }
+  if (subWord) subWord.textContent = '';
 }
 
 function switchAnalysisSubView(subView, addToHistory = true) {
