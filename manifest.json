@@ -1,0 +1,20 @@
+{
+  "name": "Lignée Pro — Généalogie",
+  "short_name": "Lignée Pro",
+  "description": "Station de généalogie professionnelle 100 % hors-ligne (macOS / iOS Liquid Glass).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F5F5F7",
+  "theme_color": "#007AFF",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "Logo.png",
+      "sizes": "128x128",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
