@@ -107,21 +107,6 @@
     <div id="toolbar-history-menu" class="liquid-macos-menu" style="transform-origin: top left; right: auto;"></div>
 
     <!-- =================================================================== -->
-    <!-- BARRE DE RECHERCHE FLOTTANTE SOUS LA TOOLBAR (MOBILE — APPLE SPORTS) -->
-    <!-- =================================================================== -->
-    <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print" aria-hidden="true">
-      <div class="mobile-search-bar-pill">
-        <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
-        <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
-               oninput="handleToolbarSearchInput(this.value)"
-               onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
-        <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Fermer" aria-label="Fermer la recherche">
-          <i data-lucide="x" class="w-3.5 h-3.5"></i>
-        </button>
-      </div>
-    </div>
-
-    <!-- =================================================================== -->
     <!-- MENU CONTEXTUEL 3 POINTS LIQUID GLASS (PORTAL HORS DU HEADER)       -->
     <!-- =================================================================== -->
     <div id="toolbar-more-menu" class="liquid-macos-menu">
@@ -161,7 +146,7 @@
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('tree');" class="liquid-macos-menu-item">
             <i data-lucide="git-fork" class="w-4 h-4 shrink-0"></i>
-            <span>Mon Arbre</span>
+            <span>Arbres</span>
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('sources');" class="liquid-macos-menu-item">
             <i data-lucide="archive" class="w-4 h-4 shrink-0"></i>
@@ -278,12 +263,12 @@
               <span class="sb-label text-[13px] font-medium">Recherche</span>
             </button>
 
-            <!-- 3. MON ARBRE -->
-            <button onclick="switchView('tree')" id="nav-tree" title="Mon Arbre (Graphe & Cercles)" class="sb-nav-btn nav-item cursor-pointer">
+            <!-- 3. ARBRES -->
+            <button onclick="switchView('tree')" id="nav-tree" title="Arbres (Graphe & Cercles)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box">
                 <i data-lucide="git-fork" class="sb-nav-icon w-4 h-4 shrink-0"></i>
               </div>
-              <span class="sb-label text-[13px] font-medium">Mon Arbre</span>
+              <span class="sb-label text-[13px] font-medium">Arbres</span>
             </button>
 
             <!-- 4. SOURCES & PREUVES -->
@@ -460,7 +445,7 @@
                       </div>
                     </div>
                     <button onclick="switchView('tree')" class="text-[12px] font-medium text-[#34C759] hover:underline flex items-center gap-1 cursor-pointer">
-                      <span>Mon Arbre</span>
+                      <span>Arbres</span>
                       <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                     </button>
                   </div>
@@ -506,6 +491,19 @@
         <!-- =============================================================== -->
         <section id="view-search" class="hidden w-full h-full overflow-y-auto flex flex-col items-center justify-start p-6 sm:p-12 view-search-container hig-macos27-spacing" style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'SF Pro', sans-serif;">
           
+          <!-- BARRE DE RECHERCHE INTÉGRÉE SOUS LA TOOLBAR, AU-DESSUS DU TITRE -->
+          <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print w-full max-w-[380px] sm:max-w-[420px] mx-auto mb-5" aria-hidden="false">
+            <div class="mobile-search-bar-pill">
+              <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
+              <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
+                     oninput="handleToolbarSearchInput(this.value)"
+                     onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
+              <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Effacer" aria-label="Effacer la recherche">
+                <i data-lucide="x" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
           <!-- VUE INITIALE : PHRASE + 3 PILLS VERTICALES + DROPDOWN -->
           <div id="search-initial-view" class="max-w-2xl w-full mx-auto flex flex-col items-center text-center">
             

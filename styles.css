@@ -152,7 +152,6 @@ html.dark body {
 .macos-round-btn,
 .macos-nav-pill,
 .macos-pull-down-btn,
-.liquid-toolbar,
 .apple-toolbar-search,
 .liquid-macos-menu,
 .liquid-macos-submenu,
@@ -169,7 +168,6 @@ html.dark #left-sidebar,
 html.dark .macos-round-btn,
 html.dark .macos-nav-pill,
 html.dark .macos-pull-down-btn,
-html.dark .liquid-toolbar,
 html.dark .apple-toolbar-search,
 html.dark .liquid-macos-menu,
 html.dark .liquid-macos-submenu,
@@ -939,9 +937,7 @@ html.dark .macos-pull-down-btn.active {
 }
 
 /* ==========================================================================
-   macOS Liquid Glass Floating Toolbar (Apple HIG Specification)
-   Barre translucide pleine largeur (0 à 100vw) avec délimitation inférieure légère,
-   permettant au contenu de défiler élégamment en dessous avec flou liquide continu.
+   macOS Floating Toolbar & Contrôles (Zéro blur / backdrop-filter en haut, iOS & Desktop)
    ========================================================================== */
 .liquid-toolbar {
   position: absolute;
@@ -951,19 +947,34 @@ html.dark .macos-pull-down-btn.active {
   width: 100% !important;
   height: 56px;
   z-index: 30;
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   border: none !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.65) !important;
-  box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.85),
-              inset 0 -1px 1px 0 rgba(0, 0, 0, 0.04),
-              0 1px 0 0 rgba(255, 255, 255, 0.6) !important;
+  box-shadow: none !important;
 }
 
 html.dark .liquid-toolbar {
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   border: none !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18) !important;
-  box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.22),
-              inset 0 -1px 1px 0 rgba(0, 0, 0, 0.45),
-              0 1px 0 0 rgba(0, 0, 0, 0.35) !important;
+  box-shadow: none !important;
+}
+
+/* Désactivation complète du flou (backdrop-filter) sur tous les boutons et champs de la toolbar du haut */
+.liquid-toolbar *,
+.liquid-toolbar .macos-round-btn,
+.liquid-toolbar .macos-nav-pill,
+.liquid-toolbar .macos-pull-down-btn,
+.liquid-toolbar .apple-toolbar-search,
+html.dark .liquid-toolbar *,
+html.dark .liquid-toolbar .macos-round-btn,
+html.dark .liquid-toolbar .macos-nav-pill,
+html.dark .liquid-toolbar .macos-pull-down-btn,
+html.dark .liquid-toolbar .apple-toolbar-search {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* Spacer dynamique synchronisé avec le panneau latéral gauche */
@@ -1164,6 +1175,78 @@ html.dark .liquid-macos-menu {
   opacity: 1 !important;
   transform: scale(1) translateY(0) !important;
   pointer-events: auto !important;
+}
+
+/* ==========================================================================
+   Menu 3 points : Animation Morphing Apple Sports (iOS 26/27 Liquid Glass)
+   - Ouverture : le bouton rond s'absorbe dans le panneau qui se déploie depuis
+     le coin supérieur droit avec courbe ressort (spring bounce) + contenu fluide
+   - Fermeture : rétraction vive et élastique vers le bouton
+   ========================================================================== */
+#btn-toolbar-more {
+  transition: transform 0.34s cubic-bezier(0.32, 0.72, 0, 1),
+              opacity 0.22s ease,
+              background 0.22s ease,
+              box-shadow 0.22s ease !important;
+}
+
+#btn-toolbar-more.is-menu-open {
+  opacity: 0 !important;
+  transform: scale(0.76) !important;
+  pointer-events: none !important;
+}
+
+#toolbar-more-menu {
+  transform-origin: calc(100% - 22px) 22px !important;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(0.24);
+  filter: blur(8px);
+  pointer-events: none;
+  will-change: transform, opacity, filter;
+  transition:
+    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.18s cubic-bezier(0.4, 0, 1, 1),
+    filter 0.18s ease !important;
+}
+
+#toolbar-more-menu.is-open {
+  opacity: 1 !important;
+  transform: translate3d(0, 0, 0) scale(1) !important;
+  filter: blur(0px) !important;
+  pointer-events: auto !important;
+  /* Courbe ressort fidèle à Apple Sports (dépassement doux ~1.03 puis stabilisation soyeuse) */
+  transition:
+    transform 0.48s cubic-bezier(0.22, 1.18, 0.36, 1),
+    opacity 0.20s cubic-bezier(0.16, 1, 0.3, 1),
+    filter 0.24s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Apparition douce du contenu interne pendant l'expansion du verre */
+#toolbar-more-menu > * {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+  transition:
+    opacity 0.14s ease,
+    transform 0.18s ease;
+}
+
+#toolbar-more-menu.is-open > * {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.26s cubic-bezier(0.16, 1, 0.3, 1) 0.05s,
+    transform 0.42s cubic-bezier(0.22, 1.12, 0.36, 1) 0.03s;
+}
+
+/* Highlight de l'onglet actif dans le menu (pilule translucide comme "Home" dans Apple Sports) */
+#toolbar-more-menu .liquid-macos-menu-item.is-active-view {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+  font-weight: 600 !important;
+}
+
+html.dark #toolbar-more-menu .liquid-macos-menu-item.is-active-view {
+  background-color: rgba(255, 255, 255, 0.15) !important;
+  font-weight: 600 !important;
 }
 
 .liquid-macos-menu-item {
@@ -2732,26 +2815,16 @@ html.dark .toolbar-menu-gear-btn {
   background: rgba(255, 255, 255, 0.10);
 }
 
-/* Barre de recherche flottante sous la toolbar (mobile, style Apple Sports) */
+/* Barre de recherche intégrée dans la page Recherche (sous la toolbar, au-dessus du titre) */
 .mobile-search-bar-overlay {
-  position: fixed;
-  top: calc(68px + env(safe-area-inset-top, 0px));
-  left: 16px;
-  right: 16px;
-  z-index: 45;
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-10px) scale(0.97);
-  pointer-events: none;
-  transition: opacity 0.24s ease,
-              transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              visibility 0.28s ease;
-}
-
-.mobile-search-bar-overlay.is-open {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto 20px auto;
+  z-index: 10;
   opacity: 1;
   visibility: visible;
-  transform: translateY(0) scale(1);
+  transform: none;
   pointer-events: auto;
 }
 
@@ -2762,17 +2835,17 @@ html.dark .toolbar-menu-gear-btn {
   align-items: center;
   gap: 10px;
   padding: 0 14px;
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(0, 0, 0, 0.09);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
+  background: #FFFFFF;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 html.dark .mobile-search-bar-pill {
-  background: rgba(38, 38, 42, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.18), 0 14px 36px rgba(0, 0, 0, 0.5);
+  background: #1C1C1E;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: none;
 }
 
 .mobile-search-bar-input {
@@ -2829,11 +2902,11 @@ html.dark .mobile-search-bar-close {
     display: flex;
   }
 
-  /* Popover style Apple Sports iOS 26/27 Liquid Glass fidèle */
+  /* Popover style Apple Sports iOS 26/27 Liquid Glass fidèle (Body 17pt) */
   #toolbar-more-menu {
-    width: 274px !important;
-    min-width: 274px !important;
-    padding: 16px !important;
+    width: 280px !important;
+    min-width: 280px !important;
+    padding: 12px !important;
     border-radius: 32px !important;
     corner-shape: squircle;
     max-height: calc(100dvh - 104px - env(safe-area-inset-top, 0px)) !important;
@@ -2852,13 +2925,18 @@ html.dark .mobile-search-bar-close {
   }
 
   .toolbar-menu-header-row {
-    padding: 2px 4px 4px 4px !important;
+    padding: 4px 6px 8px 6px !important;
   }
 
   .toolbar-menu-avatar {
-    width: 38px !important;
-    height: 38px !important;
+    width: 40px !important;
+    height: 40px !important;
     padding: 6px !important;
+  }
+
+  #toolbar-menu-tree-name {
+    font-size: 15px !important;
+    line-height: 1.25 !important;
   }
 
   .toolbar-menu-gear-btn {
@@ -2869,45 +2947,73 @@ html.dark .mobile-search-bar-close {
   }
 
   .toolbar-menu-gear-btn svg {
-    width: 20px !important;
-    height: 20px !important;
+    width: 21px !important;
+    height: 21px !important;
   }
 
+  /* Ligne Search épurée sans fond grisé au repos + filet fin en dessous, identique à Apple Sports */
   .mobile-menu-search-pill {
     width: 100%;
-    height: 44px;
-    margin: 12px 0 8px 0;
-    padding: 0 16px;
+    height: 46px;
+    margin: 4px 0 6px 0;
+    padding: 0 14px;
     border-radius: 9999px;
     display: flex;
     align-items: center;
-    gap: 12px;
-    font-size: 16px;
-    font-weight: 500;
+    gap: 14px;
+    font-size: 17px !important;
+    font-weight: 500 !important;
+    letter-spacing: -0.02em;
     color: #1D1D1F;
-    background: rgba(0, 0, 0, 0.07);
+    background: transparent;
     border: none;
     cursor: pointer;
+    position: relative;
     transition: background-color 0.15s ease;
   }
 
+  .mobile-menu-search-pill:active {
+    background: rgba(0, 0, 0, 0.06);
+  }
+
+  .mobile-menu-search-pill::after {
+    content: "";
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    bottom: -4px;
+    height: 1px;
+    background: rgba(0, 0, 0, 0.08);
+    pointer-events: none;
+  }
+
   .mobile-menu-search-pill svg {
-    width: 19px !important;
-    height: 19px !important;
-    stroke-width: 2.1 !important;
+    width: 21px !important;
+    height: 21px !important;
+    stroke-width: 2 !important;
   }
 
   html.dark .mobile-menu-search-pill {
     color: #FFFFFF;
-    background: rgba(255, 255, 255, 0.14);
+    background: transparent;
+  }
+
+  html.dark .mobile-menu-search-pill:active {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  html.dark .mobile-menu-search-pill::after {
+    background: rgba(255, 255, 255, 0.12);
   }
 
   #toolbar-more-menu .liquid-macos-menu-item {
-    padding: 11px 10px !important;
+    padding: 12px 14px !important;
     gap: 14px !important;
-    font-size: 16px !important;
+    font-size: 17px !important;
+    line-height: 22px !important;
     font-weight: 500 !important;
-    border-radius: 14px !important;
+    letter-spacing: -0.02em !important;
+    border-radius: 9999px !important;
     color: #1D1D1F !important;
   }
 
@@ -2916,13 +3022,13 @@ html.dark .mobile-search-bar-close {
   }
 
   #toolbar-more-menu .liquid-macos-menu-item svg {
-    width: 20px !important;
-    height: 20px !important;
+    width: 21px !important;
+    height: 21px !important;
     stroke-width: 2 !important;
   }
 
   #toolbar-more-menu .liquid-macos-menu-divider {
-    margin: 8px 6px !important;
+    margin: 8px 14px !important;
     opacity: 0.55;
   }
 
@@ -3020,7 +3126,7 @@ html.dark .mobile-search-bar-close {
     text-overflow: ellipsis !important;
   }
 
-  /* Proportions & Progressive Blur natifs iOS 26/27 (identique à Apple Santé) */
+  /* Proportions iOS 26/27 (Zéro blur et zéro fondu blanc/noir) */
   .liquid-toolbar {
     padding-top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
     height: calc(64px + env(safe-area-inset-top, 0px)) !important;
@@ -3037,24 +3143,15 @@ html.dark .mobile-search-bar-close {
     box-shadow: none !important;
   }
 
-  .liquid-toolbar::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: -16px;
-    pointer-events: none;
-    z-index: 0;
-    background: linear-gradient(to bottom, rgba(245, 245, 247, 0.55) 0%, rgba(245, 245, 247, 0.22) 58%, rgba(245, 245, 247, 0) 100%);
-    -webkit-backdrop-filter: blur(20px) saturate(160%);
-    backdrop-filter: blur(20px) saturate(160%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 58%, transparent 100%);
-  }
-
+  .liquid-toolbar::before,
   html.dark .liquid-toolbar::before {
-    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.22) 58%, rgba(0, 0, 0, 0) 100%);
+    display: none !important;
+    content: none !important;
+    background: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
   }
 
   .liquid-toolbar > * {

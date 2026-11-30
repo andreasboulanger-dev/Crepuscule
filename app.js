@@ -765,7 +765,7 @@ function getNavStateLabel(state) {
   const tabTitles = {
     dashboard: "Tableau de bord",
     search: "Recherche",
-    tree: "Mon Arbre",
+    tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",
     sources: "Sources & Preuves",
@@ -1178,6 +1178,18 @@ function executeToolbarSearch(query) {
 // =============================================================================
 // MENU 3 POINTS (OPTIONS & PARAMÈTRES) + MODALE PARAMÈTRES
 // =============================================================================
+function syncToolbarMoreMenuActiveView() {
+  const menu = document.getElementById('toolbar-more-menu');
+  if (!menu) return;
+  const viewKey = (typeof currentView !== 'undefined' && currentView) ? currentView : 'dashboard';
+  const items = menu.querySelectorAll('.mobile-toolbar-nav-section .liquid-macos-menu-item');
+  items.forEach(item => {
+    const oc = item.getAttribute('onclick') || '';
+    const isMatch = oc.includes(`switchView('${viewKey}')`) || oc.includes(`switchView("${viewKey}")`);
+    item.classList.toggle('is-active-view', isMatch);
+  });
+}
+
 function toggleToolbarMoreMenu(e) {
   if (e) {
     if (typeof e.stopPropagation === 'function') e.stopPropagation();
@@ -1190,10 +1202,19 @@ function toggleToolbarMoreMenu(e) {
   const willOpen = !menu.classList.contains('is-open');
   if (willOpen && btn) {
     const rect = btn.getBoundingClientRect();
-    menu.style.top = (rect.bottom + 6) + 'px';
-    menu.style.right = Math.max(16, window.innerWidth - rect.right) + 'px';
+    // Ancré exactement sur la position du bouton (comme Apple Sports où le menu se déploie PAR-DESSUS le bouton)
+    menu.style.top = Math.max(8, rect.top) + 'px';
+    menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
+    menu.style.transformOrigin = `calc(100% - ${Math.round(rect.width / 2)}px) ${Math.round(rect.height / 2)}px`;
+    syncToolbarMoreMenuActiveView();
+    // Force reflow pour garantir un départ fluide de la courbe spring à chaque ouverture
+    void menu.offsetWidth;
   }
   menu.classList.toggle('is-open', willOpen);
+  if (btn) {
+    btn.classList.toggle('is-menu-open', willOpen);
+    btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  }
 }
 
 let exportSubmenuTimeout = null;
@@ -1238,45 +1259,38 @@ function cancelCloseExportSubmenu() {
 function closeToolbarMoreMenu() {
   closeExportSubmenu();
   const menu = document.getElementById('toolbar-more-menu');
+  const btn = document.getElementById('btn-toolbar-more');
   if (menu && menu.classList.contains('is-open')) {
     menu.classList.remove('is-open');
+  }
+  if (btn) {
+    btn.classList.remove('is-menu-open');
+    btn.setAttribute('aria-expanded', 'false');
   }
 }
 
 function openMobileToolbarSearch() {
   closeToolbarMoreMenu();
-  const bar = document.getElementById('mobile-toolbar-search-bar');
+  if (typeof currentView !== 'undefined' && currentView !== 'search') {
+    switchView('search');
+  } else if (typeof returnToSearchHome === 'function') {
+    returnToSearchHome();
+  }
   const inp = document.getElementById('mobile-toolbar-search-input');
-  if (!bar) return;
-  document.body.classList.add('mobile-search-open');
-  bar.classList.add('is-open');
-  bar.setAttribute('aria-hidden', 'false');
   if (inp) {
     setTimeout(() => { inp.focus(); }, 80);
   }
 }
 
 function closeMobileToolbarSearch() {
-  const bar = document.getElementById('mobile-toolbar-search-bar');
   const inp = document.getElementById('mobile-toolbar-search-input');
   document.body.classList.remove('mobile-search-open');
-  if (bar) {
-    bar.classList.remove('is-open');
-    bar.setAttribute('aria-hidden', 'true');
-  }
   if (inp) {
     inp.value = '';
+    handleToolbarSearchInput('');
     inp.blur();
   }
 }
-
-document.addEventListener('pointerdown', (e) => {
-  const bar = document.getElementById('mobile-toolbar-search-bar');
-  if (!bar || !bar.classList.contains('is-open')) return;
-  if (bar.contains(e.target)) return;
-  if (e.target && e.target.closest && e.target.closest('.mobile-menu-search-pill')) return;
-  closeMobileToolbarSearch();
-});
 
 window.openMobileToolbarSearch = openMobileToolbarSearch;
 window.closeMobileToolbarSearch = closeMobileToolbarSearch;
@@ -1663,7 +1677,7 @@ function switchView(viewName, addToHistory = true) {
   const tabTitles = {
     dashboard: "Tableau de bord",
     search: "Recherche",
-    tree: "Mon Arbre",
+    tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",
     sources: "Sources & Preuves",
