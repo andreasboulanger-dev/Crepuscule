@@ -517,6 +517,9 @@ function onDataLoaded(loadedFromServer = false) {
   updateTreeDepthSelect();
   renderInspector();
   switchView('dashboard');
+  if (typeof window.dismissAppLaunchScreen === 'function') {
+    requestAnimationFrame(() => window.dismissAppLaunchScreen());
+  }
   loadMissionsFromBackend();
   loadStagingFromBackend();
   if (!loadedFromServer) {

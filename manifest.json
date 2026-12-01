@@ -11,8 +11,8 @@
   "lang": "fr",
   "icons": [
     {
-      "src": "Logo.png",
-      "sizes": "128x128",
+      "src": "Logo.png?v=2026.51",
+      "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     }

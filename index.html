@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Lignée Pro" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="apple-touch-icon" href="Logo.png" />
+  <link rel="apple-touch-icon" href="Logo.png?v=2026.51" />
   <title>Lignée Pro — Généalogie & Google AI (macOS Golden Gate 2026)</title>
   <script>
     (function() {
@@ -38,8 +38,83 @@
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
   <link rel="stylesheet" href="styles.css?v=2026.57" />
+  <style>
+    /* Launch Screen Apple HIG — rendu instantané dès 0ms avant le chargement des scripts */
+    #app-launch-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+      background-color: #F5F5F7;
+      opacity: 1;
+      transition: opacity 0.78s cubic-bezier(0.22, 1, 0.36, 1),
+                  transform 0.82s cubic-bezier(0.22, 1, 0.36, 1),
+                  visibility 0.82s ease;
+    }
+    html.dark #app-launch-screen {
+      background-color: #000000;
+    }
+    #app-launch-screen.is-hidden {
+      opacity: 0;
+      transform: scale(1.06);
+      visibility: hidden;
+      pointer-events: none;
+    }
+    #app-launch-logo {
+      width: min(94vw, 480px);
+      height: min(94vw, 480px);
+      object-fit: contain;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    html.dark #app-launch-logo {
+      filter: invert(1);
+    }
+    /* Barre fine Apple : invisible sous 400ms, apparaît doucement uniquement si le chargement dure */
+    #app-launch-progress-track {
+      width: 120px;
+      height: 3px;
+      border-radius: 9999px;
+      background: rgba(0, 0, 0, 0.10);
+      overflow: hidden;
+      opacity: 0;
+      animation: launchTrackReveal 0.25s ease 0.42s forwards;
+    }
+    html.dark #app-launch-progress-track {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    #app-launch-progress-bar {
+      width: 42%;
+      height: 100%;
+      border-radius: 9999px;
+      background: #007AFF;
+      animation: launchBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+    html.dark #app-launch-progress-bar {
+      background: #0A84FF;
+    }
+    @keyframes launchTrackReveal {
+      to { opacity: 1; }
+    }
+    @keyframes launchBarSlide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
+  </style>
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- LAUNCH SCREEN MINIMALISTE (LOGO SEUL + BARRE FINE SI > 400ms) -->
+  <div id="app-launch-screen" aria-hidden="true">
+    <img id="app-launch-logo" src="Logo.png?v=2026.51" alt="Empreinte" />
+    <div id="app-launch-progress-track">
+      <div id="app-launch-progress-bar"></div>
+    </div>
+  </div>
 
   <!-- CONTENEUR GLOBAL 3 COLONNES (MACOS GOLDEN GATE 2026) -->
   <div class="flex-1 flex h-full w-full overflow-hidden relative">
@@ -57,7 +132,7 @@
           <i id="btn-drawer-toggle-icon" data-lucide="panel-left" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
         <button type="button" id="mobile-toolbar-brand" onclick="switchView('dashboard')" class="mobile-toolbar-brand shrink-0 cursor-pointer" aria-label="Empreinte">
-          <img src="Logo.png" alt="Empreinte" class="mobile-toolbar-brand-logo" />
+          <img src="Logo.png?v=2026.51" alt="Empreinte" class="mobile-toolbar-brand-logo" />
           <span class="mobile-toolbar-brand-name">Empreinte</span>
         </button>
         <div id="toolbar-nav-pill" class="macos-nav-pill shrink-0">
@@ -125,7 +200,7 @@
       <!-- En-tête : Logo + Nom de l'arbre actif + Bouton Paramètres (style Apple Sports sur mobile) -->
       <div id="toolbar-menu-active-tree" class="toolbar-menu-header-row">
         <button type="button" onclick="handleToolbarMenuAction('settings')" onmouseenter="closeExportSubmenu()" class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer">
-          <img src="Logo.png" alt="" class="toolbar-menu-avatar shrink-0" />
+          <img src="Logo.png?v=2026.51" alt="" class="toolbar-menu-avatar shrink-0" />
           <div class="min-w-0 flex-1">
             <div class="text-[10px] font-semibold uppercase tracking-wider text-[#86868B] leading-tight">Arbre actif</div>
             <div id="toolbar-menu-tree-name" class="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate mt-0.5">Arbre principal</div>
@@ -226,7 +301,7 @@
           <!-- 1. Logo Empreinte -->
           <div class="sb-logo-row">
             <div class="sb-icon-box">
-              <img src="Logo.png" alt="Logo" class="sb-logo-img" />
+              <img src="Logo.png?v=2026.51" alt="Logo" class="sb-logo-img" />
             </div>
           </div>
 
@@ -3351,8 +3426,21 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.49"></script>
+  <script src="app.js?v=2026.50"></script>
   <script>
+    window.dismissAppLaunchScreen = function() {
+      var el = document.getElementById('app-launch-screen');
+      if (!el || el.classList.contains('is-hidden')) return;
+      setTimeout(function() {
+        if (!el || el.classList.contains('is-hidden')) return;
+        el.classList.add('is-hidden');
+        setTimeout(function() {
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        }, 900);
+      }, 180);
+    };
+    setTimeout(window.dismissAppLaunchScreen, 2800);
+
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}
     }
