@@ -1352,10 +1352,10 @@ html.dark .liquid-macos-submenu {
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  top: calc(env(safe-area-inset-top, 0px) + 14px) !important;
+  top: calc(env(safe-area-inset-top, 0px) + 26px) !important;
   width: 100% !important;
   max-width: 100% !important;
-  height: calc(100dvh - env(safe-area-inset-top, 0px) - 14px) !important;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - 26px) !important;
   border-radius: 34px 34px 0 0 !important;
   corner-shape: squircle;
   z-index: 95 !important;
@@ -3084,9 +3084,9 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   }
 
   #right-settings-sidebar {
-    top: calc(env(safe-area-inset-top, 0px) + 14px) !important;
+    top: calc(env(safe-area-inset-top, 0px) + 26px) !important;
     bottom: 0 !important;
-    height: calc(100dvh - env(safe-area-inset-top, 0px) - 14px) !important;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - 26px) !important;
   }
 
   #search-hig-spacing-toggle {
@@ -3807,10 +3807,10 @@ html.dark .mobile-search-bar-close {
     left: 0 !important;
     right: 0 !important;
     bottom: 0 !important;
-    top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+    top: calc(env(safe-area-inset-top, 0px) + 26px) !important;
     width: 100% !important;
     max-width: 100% !important;
-    height: calc(100dvh - env(safe-area-inset-top, 0px) - 10px) !important;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - 26px) !important;
   }
 }
 
