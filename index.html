@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.7"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.36" />
+  <link rel="stylesheet" href="styles.css?v=2026.57" />
 </head>
 <body class="h-screen w-screen overflow-hidden flex flex-col select-none">
 
@@ -51,10 +51,14 @@
       <!-- Spacer dynamique synchronisé avec le panneau latéral (92px détaché / 268px ancré) -->
       <div id="toolbar-sidebar-spacer" class="shrink-0 pointer-events-none" aria-hidden="true"></div>
 
-      <!-- GAUCHE : Bouton Panneau Gauche (desktop) + Contrôle de Navigation Précédent/Suivant Fusionné (Apple HIG Finder Pill) -->
-      <div class="flex items-center gap-2">
+      <!-- GAUCHE : Bouton Panneau Gauche (desktop) + Brand Empreinte (mobile pages principales) + Pilule Précédent/Suivant -->
+      <div class="flex items-center gap-2 shrink-0">
         <button id="btn-drawer-toggle" onclick="toggleSidebar(event)" title="Afficher le panneau latéral" class="macos-round-btn shrink-0" aria-label="Afficher ou masquer le panneau latéral">
           <i id="btn-drawer-toggle-icon" data-lucide="panel-left" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+        </button>
+        <button type="button" id="mobile-toolbar-brand" onclick="switchView('dashboard')" class="mobile-toolbar-brand shrink-0 cursor-pointer" aria-label="Empreinte">
+          <img src="Logo.png" alt="Empreinte" class="mobile-toolbar-brand-logo" />
+          <span class="mobile-toolbar-brand-name">Empreinte</span>
         </button>
         <div id="toolbar-nav-pill" class="macos-nav-pill shrink-0">
           <button id="btn-toolbar-back" onclick="handleToolbarBack(event)" onmousedown="startToolbarBackHold(event)" onmouseup="clearToolbarBackHold()" onmouseleave="clearToolbarBackHold()" ontouchstart="startToolbarBackHold(event)" ontouchend="clearToolbarBackHold()" oncontextmenu="openToolbarHistoryMenu(event)" title="Retour (maintenir pour l'historique)" class="macos-nav-pill-btn macos-nav-pill-back" aria-label="Retour">
@@ -67,18 +71,17 @@
         </div>
       </div>
 
-      <!-- CENTRE : Titre de l'onglet actif (centré dynamiquement dans la zone centrale, synchronisé avec le panneau gauche) -->
-      <div id="toolbar-center-title-wrapper" class="flex items-center justify-center pointer-events-auto z-0">
-        <div id="center-toolbar-tab-title" class="flex items-center justify-center font-semibold text-[15px] tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7] select-none text-center">
-          <span id="title-main-word" class="transition-transform duration-300 ease-out cursor-pointer hover:opacity-80" onclick="handleToolbarMainTitleClick()">Tableau de bord</span>
-          <span id="title-breadcrumb" class="flex items-center opacity-0 max-w-0 overflow-hidden transition-all duration-300 ease-out whitespace-nowrap">
-            <span class="mx-1.5 text-[var(--text-tertiary,#8E8E93)] font-normal select-none">›</span>
-            <span id="title-sub-word" class="font-bold text-[var(--text-primary,#1C1C1E)] truncate select-none"></span>
+      <!-- CENTRE : Masqué — le titre et l'icône de la page active vivent désormais dans la pilule menu à droite (Apple Sports) -->
+      <div id="toolbar-center-title-wrapper" class="hidden" aria-hidden="true">
+        <div id="center-toolbar-tab-title">
+          <span id="title-main-word">Cockpit</span>
+          <span id="title-breadcrumb">
+            <span id="title-sub-word"></span>
           </span>
         </div>
       </div>
 
-      <!-- DROITE : Recherche extensible Apple HIG + Menu Options 3 Points Liquid Glass -->
+      <!-- DROITE : Recherche extensible Apple HIG + Bouton Menu Pilule (Icône + Titre page active, style Apple Sports) -->
       <div class="flex items-center gap-2 relative z-10 ml-auto">
         <!-- 1. Recherche extensible sur place (Apple HIG Search Field) -->
         <div id="toolbar-search-box" class="apple-toolbar-search" onclick="handleToolbarSearchBoxClick(event)">
@@ -91,9 +94,18 @@
           </button>
         </div>
 
-        <!-- 2. Bouton 3 points (Options & Paramètres) -->
-        <button id="btn-toolbar-more" onclick="toggleToolbarMoreMenu(event)" title="Options" class="macos-round-btn shrink-0" aria-label="Menu options">
-          <i data-lucide="more-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+        <!-- 2. Bouton Menu Pilule dynamique (Icône + Titre de la page active, style Apple Sports) -->
+        <button id="btn-toolbar-more" onclick="toggleToolbarMoreMenu(event)" title="Menu" class="macos-round-btn toolbar-menu-pill shrink-0" aria-label="Menu de navigation et options">
+          <span id="btn-toolbar-more-icon-wrap" class="flex items-center justify-center shrink-0">
+            <i id="btn-toolbar-more-icon" data-lucide="layout-dashboard" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+          </span>
+          <span id="btn-toolbar-more-label" class="toolbar-menu-pill-label">Cockpit</span>
+        </button>
+
+        <!-- 3. Pilule bleue de mise à jour (remplace les boutons en haut à droite dès qu'une MAJ PWA est prête) -->
+        <button type="button" id="btn-toolbar-update-pill" onclick="applyPwaUpdate()" title="Installer la mise à jour" class="toolbar-update-pill shrink-0 cursor-pointer">
+          <i data-lucide="download" class="w-3.5 h-3.5 shrink-0"></i>
+          <span>Mettre à jour</span>
         </button>
 
         <!-- Input masqué pour l'import de fichier GEDCOM ou sauvegarde complète JSON (sans attribut accept pour éviter le grisé des .ged sur iOS Files) -->
@@ -124,21 +136,16 @@
         </button>
       </div>
 
-      <!-- Pilule Rechercher + Navigation du panneau gauche (style Apple Sports sur mobile / iPhone) -->
+      <!-- Navigation du panneau gauche (style Apple Sports sur mobile / iPhone) -->
       <div class="mobile-toolbar-nav-section">
-        <button type="button" onclick="openMobileToolbarSearch()" class="mobile-menu-search-pill">
-          <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
-          <span>Rechercher</span>
-        </button>
-
-        <div class="space-y-0.5 mt-2">
+        <div class="space-y-0.5 mt-1">
           <button type="button" onclick="closeToolbarMoreMenu(); openOcrModal();" class="liquid-macos-menu-item font-semibold">
             <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
             <span>Saisir un acte</span>
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('dashboard');" class="liquid-macos-menu-item">
             <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
-            <span>Tableau de bord</span>
+            <span>Cockpit</span>
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('search');" class="liquid-macos-menu-item">
             <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
@@ -150,11 +157,11 @@
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('sources');" class="liquid-macos-menu-item">
             <i data-lucide="archive" class="w-4 h-4 shrink-0"></i>
-            <span>Sources & Preuves</span>
+            <span>Sources</span>
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('tools');" class="liquid-macos-menu-item">
             <i data-lucide="wrench" class="w-4 h-4 shrink-0"></i>
-            <span>Outils & Utilitaires</span>
+            <span>Outils</span>
           </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('analysis');" class="liquid-macos-menu-item">
             <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
@@ -172,17 +179,9 @@
       </button>
 
       <!-- 2. Exporter avec Sous-Menu Hiérarchique -->
-      <button id="toolbar-menu-export-btn" type="button" onclick="openExportSubmenu()" class="liquid-macos-menu-item justify-between w-full" onmouseenter="openExportSubmenu()" onmouseleave="scheduleCloseExportSubmenu()">
+      <button id="toolbar-menu-export-btn" type="button" onclick="toggleExportSubmenu(event)" class="liquid-macos-menu-item justify-between w-full" onmouseenter="if(window.matchMedia('(hover: hover)').matches) openExportSubmenu()" onmouseleave="if(window.matchMedia('(hover: hover)').matches) scheduleCloseExportSubmenu()">
         <span>Exporter</span>
         <span class="text-[13px] leading-none text-[#86868B] ml-auto font-mono select-none">›</span>
-      </button>
-
-      <!-- Séparateur discret -->
-      <div class="liquid-macos-menu-divider"></div>
-
-      <!-- 3. Paramètres -->
-      <button type="button" onclick="handleToolbarMenuAction('settings')" class="liquid-macos-menu-item" onmouseenter="closeExportSubmenu()">
-        <span>Paramètres</span>
       </button>
     </div>
 
@@ -247,12 +246,12 @@
 
           <!-- 4. Navigation principale en 7 Onglets -->
           <div class="space-y-1">
-            <!-- 1. TABLEAU DE BORD (BUREAU) -->
-            <button onclick="switchView('dashboard')" id="nav-dashboard" title="Tableau de bord (Bureau)" class="sb-nav-btn nav-item active cursor-pointer">
+            <!-- 1. COCKPIT -->
+            <button onclick="switchView('dashboard')" id="nav-dashboard" title="Cockpit" class="sb-nav-btn nav-item active cursor-pointer">
               <div class="sb-icon-box">
                 <i data-lucide="layout-dashboard" class="sb-nav-icon w-4 h-4 shrink-0"></i>
               </div>
-              <span class="sb-label text-[13px] font-semibold">Tableau de bord</span>
+              <span class="sb-label text-[13px] font-semibold">Cockpit</span>
             </button>
 
             <!-- 2. RECHERCHE -->
@@ -338,7 +337,7 @@
                   <span class="text-[11.5px] font-semibold text-[#34C759] uppercase tracking-wider">Poste de Pilotage Actif</span>
                   <span id="dashboard-de-cujus-badge" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#007AFF]/12 text-[#007AFF] font-mono">Sosa 1 : Andréas Boulanger</span>
                 </div>
-                <h2 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">Tableau de Bord & Vue d'Ensemble</h2>
+                <h2 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">Cockpit & Vue d'Ensemble</h2>
                 <p class="text-[13px] text-[#86868B]">Enquêtes prioritaires, alertes d'archives, historique des actions et complétude de l'arbre.</p>
               </div>
               <div class="flex items-center gap-2.5">
@@ -491,26 +490,21 @@
         <!-- =============================================================== -->
         <section id="view-search" class="hidden w-full h-full overflow-y-auto flex flex-col items-center justify-start p-6 sm:p-12 view-search-container hig-macos27-spacing" style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'SF Pro', sans-serif;">
           
-          <!-- BARRE DE RECHERCHE INTÉGRÉE SOUS LA TOOLBAR, AU-DESSUS DU TITRE -->
-          <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print w-full max-w-[380px] sm:max-w-[420px] mx-auto mb-5" aria-hidden="false">
-            <div class="mobile-search-bar-pill">
-              <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
-              <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
-                     oninput="handleToolbarSearchInput(this.value)"
-                     onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
-              <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Effacer" aria-label="Effacer la recherche">
-                <i data-lucide="x" class="w-3.5 h-3.5"></i>
-              </button>
-            </div>
-          </div>
-
-          <!-- VUE INITIALE : PHRASE + 3 PILLS VERTICALES + DROPDOWN -->
+          <!-- VUE INITIALE : BARRE DE RECHERCHE + 4 PILLS VERTICALES + DROPDOWN -->
           <div id="search-initial-view" class="max-w-2xl w-full mx-auto flex flex-col items-center text-center">
-            
-            <!-- PHRASE ÉPURÉE (Apple HIG macOS 27 Liquid Glass) -->
-            <h2 id="search-initial-heading" class="text-[#1D1D1F] dark:text-[#F5F5F7] select-none">
-              Que veux tu chercher ?
-            </h2>
+
+            <!-- BARRE DE RECHERCHE (présente uniquement au tout début, masquée dès qu'un sujet est sélectionné) -->
+            <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print w-full max-w-[380px] sm:max-w-[420px] mx-auto" aria-hidden="false">
+              <div class="mobile-search-bar-pill">
+                <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
+                <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
+                       oninput="handleToolbarSearchInput(this.value)"
+                       onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
+                <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Effacer" aria-label="Effacer la recherche">
+                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
 
             <!-- 4 PILLS VERTICALES (LES UNES AU DESSUS DES AUTRES) -->
             <div id="search-pills-container" class="flex flex-col items-center w-full max-w-[380px] sm:max-w-[420px] mx-auto select-none relative">
@@ -1254,6 +1248,8 @@
               padding-bottom: 12px !important;
             }
             .apple-hig-scope {
+              -webkit-font-smoothing: antialiased;
+              font-variant-numeric: tabular-nums;
               --bg: #F2F2F7;
               --card: #FFFFFF;
               --card-secondary: #F2F2F7;
@@ -1415,14 +1411,17 @@
             .apple-hig-scope [id^="ana-view-cat-"] .platter {
               min-height: 0;
               height: 100%;
-              padding: 15px 17px;
-              gap: 10px;
+              padding: 16px;
+              gap: 12px;
               overflow: hidden;
             }
             .apple-hig-scope #ana-view-overview .platter-headline,
             .apple-hig-scope [id^="ana-view-cat-"] .platter-headline {
-              font-size: 14.5px;
-              line-height: 1.3;
+              font-size: 14px;
+              font-weight: 400;
+              line-height: 1.34;
+              letter-spacing: -0.015em;
+              color: var(--text-secondary);
               margin: 0;
             }
             .apple-hig-scope #ana-view-overview .mini-canvas,
@@ -1433,8 +1432,9 @@
             }
             .apple-hig-scope .platter {
               background: var(--card);
-              border-radius: 22px;
-              padding: 20px;
+              border-radius: 26px;
+              corner-shape: squircle;
+              padding: 16px;
               box-shadow: var(--shadow);
               cursor: pointer;
               transition: transform 0.2s ease, box-shadow 0.2s ease;
@@ -1451,26 +1451,37 @@
               display: flex;
               justify-content: space-between;
               align-items: center;
-              margin-bottom: 6px;
+              margin-bottom: 5px;
             }
             .apple-hig-scope .platter-tag {
-              font-size: 12px;
-              font-weight: 700;
-              text-transform: uppercase;
-              letter-spacing: 0.04em;
+              font-size: 15px;
+              font-weight: 600;
+              text-transform: none;
+              letter-spacing: -0.015em;
+              line-height: 1.25;
             }
             .apple-hig-scope .platter-headline {
-              font-size: 16px;
-              font-weight: 600;
-              line-height: 1.35;
-              margin: 0 0 14px;
-              color: var(--text-primary);
+              font-size: 14.5px;
+              font-weight: 400;
+              line-height: 1.34;
+              letter-spacing: -0.015em;
+              margin: 0 0 12px;
+              color: var(--text-secondary);
+            }
+            .apple-hig-scope .mini-canvas svg text,
+            .apple-hig-scope .svg-viewport svg text,
+            .apple-hig-scope .heat-tile .m-val,
+            .apple-hig-scope .badge,
+            .apple-hig-scope .mini-bar-val {
+              font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
             }
             .apple-hig-scope .mini-canvas {
               width: 100%;
               height: 140px;
               background: var(--card-secondary);
-              border-radius: 14px;
+              border-radius: 10px;
+              corner-shape: squircle;
               overflow: hidden;
               display: flex;
               align-items: center;
@@ -1478,8 +1489,9 @@
             }
             .apple-hig-scope .stage-card {
               background: var(--card);
-              border-radius: 22px;
-              padding: 20px;
+              border-radius: 26px;
+              corner-shape: squircle;
+              padding: 16px;
               box-shadow: var(--shadow);
               position: relative;
               overflow: hidden;
@@ -1489,7 +1501,8 @@
               width: 100%;
               height: 490px;
               background: var(--card-secondary);
-              border-radius: 14px;
+              border-radius: 10px;
+              corner-shape: squircle;
               overflow: hidden;
               position: relative;
             }
@@ -1497,8 +1510,9 @@
               margin-top: 16px;
               background: var(--card-secondary);
               border: 1px solid var(--separator);
-              border-radius: 14px;
-              padding: 14px 18px;
+              border-radius: 10px;
+              corner-shape: squircle;
+              padding: 14px 16px;
               display: flex;
               align-items: center;
               justify-content: space-between;
@@ -3337,14 +3351,67 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.40"></script>
+  <script src="app.js?v=2026.49"></script>
   <script>
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}
     }
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      var _swWaitingWorker = null;
+      var _swReloading = false;
+
+      window.showToolbarUpdatePill = function(worker) {
+        _swWaitingWorker = worker || _swWaitingWorker;
+        if (typeof closeToolbarMoreMenu === 'function') closeToolbarMoreMenu();
+        if (typeof closeExportSubmenu === 'function') closeExportSubmenu();
+        if (typeof closeMobileToolbarSearch === 'function') closeMobileToolbarSearch();
+        document.body.classList.add('pwa-update-available');
+        if (window.lucide) {
+          var pill = document.getElementById('btn-toolbar-update-pill');
+          if (pill) try { lucide.createIcons({ root: pill }); } catch (e) {}
+        }
+      };
+
+      window.applyPwaUpdate = function() {
+        var pill = document.getElementById('btn-toolbar-update-pill');
+        if (pill) {
+          pill.disabled = true;
+          var lbl = pill.querySelector('span');
+          if (lbl) lbl.textContent = 'Mise à jour…';
+        }
+        if (_swWaitingWorker) {
+          _swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+        } else {
+          window.location.reload();
+        }
+      };
+
+      navigator.serviceWorker.addEventListener('controllerchange', function() {
+        if (_swReloading) return;
+        _swReloading = true;
+        window.location.reload();
+      });
+
       window.addEventListener('load', function() {
-        navigator.serviceWorker.register('./sw.js').catch(function() {});
+        navigator.serviceWorker.register('./sw.js').then(function(reg) {
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            window.showToolbarUpdatePill(reg.waiting);
+          }
+          reg.addEventListener('updatefound', function() {
+            var nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', function() {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                window.showToolbarUpdatePill(nw);
+              }
+            });
+          });
+          document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') {
+              try { reg.update(); } catch (e) {}
+            }
+          });
+        }).catch(function() {});
       });
     }
     // Empêche le pinch-zoom global sur iOS Safari (tout en laissant le zoom natif dans Mon Arbre et la Carte)

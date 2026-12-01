@@ -761,9 +761,9 @@ function isSameNavState(a, b) {
 }
 
 function getNavStateLabel(state) {
-  if (!state) return 'Tableau de bord';
+  if (!state) return 'Cockpit';
   const tabTitles = {
-    dashboard: "Tableau de bord",
+    dashboard: "Cockpit",
     search: "Recherche",
     tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
@@ -1178,6 +1178,38 @@ function executeToolbarSearch(query) {
 // =============================================================================
 // MENU 3 POINTS (OPTIONS & PARAMÈTRES) + MODALE PARAMÈTRES
 // =============================================================================
+const TOOLBAR_VIEW_META = {
+  dashboard:     { icon: 'layout-dashboard', label: 'Cockpit' },
+  search:        { icon: 'search',           label: 'Recherche' },
+  tree:          { icon: 'git-fork',         label: 'Arbres' },
+  consanguinity: { icon: 'git-fork',         label: 'Arbres' },
+  directory:     { icon: 'git-fork',         label: 'Arbres' },
+  sources:       { icon: 'archive',          label: 'Sources' },
+  places:        { icon: 'activity',         label: 'Analyse' },
+  stats:         { icon: 'wrench',           label: 'Outils' },
+  missions:      { icon: 'search',           label: 'Recherche' },
+  staging:       { icon: 'search',           label: 'Recherche' },
+  tools:         { icon: 'wrench',           label: 'Outils' },
+  analysis:      { icon: 'activity',         label: 'Analyse' }
+};
+
+function updateToolbarMenuPill(viewName, customLabel = null) {
+  const iconWrap = document.getElementById('btn-toolbar-more-icon-wrap');
+  const labelEl = document.getElementById('btn-toolbar-more-label');
+  const meta = TOOLBAR_VIEW_META[viewName] || TOOLBAR_VIEW_META.dashboard;
+  if (labelEl) {
+    labelEl.textContent = customLabel || meta.label;
+  }
+  if (iconWrap) {
+    iconWrap.innerHTML = `<i id="btn-toolbar-more-icon" data-lucide="${meta.icon}" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>`;
+    if (window.lucide && typeof lucide.createIcons === 'function') {
+      try { lucide.createIcons(); } catch (err) {}
+    }
+  }
+}
+
+window.updateToolbarMenuPill = updateToolbarMenuPill;
+
 function syncToolbarMoreMenuActiveView() {
   const menu = document.getElementById('toolbar-more-menu');
   if (!menu) return;
@@ -1219,6 +1251,20 @@ function toggleToolbarMoreMenu(e) {
 
 let exportSubmenuTimeout = null;
 
+function toggleExportSubmenu(e) {
+  if (e) {
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+  }
+  const submenu = document.getElementById('toolbar-export-submenu');
+  if (!submenu) return;
+  if (submenu.classList.contains('is-open')) {
+    closeExportSubmenu();
+  } else {
+    openExportSubmenu();
+  }
+}
+
 function openExportSubmenu() {
   if (exportSubmenuTimeout) {
     clearTimeout(exportSubmenuTimeout);
@@ -1229,7 +1275,7 @@ function openExportSubmenu() {
   if (!btn || !submenu) return;
   const rect = btn.getBoundingClientRect();
   submenu.style.top = (rect.top - 4) + 'px';
-  submenu.style.right = Math.max(16, window.innerWidth - rect.left + 4) + 'px';
+  submenu.style.right = Math.max(16, window.innerWidth - rect.left + 8) + 'px';
   submenu.classList.add('is-open');
 }
 
@@ -1241,6 +1287,8 @@ function closeExportSubmenu() {
   const submenu = document.getElementById('toolbar-export-submenu');
   if (submenu) submenu.classList.remove('is-open');
 }
+
+window.toggleExportSubmenu = toggleExportSubmenu;
 
 function scheduleCloseExportSubmenu() {
   if (exportSubmenuTimeout) clearTimeout(exportSubmenuTimeout);
@@ -1580,6 +1628,31 @@ function showToast(text) {
   }, 2600);
 }
 
+function updateMobileToolbarBrandState() {
+  if (typeof document === 'undefined') return;
+  const view = typeof currentView !== 'undefined' ? currentView : 'dashboard';
+  let isMainPage = false;
+
+  if (view === 'dashboard' || view === 'tree' || view === 'sources' || view === 'tools') {
+    isMainPage = true;
+  } else if (view === 'analysis') {
+    isMainPage = (typeof analysisSubView === 'undefined' || !analysisSubView || analysisSubView === 'overview');
+  } else if (view === 'search') {
+    const nextPage = document.getElementById('search-person-page-next');
+    const confirmPage = document.getElementById('search-person-ai-confirm-page');
+    const photoPage = document.getElementById('search-person-photo-indications-page');
+    const inSub =
+      (nextPage && !nextPage.classList.contains('hidden')) ||
+      (confirmPage && !confirmPage.classList.contains('hidden')) ||
+      (photoPage && !photoPage.classList.contains('hidden'));
+    isMainPage = !inSub;
+  }
+
+  document.body.classList.toggle('mobile-is-main-page', isMainPage);
+}
+
+window.updateMobileToolbarBrandState = updateMobileToolbarBrandState;
+
 function updateSearchToolbarTitle(subTitle = '') {
   const mainWord = document.getElementById('title-main-word');
   const breadcrumb = document.getElementById('title-breadcrumb');
@@ -1592,6 +1665,7 @@ function updateSearchToolbarTitle(subTitle = '') {
     breadcrumb.classList.add('opacity-0', 'max-w-0');
   }
   if (subWord) subWord.textContent = '';
+  if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 }
 
 function handleToolbarMainTitleClick() {
@@ -1632,6 +1706,7 @@ function switchView(viewName, addToHistory = true) {
   }
 
   currentView = viewName;
+  if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 
   // Sur mobile (iPhone/Android), refermer automatiquement le tiroir latéral après sélection d'un onglet
   if (typeof window !== 'undefined' && window.innerWidth <= 768 && typeof setSidebarState === 'function') {
@@ -1675,7 +1750,7 @@ function switchView(viewName, addToHistory = true) {
 
   // Titres pour la barre d'outils Apple macOS Liquid Glass
   const tabTitles = {
-    dashboard: "Tableau de bord",
+    dashboard: "Cockpit",
     search: "Recherche",
     tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
@@ -1692,12 +1767,15 @@ function switchView(viewName, addToHistory = true) {
   const mainWord = document.getElementById('title-main-word');
   const breadcrumb = document.getElementById('title-breadcrumb');
   const subWord = document.getElementById('title-sub-word');
+  if (typeof updateToolbarMenuPill === 'function') {
+    updateToolbarMenuPill(viewName);
+  }
   if (viewName === 'analysis') {
     if (typeof updateAnalysisToolbarTitle === 'function') {
       updateAnalysisToolbarTitle(analysisSubView || 'overview');
     }
   } else if (mainWord) {
-    mainWord.textContent = tabTitles[viewName] || 'Tableau de bord';
+    mainWord.textContent = tabTitles[viewName] || 'Cockpit';
     if (breadcrumb) {
       breadcrumb.classList.remove('opacity-100', 'max-w-[320px]');
       breadcrumb.classList.add('opacity-0', 'max-w-0');
@@ -8741,26 +8819,11 @@ function updateEnqueteHeaderSwitchBtn(person, key, state, auxMode = 'hidden') {
   }
 
   if (!btn) return;
-  if (!person || !isOpen || state === 'hidden') {
-    btn.classList.add('hidden');
-    btn.style.display = 'none';
-    btn.onclick = null;
-    btn.innerHTML = '';
-    return;
-  }
-  btn.classList.remove('hidden');
-  btn.style.display = 'inline-flex';
-  if (state === 'to-manual') {
-    btn.setAttribute('title', 'Saisir manuellement');
-    btn.setAttribute('aria-label', 'Saisir manuellement');
-    btn.onclick = (e) => switchEnqueteHeaderToManual(e, key);
-    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 pointer-events-none"><path d="M12 20h9"/><path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z"/></svg>';
-  } else if (state === 'to-import') {
-    btn.setAttribute('title', 'Importer un document');
-    btn.setAttribute('aria-label', 'Importer un document');
-    btn.onclick = (e) => triggerEnqueteHeaderDocImport(e, key);
-    btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 pointer-events-none"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M12 12v6"/><path d="m15 15-3-3-3 3"/></svg>';
-  }
+  // Boutons "Importer" et "Saisir manuellement" en haut à droite retirés
+  btn.classList.add('hidden');
+  btn.style.display = 'none';
+  btn.onclick = null;
+  btn.innerHTML = '';
 }
 
 function triggerEnqueteHeaderDocImport(event, key) {
@@ -8784,22 +8847,8 @@ function switchEnqueteHeaderToManual(event, key) {
   }
 }
 
-function renderEnqueteStepTrail(currentStep) {
-  const steps = ['Acte', 'Prompt', 'Extraction', 'Vérification'];
-  return `
-    <div class="flex items-center flex-wrap gap-1.5 pb-2.5 mb-1 border-b border-black/[0.06] dark:border-white/[0.08] text-[11.5px] select-none">
-      ${steps.map((label, i) => {
-        const stepNum = i + 1;
-        const isCurrent = stepNum === currentStep;
-        const isDone = stepNum < currentStep;
-        const cls = isCurrent
-          ? 'font-semibold text-[#007AFF] dark:text-[#0A84FF]'
-          : (isDone ? 'font-medium text-[#1D1D1F] dark:text-[#E5E5EA]' : 'font-normal text-[#86868B] dark:text-[#636366]');
-        const sep = i < steps.length - 1 ? '<span class="text-[#86868B]/60 dark:text-[#636366] text-[13px] leading-none">›</span>' : '';
-        return `<span class="${cls}">${label}</span>${sep}`;
-      }).join('')}
-    </div>
-  `;
+function renderEnqueteStepTrail() {
+  return '';
 }
 
 function renderEnqueteBody(person, key) {
@@ -8933,12 +8982,12 @@ function renderEnqueteBody(person, key) {
 
   if (!locked && isPromptStep) {
     const promptText = buildEnquetePerfectAiPrompt(person, key, ev);
-    const docIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF] shrink-0"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+    const docIconSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
     const filesChipsHtml = sourceFiles.map((f, idx) => `
-      <span class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-black/[0.045] dark:bg-white/[0.08] text-[11.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] max-w-full">
+      <span class="enquete-file-chip">
         ${docIconSvg}
-        <span class="truncate max-w-[180px]">${escapeEnqueteAttr(f.name || `Acte ${idx + 1}`)}</span>
-        <button type="button" onclick="removeEnqueteSourceFile(event, '${key}', ${idx})" title="Retirer" aria-label="Retirer" class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[#86868B] hover:text-[#FF3B30] transition-colors cursor-pointer">
+        <span class="enquete-file-chip-link">${escapeEnqueteAttr(f.name || `Acte ${idx + 1}`)}</span>
+        <button type="button" onclick="removeEnqueteSourceFile(event, '${key}', ${idx})" title="Retirer" aria-label="Retirer" class="enquete-file-chip-remove">
           <i data-lucide="x" class="w-3 h-3 stroke-[2.2]"></i>
         </button>
       </span>
@@ -8947,9 +8996,11 @@ function renderEnqueteBody(person, key) {
     bodyEl.innerHTML = `
       <div class="space-y-3" onclick="event.stopPropagation()">
         ${renderEnqueteStepTrail(2)}
-        <div class="flex items-center flex-wrap gap-1.5">
-          ${filesChipsHtml}
-          <button type="button" onclick="triggerEnqueteHeaderDocUpload(event, '${key}')" title="Ajouter d'autres actes" aria-label="Ajouter d'autres actes" class="enquete-liquid-plus-btn text-[#007AFF] dark:text-[#0A84FF]">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <div class="flex items-center flex-wrap gap-1.5 min-w-0 flex-1">
+            ${filesChipsHtml}
+          </div>
+          <button type="button" onclick="triggerEnqueteHeaderDocImport(event, '${key}')" title="Ajouter d'autres actes" aria-label="Ajouter d'autres actes" class="enquete-liquid-plus-btn shrink-0 text-[#007AFF] dark:text-[#0A84FF]">
             <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
           </button>
         </div>
@@ -12367,6 +12418,275 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const hasW3 = hasVal(ext.witness3Name, ext.witness3FirstName) || isBlockOpen('witness3');
     const hasW4 = hasVal(ext.witness4Name, ext.witness4FirstName) || isBlockOpen('witness4');
 
+    const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
+    const renderPhotoSection = (secNum, title, bodyHtml) => {
+      const secId = `${p.id}::${key}::sec${secNum}`;
+      const isOpen = !!photoPageOpenSections[secId];
+      return `
+        <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
+          <button type="button" onclick="togglePhotoPageSection(event, '${secId}', ${secNum})" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+            <span class="enquete-photo-sec-title">${title}</span>
+            ${chevronSvg}
+          </button>
+          <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
+            <div class="enquete-smooth-bar-inner">
+              <div class="enquete-photo-sec-content">
+                ${bodyHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const sec1BodyHtml = `
+      ${evFiles.length > 0 ? `
+      <div class="flex items-center gap-2 flex-wrap">
+        ${evFiles.map((f, idx) => {
+          const fUrl = getEnqueteViewableUrl(f.url || '', f.type || '');
+          const docSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+          return `
+            <div class="enquete-file-chip">
+              ${docSvg}
+              <a href="${escapeEnqueteAttr(fUrl || '#')}" target="_blank" rel="noopener" class="enquete-file-chip-link" title="Ouvrir ${escapeEnqueteAttr(f.name || `Document ${idx + 1}`)}">
+                ${evFiles.length > 1 ? `<span class="text-[#86868B] dark:text-[#98989D] mr-1">Vue ${idx + 1} ·</span>` : ''}${escapeEnqueteAttr(f.name || `Document ${idx + 1}`)}
+              </a>
+              <button type="button" onclick="removeEnqueteSourceFile(event, '${key}', ${idx})" title="Retirer ce document" aria-label="Retirer ce document" class="enquete-file-chip-remove">
+                <i data-lucide="x" class="w-3 h-3 stroke-[2.2]"></i>
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      ` : ''}
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start pt-1">
+        <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Support archivistique', 'supportType', supportVal)}
+          ${renderPhotoFieldInput(key, 'Cote', '__sources', coteVal)}
+          ${renderPhotoFieldInput(key, 'Folio / Vue', 'folioOrView', ext.folioOrView)}
+          ${renderPhotoFieldInput(key, "N° d'acte", 'actNumber', ext.actNumber)}
+        </div>
+        <div class="lg:col-span-7">
+          <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Transcription intégrale extraite (acte cible uniquement)</label>
+          <textarea rows="6" spellcheck="false" placeholder="Transcription intégrale de l'acte cible..." oninput="updatePhotoIndicationsField('${key}', 'transcription', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr(defaultTranscription)}</textarea>
+        </div>
+      </div>
+    `;
+
+    const sec3BodyHtml = `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <!-- Père -->
+        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Père</div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName, fPhLastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName, fPhFirstName)}
+          </div>
+          <div class="grid grid-cols-3 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate, fPhBirthDate)}
+            ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge, fPhAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob, fPhJob)}
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace, fPhBirthPlace)}
+            ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence, fPhResidence)}
+          </div>
+          ${renderPhotoParentAliveRow(key, 'father', false, fAliveChoice, fDeathDate, fDeathPlace)}
+        </div>
+
+        <!-- Mère -->
+        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mère</div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName, mPhLastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName, mPhFirstName)}
+          </div>
+          <div class="grid grid-cols-3 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate, mPhBirthDate)}
+            ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge, mPhAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob, mPhJob)}
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace, mPhBirthPlace)}
+            ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence, mPhResidence)}
+          </div>
+          ${renderPhotoParentAliveRow(key, 'mother', true, mAliveChoice, mDeathDate, mDeathPlace)}
+        </div>
+      </div>
+      ${brideParentsHtml}
+    `;
+
+    const sec4BodyHtml = `
+      <!-- Déclarant 1, Déclarant 2 & Officier rédacteur -->
+      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarants & Officier rédacteur</div>
+          ${!hasDecl2 ? `
+            <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'declarant2')" title="Ajouter un 2e déclarant" aria-label="Ajouter un 2e déclarant" class="enquete-liquid-plus-btn">
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+            </button>
+          ` : ''}
+        </div>
+
+        <!-- Déclarant 1 (Grille 3x2 aérée) -->
+        <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 1</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'declarantLastName', ext.declarantLastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'declarantFirstName', ext.declarantFirstName)}
+            ${renderPhotoFieldInput(key, 'Âge', 'declarantAge', ext.declarantAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'declarantOccupation', ext.declarantOccupation)}
+            ${renderPhotoFieldInput(key, 'Domicile', 'declarantResidence', ext.declarantResidence)}
+            ${renderPhotoFieldInput(key, 'Lien / Qualité', 'declarantRelation', ext.declarantRelation)}
+          </div>
+        </div>
+
+        ${hasDecl2 ? `
+        <!-- Déclarant 2 -->
+        <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 2</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'declarant2LastName', ext.declarant2LastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'declarant2FirstName', ext.declarant2FirstName)}
+            ${renderPhotoFieldInput(key, 'Âge', 'declarant2Age', ext.declarant2Age)}
+            ${renderPhotoFieldInput(key, 'Profession', 'declarant2Occupation', ext.declarant2Occupation)}
+            ${renderPhotoFieldInput(key, 'Domicile', 'declarant2Residence', ext.declarant2Residence)}
+            ${renderPhotoFieldInput(key, 'Lien / Qualité', 'declarant2Relation', ext.declarant2Relation)}
+          </div>
+        </div>
+        ` : ''}
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, "Présentation physique de l'enfant", 'physicalPresentation', ext.physicalPresentation)}
+          ${renderPhotoFieldInput(key, "Officier d'état civil / Curé / Notaire", 'officiantName', ext.officiantName)}
+        </div>
+      </div>
+
+      <!-- Parrain & Marraine -->
+      ${hasGodparents ? `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain</div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'godfatherLastName', ext.godfatherLastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'godfatherFirstName', ext.godfatherFirstName)}
+            ${renderPhotoFieldInput(key, 'Âge', 'godfatherAge', ext.godfatherAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'godfatherOccupation', ext.godfatherOccupation)}
+            ${renderPhotoFieldInput(key, 'Paroisse / Domicile', 'godfatherResidence', ext.godfatherResidence)}
+            ${renderPhotoFieldInput(key, 'Lien / Qualité', 'godfatherRelation', ext.godfatherRelation)}
+          </div>
+        </div>
+        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Marraine</div>
+          <div class="grid grid-cols-2 gap-2.5 items-end">
+            ${renderPhotoFieldInput(key, 'Nom', 'godmotherLastName', ext.godmotherLastName)}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'godmotherFirstName', ext.godmotherFirstName)}
+            ${renderPhotoFieldInput(key, 'Âge', 'godmotherAge', ext.godmotherAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'godmotherOccupation', ext.godmotherOccupation)}
+            ${renderPhotoFieldInput(key, 'Paroisse / Domicile', 'godmotherResidence', ext.godmotherResidence)}
+            ${renderPhotoFieldInput(key, 'Lien / Qualité', 'godmotherRelation', ext.godmotherRelation)}
+          </div>
+        </div>
+      </div>
+      ` : `
+      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06]">
+        <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain & Marraine</span>
+        <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'godparents')" title="Ajouter Parrain / Marraine" aria-label="Ajouter Parrain / Marraine" class="enquete-liquid-plus-btn">
+          <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+        </button>
+      </div>
+      `}
+
+      <!-- Témoins -->
+      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Témoins de l'acte</div>
+          ${nextHiddenWitnessIdx !== null ? `
+            <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'witness${nextHiddenWitnessIdx}')" title="Ajouter un témoin" aria-label="Ajouter un témoin" class="enquete-liquid-plus-btn">
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+            </button>
+          ` : ''}
+        </div>
+        ${witnessesCardsHtml ? `<div class="space-y-2.5">${witnessesCardsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucun témoin renseigné pour cet acte.</p>`}
+      </div>
+
+      <!-- Signatures au bas de l'acte -->
+      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Signatures au bas de l'acte</div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Père / Déclarant', 'sigPrimary', ext.sigPrimary)}
+          ${renderPhotoFieldInput(key, 'Mère / Épouse', 'sigSecondary', ext.sigSecondary)}
+          ${renderPhotoFieldInput(key, 'Officier / Curé', 'sigOfficial', ext.sigOfficial)}
+          ${renderPhotoFieldInput(key, 'Témoin 1', 'sigWitness1', ext.sigWitness1)}
+          ${renderPhotoFieldInput(key, 'Témoin 2', 'sigWitness2', ext.sigWitness2)}
+          ${hasGodparents ? renderPhotoFieldInput(key, 'Parrain', 'sigGodfather', cleanSigDisplay(ext.sigGodfather, hasGodparents)) : ''}
+          ${hasGodparents ? renderPhotoFieldInput(key, 'Marraine', 'sigGodmother', cleanSigDisplay(ext.sigGodmother, hasGodparents)) : ''}
+          ${hasW3 ? renderPhotoFieldInput(key, 'Témoin 3', 'sigWitness3', cleanSigDisplay(ext.sigWitness3, hasW3)) : ''}
+          ${hasW4 ? renderPhotoFieldInput(key, 'Témoin 4', 'sigWitness4', cleanSigDisplay(ext.sigWitness4, hasW4)) : ''}
+        </div>
+        <div>
+          ${renderPhotoFieldInput(key, 'Mention « ne sait signer »', 'unableToSign', ext.unableToSign)}
+        </div>
+      </div>
+
+      <!-- Mentions marginales -->
+      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mentions marginales</div>
+          ${margAddMenuHtml}
+        </div>
+        ${hasMargMarriage ? `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Mariage : Date', 'marginalMarriageDate', ext.marginalMarriageDate)}
+          ${renderPhotoFieldInput(key, 'Mariage : Commune', 'marginalMarriagePlace', ext.marginalMarriagePlace)}
+          ${renderPhotoFieldInput(key, 'Mariage : Conjoint', 'marginalMarriageSpouse', ext.marginalMarriageSpouse)}
+        </div>` : ''}
+        ${hasMargPacs ? `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'PACS : Date', 'marginalPacsDate', ext.marginalPacsDate)}
+          ${renderPhotoFieldInput(key, 'PACS : Lieu / Autorité', 'marginalPacsPlace', ext.marginalPacsPlace)}
+          ${renderPhotoFieldInput(key, 'PACS : Partenaire', 'marginalPacsPartner', ext.marginalPacsPartner)}
+        </div>` : ''}
+        ${hasMargDivorce ? `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Divorce : Date', 'marginalDivorceDate', ext.marginalDivorceDate)}
+          ${renderPhotoFieldInput(key, 'Divorce : Tribunal / Notaire', 'marginalDivorcePlace', ext.marginalDivorcePlace)}
+          ${renderPhotoFieldInput(key, 'Divorce : Nature', 'marginalDivorceType', ext.marginalDivorceType)}
+        </div>` : ''}
+        ${hasMargDeath ? `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Décès en marge : Date', 'marginalDeathDate', ext.marginalDeathDate)}
+          ${renderPhotoFieldInput(key, 'Décès en marge : Commune', 'marginalDeathPlace', ext.marginalDeathPlace)}
+        </div>` : ''}
+        ${hasMargOther ? `
+        <div>
+          ${renderPhotoFieldInput(key, 'Autre mention marginale', 'marginalOther', margOtherVal)}
+        </div>` : ''}
+        ${(!hasMargMarriage && !hasMargPacs && !hasMargDivorce && !hasMargDeath && !hasMargOther) ? `
+          <p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune mention marginale relevée sur cet acte.</p>
+        ` : ''}
+      </div>
+    `;
+
+    const sec5BodyHtml = `
+      <div>
+        <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Verdict GPS (Qualification Source/Info/Preuve, corrélation FAN et anomalies éventuelles)</label>
+        <textarea rows="4" spellcheck="false" placeholder="Analyse critique GPS générée par l'IA ou rédigée manuellement..." oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr((ev && ev.gpsVerdict) || '')}</textarea>
+      </div>
+      ${(ev && Array.isArray(ev.fanMembers) && ev.fanMembers.length > 0) ? `
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-medium text-[#86868B] dark:text-[#98989D]">Personnes ajoutées au Cercle FAN (${ev.fanMembers.length})</div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          ${ev.fanMembers.map(fm => `
+            <span class="px-2.5 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.05] dark:border-white/[0.08] text-[11.5px] text-[#1D1D1F] dark:text-[#F5F5F7]">
+              <span class="font-semibold">${escapeEnqueteAttr(fm.role || 'FAN')}</span> · ${escapeEnqueteAttr(`${fm.firstName || ''} ${(fm.lastName || '').toUpperCase()}`.trim())}${fm.occupation ? ` <span class="text-[#86868B]">(${escapeEnqueteAttr(fm.occupation)})</span>` : ''}
+            </span>
+          `).join('')}
+        </div>
+      </div>
+      ` : ''}
+    `;
+
     contentEl.innerHTML = `
       <div class="space-y-6 text-left">
         <!-- En-tête épuré + badge i d'information d'époque (Apple HIG macOS 27 Liquid Glass) -->
@@ -12387,275 +12707,13 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </div>
         </div>
 
-        <!-- 1. Document source & Transcription -->
-        <div class="macos-morph-capsule p-5 space-y-4">
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <div class="text-[12px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">1. Document source & Transcription</div>
-          </div>
-
-          ${evFiles.length > 0 ? `
-          <div class="flex items-center gap-2 flex-wrap">
-            ${evFiles.map((f, idx) => {
-              const fUrl = getEnqueteViewableUrl(f.url || '', f.type || '');
-              const docSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
-              return `
-                <div class="enquete-file-chip">
-                  ${docSvg}
-                  <a href="${escapeEnqueteAttr(fUrl || '#')}" target="_blank" rel="noopener" class="enquete-file-chip-link" title="Ouvrir ${escapeEnqueteAttr(f.name || `Document ${idx + 1}`)}">
-                    ${evFiles.length > 1 ? `<span class="text-[#86868B] dark:text-[#98989D] mr-1">Vue ${idx + 1} ·</span>` : ''}${escapeEnqueteAttr(f.name || `Document ${idx + 1}`)}
-                  </a>
-                  <button type="button" onclick="removeEnqueteSourceFile(event, '${key}', ${idx})" title="Retirer ce document" aria-label="Retirer ce document" class="enquete-file-chip-remove">
-                    <i data-lucide="x" class="w-3 h-3 stroke-[2.2]"></i>
-                  </button>
-                </div>
-              `;
-            }).join('')}
-          </div>
-          ` : ''}
-
-          <!-- Références archivistiques & Transcription -->
-          <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start pt-1">
-            <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'Support archivistique', 'supportType', supportVal)}
-              ${renderPhotoFieldInput(key, 'Cote', '__sources', coteVal)}
-              ${renderPhotoFieldInput(key, 'Folio / Vue', 'folioOrView', ext.folioOrView)}
-              ${renderPhotoFieldInput(key, "N° d'acte", 'actNumber', ext.actNumber)}
-            </div>
-            <div class="lg:col-span-7">
-              <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Transcription intégrale extraite (acte cible uniquement)</label>
-              <textarea rows="6" spellcheck="false" placeholder="Transcription intégrale de l'acte cible..." oninput="updatePhotoIndicationsField('${key}', 'transcription', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr(defaultTranscription)}</textarea>
-            </div>
-          </div>
-        </div>
-
-        <!-- 2. Champs principaux disponibles -->
-        <div class="macos-morph-capsule p-5 space-y-3.5">
-          <div class="text-[12px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">2. Champs principaux de l'acte</div>
-          ${mainFieldsHtml}
-        </div>
-
-        <!-- 3. Filiation & Parents -->
-        <div class="macos-morph-capsule p-5 space-y-3.5">
-          <div class="text-[12px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">3. Filiation & Parents mentionnés dans l'acte</div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <!-- Père -->
-            <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Père</div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName, fPhLastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName, fPhFirstName)}
-              </div>
-              <div class="grid grid-cols-3 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate, fPhBirthDate)}
-                ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge, fPhAge)}
-                ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob, fPhJob)}
-              </div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace, fPhBirthPlace)}
-                ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence, fPhResidence)}
-              </div>
-              ${renderPhotoParentAliveRow(key, 'father', false, fAliveChoice, fDeathDate, fDeathPlace)}
-            </div>
-
-            <!-- Mère -->
-            <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mère</div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName, mPhLastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName, mPhFirstName)}
-              </div>
-              <div class="grid grid-cols-3 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate, mPhBirthDate)}
-                ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge, mPhAge)}
-                ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob, mPhJob)}
-              </div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace, mPhBirthPlace)}
-                ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence, mPhResidence)}
-              </div>
-              ${renderPhotoParentAliveRow(key, 'mother', true, mAliveChoice, mDeathDate, mDeathPlace)}
-            </div>
-          </div>
-          ${brideParentsHtml}
-        </div>
-
-        <!-- 4. Champs secondaires & Contextuels -->
-        <div class="macos-morph-capsule p-5 space-y-4">
-          <div class="text-[12px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">4. Champs secondaires & Contextuels</div>
-
-          <!-- Déclarant 1, Déclarant 2 & Officier rédacteur -->
-          <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarants & Officier rédacteur</div>
-              ${!hasDecl2 ? `
-                <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'declarant2')" title="Ajouter un 2e déclarant" aria-label="Ajouter un 2e déclarant" class="enquete-liquid-plus-btn">
-                  <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-                </button>
-              ` : ''}
-            </div>
-
-            <!-- Déclarant 1 (Grille 3x2 aérée) -->
-            <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 1</div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'declarantLastName', ext.declarantLastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'declarantFirstName', ext.declarantFirstName)}
-                ${renderPhotoFieldInput(key, 'Âge', 'declarantAge', ext.declarantAge)}
-                ${renderPhotoFieldInput(key, 'Profession', 'declarantOccupation', ext.declarantOccupation)}
-                ${renderPhotoFieldInput(key, 'Domicile', 'declarantResidence', ext.declarantResidence)}
-                ${renderPhotoFieldInput(key, 'Lien / Qualité', 'declarantRelation', ext.declarantRelation)}
-              </div>
-            </div>
-
-            ${hasDecl2 ? `
-            <!-- Déclarant 2 -->
-            <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 2</div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'declarant2LastName', ext.declarant2LastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'declarant2FirstName', ext.declarant2FirstName)}
-                ${renderPhotoFieldInput(key, 'Âge', 'declarant2Age', ext.declarant2Age)}
-                ${renderPhotoFieldInput(key, 'Profession', 'declarant2Occupation', ext.declarant2Occupation)}
-                ${renderPhotoFieldInput(key, 'Domicile', 'declarant2Residence', ext.declarant2Residence)}
-                ${renderPhotoFieldInput(key, 'Lien / Qualité', 'declarant2Relation', ext.declarant2Relation)}
-              </div>
-            </div>
-            ` : ''}
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, "Présentation physique de l'enfant", 'physicalPresentation', ext.physicalPresentation)}
-              ${renderPhotoFieldInput(key, "Officier d'état civil / Curé / Notaire", 'officiantName', ext.officiantName)}
-            </div>
-          </div>
-
-          <!-- Parrain & Marraine (masqués par défaut si vides, dépliables à la demande) -->
-          ${hasGodparents ? `
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            <!-- Parrain -->
-            <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain</div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'godfatherLastName', ext.godfatherLastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'godfatherFirstName', ext.godfatherFirstName)}
-                ${renderPhotoFieldInput(key, 'Âge', 'godfatherAge', ext.godfatherAge)}
-                ${renderPhotoFieldInput(key, 'Profession', 'godfatherOccupation', ext.godfatherOccupation)}
-                ${renderPhotoFieldInput(key, 'Paroisse / Domicile', 'godfatherResidence', ext.godfatherResidence)}
-                ${renderPhotoFieldInput(key, 'Lien / Qualité', 'godfatherRelation', ext.godfatherRelation)}
-              </div>
-            </div>
-
-            <!-- Marraine -->
-            <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Marraine</div>
-              <div class="grid grid-cols-2 gap-2.5 items-end">
-                ${renderPhotoFieldInput(key, 'Nom', 'godmotherLastName', ext.godmotherLastName)}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'godmotherFirstName', ext.godmotherFirstName)}
-                ${renderPhotoFieldInput(key, 'Âge', 'godmotherAge', ext.godmotherAge)}
-                ${renderPhotoFieldInput(key, 'Profession', 'godmotherOccupation', ext.godmotherOccupation)}
-                ${renderPhotoFieldInput(key, 'Paroisse / Domicile', 'godmotherResidence', ext.godmotherResidence)}
-                ${renderPhotoFieldInput(key, 'Lien / Qualité', 'godmotherRelation', ext.godmotherRelation)}
-              </div>
-            </div>
-          </div>
-          ` : `
-          <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06]">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain & Marraine</span>
-            <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'godparents')" title="Ajouter Parrain / Marraine" aria-label="Ajouter Parrain / Marraine" class="enquete-liquid-plus-btn">
-              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-            </button>
-          </div>
-          `}
-
-          <!-- Témoins -->
-          <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Témoins de l'acte</div>
-              ${nextHiddenWitnessIdx !== null ? `
-                <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'witness${nextHiddenWitnessIdx}')" title="Ajouter un témoin" aria-label="Ajouter un témoin" class="enquete-liquid-plus-btn">
-                  <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-                </button>
-              ` : ''}
-            </div>
-            ${witnessesCardsHtml ? `<div class="space-y-2.5">${witnessesCardsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucun témoin renseigné pour cet acte.</p>`}
-          </div>
-
-          <!-- Signatures au bas de l'acte -->
-          <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-            <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Signatures au bas de l'acte</div>
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'Père / Déclarant', 'sigPrimary', ext.sigPrimary)}
-              ${renderPhotoFieldInput(key, 'Mère / Épouse', 'sigSecondary', ext.sigSecondary)}
-              ${renderPhotoFieldInput(key, 'Officier / Curé', 'sigOfficial', ext.sigOfficial)}
-              ${renderPhotoFieldInput(key, 'Témoin 1', 'sigWitness1', ext.sigWitness1)}
-              ${renderPhotoFieldInput(key, 'Témoin 2', 'sigWitness2', ext.sigWitness2)}
-              ${hasGodparents ? renderPhotoFieldInput(key, 'Parrain', 'sigGodfather', cleanSigDisplay(ext.sigGodfather, hasGodparents)) : ''}
-              ${hasGodparents ? renderPhotoFieldInput(key, 'Marraine', 'sigGodmother', cleanSigDisplay(ext.sigGodmother, hasGodparents)) : ''}
-              ${hasW3 ? renderPhotoFieldInput(key, 'Témoin 3', 'sigWitness3', cleanSigDisplay(ext.sigWitness3, hasW3)) : ''}
-              ${hasW4 ? renderPhotoFieldInput(key, 'Témoin 4', 'sigWitness4', cleanSigDisplay(ext.sigWitness4, hasW4)) : ''}
-            </div>
-            <div>
-              ${renderPhotoFieldInput(key, 'Mention « ne sait signer »', 'unableToSign', ext.unableToSign)}
-            </div>
-          </div>
-
-          <!-- Mentions marginales (Progressive Disclosure) -->
-          <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mentions marginales</div>
-              ${margAddMenuHtml}
-            </div>
-            ${hasMargMarriage ? `
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'Mariage : Date', 'marginalMarriageDate', ext.marginalMarriageDate)}
-              ${renderPhotoFieldInput(key, 'Mariage : Commune', 'marginalMarriagePlace', ext.marginalMarriagePlace)}
-              ${renderPhotoFieldInput(key, 'Mariage : Conjoint', 'marginalMarriageSpouse', ext.marginalMarriageSpouse)}
-            </div>` : ''}
-            ${hasMargPacs ? `
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'PACS : Date', 'marginalPacsDate', ext.marginalPacsDate)}
-              ${renderPhotoFieldInput(key, 'PACS : Lieu / Autorité', 'marginalPacsPlace', ext.marginalPacsPlace)}
-              ${renderPhotoFieldInput(key, 'PACS : Partenaire', 'marginalPacsPartner', ext.marginalPacsPartner)}
-            </div>` : ''}
-            ${hasMargDivorce ? `
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'Divorce : Date', 'marginalDivorceDate', ext.marginalDivorceDate)}
-              ${renderPhotoFieldInput(key, 'Divorce : Tribunal / Notaire', 'marginalDivorcePlace', ext.marginalDivorcePlace)}
-              ${renderPhotoFieldInput(key, 'Divorce : Nature', 'marginalDivorceType', ext.marginalDivorceType)}
-            </div>` : ''}
-            ${hasMargDeath ? `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
-              ${renderPhotoFieldInput(key, 'Décès en marge : Date', 'marginalDeathDate', ext.marginalDeathDate)}
-              ${renderPhotoFieldInput(key, 'Décès en marge : Commune', 'marginalDeathPlace', ext.marginalDeathPlace)}
-            </div>` : ''}
-            ${hasMargOther ? `
-            <div>
-              ${renderPhotoFieldInput(key, 'Autre mention marginale', 'marginalOther', margOtherVal)}
-            </div>` : ''}
-            ${(!hasMargMarriage && !hasMargPacs && !hasMargDivorce && !hasMargDeath && !hasMargOther) ? `
-              <p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune mention marginale relevée sur cet acte.</p>
-            ` : ''}
-          </div>
-        </div>
-
-        <!-- 5. Analyse GPS, Conflits & Cercle FAN détecté -->
-        <div class="macos-morph-capsule p-5 space-y-3.5">
-          <div class="text-[12px] font-bold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">5. Analyse GPS & Conflits détectés</div>
-          <div>
-            <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Verdict GPS (Qualification Source/Info/Preuve, corrélation FAN et anomalies éventuelles)</label>
-            <textarea rows="4" spellcheck="false" placeholder="Analyse critique GPS générée par l'IA ou rédigée manuellement..." oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr((ev && ev.gpsVerdict) || '')}</textarea>
-          </div>
-          ${(ev && Array.isArray(ev.fanMembers) && ev.fanMembers.length > 0) ? `
-          <div class="space-y-1.5">
-            <div class="text-[11px] font-medium text-[#86868B] dark:text-[#98989D]">Personnes ajoutées au Cercle FAN (${ev.fanMembers.length})</div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              ${ev.fanMembers.map(fm => `
-                <span class="px-2.5 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.07] border border-black/[0.05] dark:border-white/[0.08] text-[11.5px] text-[#1D1D1F] dark:text-[#F5F5F7]">
-                  <span class="font-semibold">${escapeEnqueteAttr(fm.role || 'FAN')}</span> · ${escapeEnqueteAttr(`${fm.firstName || ''} ${(fm.lastName || '').toUpperCase()}`.trim())}${fm.occupation ? ` <span class="text-[#86868B]">(${escapeEnqueteAttr(fm.occupation)})</span>` : ''}
-                </span>
-              `).join('')}
-            </div>
-          </div>
-          ` : ''}
+        <!-- Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections dépliables -->
+        <div id="enquete-photo-sections-group" class="enquete-photo-sections-group">
+          ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml)}
+          ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml)}
+          ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml)}
+          ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml)}
+          ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml)}
         </div>
 
         <!-- Barre d'action finale Apple HIG Liquid Glass -->
@@ -12663,7 +12721,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           <span class="text-[12px] font-medium text-[#86868B] dark:text-[#98989D]">
             Modifications enregistrées automatiquement en quarantaine
           </span>
-          <button type="button" onclick="returnFromExtractionToEnquete(event, '${key}')" class="px-6 py-2 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white text-[13px] font-semibold flex items-center justify-center shadow-sm transition-all cursor-pointer select-none">
+          <button type="button" onclick="returnFromExtractionToEnquete(event, '${key}')" class="enquete-primary-cta bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer">
             <span>Revenir à l'enquête & Valider</span>
           </button>
         </div>
@@ -12679,6 +12737,22 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
   if (recordHistory && !isRestoringNavState && typeof pushNavState === 'function') {
     pushNavState({ view: 'search', searchStep: 'photo-indications', searchPersonId: p.id, actKey: key });
   }
+}
+
+let photoPageOpenSections = {};
+
+function togglePhotoPageSection(event, secId, secNum) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const nextOpen = !photoPageOpenSections[secId];
+  photoPageOpenSections[secId] = nextOpen;
+  const row = document.getElementById(`enquete-photo-sec-row-${secNum}`);
+  const body = document.getElementById(`enquete-photo-sec-body-${secNum}`);
+  if (row) {
+    row.classList.toggle('is-open', nextOpen);
+    const btn = row.querySelector('.enquete-photo-sec-header');
+    if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+  }
+  if (body) body.classList.toggle('is-open', nextOpen);
 }
 
 function toggleEnqueteMarginalMenu(event, key) {
@@ -14106,6 +14180,7 @@ function updateAnalysisToolbarTitle(subView) {
     breadcrumb.classList.add('opacity-0', 'max-w-0');
   }
   if (subWord) subWord.textContent = '';
+  if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 }
 
 function switchAnalysisSubView(subView, addToHistory = true) {
@@ -17072,7 +17147,21 @@ const analysisSnapState = {
   touchHandled: false
 };
 
+function isAnalysisMobileViewport() {
+  if (typeof window === 'undefined') return false;
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
+  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet|IEMobile|Opera Mini/i.test(ua);
+  const isTouchOnly = window.matchMedia && (
+    window.matchMedia('(pointer: coarse)').matches ||
+    window.matchMedia('(hover: none)').matches
+  );
+  const isNarrow = window.innerWidth <= 1024 ||
+    (window.matchMedia && window.matchMedia('(max-width: 1024px)').matches);
+  return isMobileUa || isTouchOnly || isNarrow;
+}
+
 function isAnalysisCardGridActive() {
+  if (isAnalysisMobileViewport()) return false;
   return currentView === 'analysis' &&
     typeof analysisSubView === 'string' &&
     (analysisSubView === 'overview' || analysisSubView.startsWith('cat-'));
@@ -17190,24 +17279,6 @@ function initAnalysisAutoSnapScroll() {
     if (Math.abs(e.deltaY) < 4) return;
     e.preventDefault();
     triggerAnalysisEdgeSnap(e.deltaY > 0 ? 1 : -1);
-  }, { passive: false });
-
-  scroller.addEventListener('touchstart', (e) => {
-    if (!isAnalysisCardGridActive() || !e.touches || !e.touches.length) return;
-    analysisSnapState.touchStartY = e.touches[0].clientY;
-    analysisSnapState.touchHandled = false;
-  }, { passive: true });
-
-  scroller.addEventListener('touchmove', (e) => {
-    if (!isAnalysisCardGridActive() || analysisSnapState.touchStartY === null || analysisSnapState.touchHandled) return;
-    const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-    if (maxScroll <= 6) return;
-    const dy = analysisSnapState.touchStartY - e.touches[0].clientY;
-    if (Math.abs(dy) >= 14) {
-      e.preventDefault();
-      analysisSnapState.touchHandled = true;
-      triggerAnalysisEdgeSnap(dy > 0 ? 1 : -1);
-    }
   }, { passive: false });
 
   document.addEventListener('keydown', (e) => {

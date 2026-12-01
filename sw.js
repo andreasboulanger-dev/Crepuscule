@@ -2,22 +2,24 @@
    Lignée Pro — Offline-First PWA Service Worker
    - Precaches all core static assets for instant Airplane Mode startup.
    - Never caches /api/* or /media/* (preserves live local app.py workflow).
-   - Uses network-first with cache fallback so updates appear immediately.
+   - On localhost: network-first (local edits show up immediately).
+   - On hosted PWA (iOS / Android / Mac / Win): stale-while-revalidate
+     for instant (~0.25s) startup even on slow/flaky networks.
    ========================================================================== */
-const CACHE_NAME = 'lignee-pro-v2026.33';
+const CACHE_NAME = 'lignee-pro-v2026.41';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.8',
-  './styles.css?v=2026.36',
+  './styles.css?v=2026.50',
   './sf-icons.js?v=2026.7',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
   './gedcom.js?v=2026.6',
   './map.js?v=2026.7',
-  './app.js?v=2026.40',
+  './app.js?v=2026.44',
   './Logo.png',
   './vendor/leaflet/leaflet.css?v=1.9.4',
   './vendor/leaflet/leaflet.js?v=1.9.4'
@@ -27,7 +29,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).catch(() => {})
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -47,19 +54,44 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) return;
 
-  // Network-first so local edits & deployments show up immediately,
-  // with instant offline cache fallback when disconnected.
+  const isLocalDev = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+
+  // Local dev (app.py): network-first so code edits appear immediately
+  if (isLocalDev) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(req, { ignoreSearch: false }).then((hit) => hit || caches.match(req, { ignoreSearch: true }))
+        )
+    );
+    return;
+  }
+
+  // Hosted PWA (iOS / Android / Desktop): Stale-While-Revalidate for instant (~0.25s) startup
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200) {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
-        }
-        return res;
-      })
-      .catch(() =>
-        caches.match(req, { ignoreSearch: false }).then((hit) => hit || caches.match(req, { ignoreSearch: true }))
-      )
+    caches.match(req, { ignoreSearch: false }).then((cached) => {
+      const networkUpdate = fetch(req)
+        .then((res) => {
+          if (res && res.status === 200) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => null);
+
+      if (cached) {
+        event.waitUntil(networkUpdate);
+        return cached;
+      }
+      return networkUpdate.then((res) => res || caches.match(req, { ignoreSearch: true }));
+    })
   );
 });
