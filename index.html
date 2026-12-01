@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.7"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.57" />
+  <link rel="stylesheet" href="styles.css?v=2026.66" />
   <style>
     /* Launch Screen Apple HIG — rendu instantané dès 0ms avant le chargement des scripts */
     #app-launch-screen {
@@ -672,8 +672,25 @@
 
           </div>
 
-          <!-- PAGE ENQUÊTE APRÈS SÉLECTION D'UNE PERSONNE -->
-          <div id="search-person-page-next" class="hidden max-w-2xl w-full mx-auto flex flex-col items-center text-center">
+          <!-- BACKDROP DU BOTTOM SHEET ENQUÊTE (Apple HIG iOS / macOS 27) -->
+          <div id="enquete-sheet-backdrop" class="enquete-sheet-backdrop hidden" onclick="closeEnqueteSheet()"></div>
+
+          <!-- PAGE ENQUÊTE EN BOTTOM SHEET APRÈS SÉLECTION D'UNE PERSONNE -->
+          <div id="search-person-page-next" class="hidden enquete-bottom-sheet flex flex-col items-center text-center" role="dialog" aria-modal="true" aria-labelledby="search-selected-person-name">
+            <div class="enquete-sheet-grabber-bar w-full flex items-center justify-center relative shrink-0 select-none">
+              <button type="button" id="enquete-sheet-back-btn" onclick="handleEnqueteSheetBack(event)" title="Retour" aria-label="Retour" class="enquete-sheet-back-btn hidden">
+                <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2]"></i>
+              </button>
+              <div class="enquete-sheet-grabber"></div>
+              <button type="button" id="enquete-sheet-close-btn" onclick="closeEnqueteSheet()" title="Fermer" aria-label="Fermer l'enquête" class="enquete-sheet-close-btn">
+                <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
+              </button>
+              <button type="button" id="enquete-sheet-save-btn" onclick="handleEnqueteSheetSave(event)" class="enquete-sheet-save-btn hidden">
+                <span>Enregistrer</span>
+              </button>
+            </div>
+            <div id="enquete-sheet-scroll" class="enquete-sheet-scroll w-full flex flex-col items-center">
+            <div id="enquete-sheet-main-view" class="w-full flex flex-col items-center gap-6">
             <!-- Identité : Nom Prénom, Numéro Sosa, Surnom (Apple HIG macOS 27 Liquid Glass) -->
             <div class="flex flex-col items-center gap-1 select-none">
               <h3 id="search-selected-person-name" class="text-[#1D1D1F] dark:text-[#F5F5F7]"></h3>
@@ -810,16 +827,18 @@
 
             <!-- BILAN SIMPLE DES INFORMATIONS EXTRAITES (NOUVEAU-NÉ & PARENTS) -->
             <div id="enquete-extraction-summary-card" class="w-full max-w-[420px] sm:max-w-[600px] mx-auto text-left"></div>
+            </div>
+
+            <!-- PAGE EXTRACTION INTÉGRÉE DANS LA MÊME BOTTOM SHEET -->
+            <div id="search-person-photo-indications-page" class="hidden w-full max-w-4xl mx-auto flex flex-col items-center">
+              <div id="enquete-photo-indications-content" class="w-full"></div>
+            </div>
+            </div>
           </div>
 
           <!-- PAGE DÉDIÉE : CONFIRMATION DE L'ACTE EXTRAIT PAR L'IA -->
           <div id="search-person-ai-confirm-page" class="hidden max-w-3xl w-full mx-auto px-2 sm:px-4 flex flex-col items-center">
             <div id="enquete-ai-confirm-content" class="w-full"></div>
-          </div>
-
-          <!-- PAGE DÉDIÉE : TOUTES LES INDICATIONS EXTRAITES DU DOCUMENT SOURCE -->
-          <div id="search-person-photo-indications-page" class="hidden max-w-5xl w-full mx-auto px-2 sm:px-4 flex flex-col items-center">
-            <div id="enquete-photo-indications-content" class="w-full"></div>
           </div>
 
         </section>
@@ -2929,66 +2948,60 @@
     </aside>
 
     <!-- =================================================================== -->
-    <!-- PANNEAU LATÉRAL DROIT : PARAMÈTRES & MODIFICATION DU LIQUID GLASS   -->
-    <!-- (Même ordre que le panneau latéral gauche : 4 coins ronds, 12px)     -->
+    <!-- BOTTOM SHEET PARAMÈTRES (APPLE HIG iOS 26/27 INSET GROUPED)         -->
     <!-- =================================================================== -->
-    <aside id="right-settings-sidebar" class="flex flex-col justify-between z-50 no-print overflow-hidden">
-      <!-- Zone En-tête -->
-      <div class="px-4 py-3.5 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="w-8 h-8 rounded-full flex items-center justify-center bg-black/5 dark:bg-white/10 shrink-0">
-            <i data-lucide="settings" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-          </div>
-          <div class="min-w-0">
-            <h2 class="text-[13.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight truncate">
-              Paramètres
-            </h2>
-          </div>
-        </div>
-        <button onclick="closeSettingsSidebar()" title="Fermer" class="macos-round-btn shrink-0" aria-label="Fermer">
-          <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+    <aside id="right-settings-sidebar" class="flex flex-col z-50 no-print overflow-hidden">
+      <!-- En-tête natif iOS Sheet : Titre centré 17pt Semibold + Bouton Fermer Liquid Glass -->
+      <div class="settings-sheet-header shrink-0">
+        <div class="w-10 shrink-0" aria-hidden="true"></div>
+        <h2 class="settings-sheet-title">Paramètres</h2>
+        <button onclick="closeSettingsSidebar()" title="Fermer" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Fermer">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
       </div>
 
-      <!-- Zone Contenu & Sliders Apple -->
-      <div class="p-4 space-y-5 overflow-y-auto flex-1 select-none">
+      <!-- Contenu Inset Grouped (iOS Settings) -->
+      <div class="settings-sheet-body overflow-y-auto flex-1 select-none">
 
-        <!-- Section Arbres & Sessions isolées -->
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="text-[12.5px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">Arbres & Sessions</span>
-            <span id="settings-trees-count" class="text-[11px] font-mono text-[#86868B]">1</span>
+        <!-- Section 1 : Arbres & Sessions -->
+        <div class="settings-section">
+          <div class="settings-section-header">
+            <span>Arbres &amp; Sessions</span>
+            <span id="settings-trees-count" class="font-mono">1</span>
           </div>
 
-          <div id="settings-trees-list" class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
-            <!-- Peuplé dynamiquement par renderSettingsTreesList() -->
-          </div>
+          <div class="settings-group-card">
+            <div id="settings-trees-list" class="settings-trees-list">
+              <!-- Peuplé dynamiquement par renderSettingsTreesList() -->
+            </div>
 
-          <div class="flex items-center gap-1.5 pt-1">
-            <input type="text" id="settings-new-tree-name" placeholder="Nom du nouvel arbre..." onkeydown="if(event.key==='Enter'){event.preventDefault();createNewTreeSession();}" class="flex-1 min-w-0 px-2.5 py-1.5 text-[12px] rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/15 outline-none text-[#1D1D1F] dark:text-[#F5F5F7]" />
-            <button type="button" onclick="createNewTreeSession()" class="px-3 py-1.5 text-[12px] font-medium rounded-[10px] bg-[#007AFF] text-white dark:bg-[#0A84FF] hover:brightness-95 transition-colors cursor-pointer shrink-0 flex items-center gap-1">
-              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-              <span>Créer</span>
-            </button>
+            <div class="settings-group-divider"></div>
+
+            <div class="settings-input-row">
+              <input type="text" id="settings-new-tree-name" placeholder="Nom du nouvel arbre…" onkeydown="if(event.key==='Enter'){event.preventDefault();createNewTreeSession();}" class="settings-field-input" />
+              <button type="button" onclick="createNewTreeSession()" class="settings-secondary-pill shrink-0">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Créer</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Séparateur discret -->
-        <div class="h-px bg-black/[0.06] dark:bg-white/[0.08]"></div>
+        <!-- Section 2 : Transparence Liquid Glass -->
+        <div class="settings-section">
+          <div class="settings-section-header">
+            <span>Liquid Glass</span>
+          </div>
 
-        <!-- Section Transparence Liquid Glass -->
-        <div class="space-y-4">
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between text-[12.5px]">
-              <span class="font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">Transparence</span>
-            </div>
-            
+          <div class="settings-group-card settings-slider-card">
+            <div class="settings-row-label">Transparence</div>
             <div class="apple-slider-container relative py-2" id="apple-slider-container">
               <div class="apple-slider-center-tick" id="apple-slider-center-tick" title="Repère magnétique (Par défaut 50%)" onclick="handleUnifiedLiquidGlassChange(50, true); document.getElementById('apple-slider-unified').value = 50;"></div>
-              <input type="range" id="apple-slider-unified" min="0" max="100" value="50" step="1" 
-                     oninput="handleUnifiedLiquidGlassChange(this.value)" 
+              <input type="range" id="apple-slider-unified" min="0" max="100" value="50" step="0.1" 
+                     oninput="handleUnifiedLiquidGlassChange(this.value, false)" 
                      onchange="handleUnifiedLiquidGlassChange(this.value, true)"
                      onpointerup="handleUnifiedLiquidGlassChange(this.value, true)"
+                     ontouchend="handleUnifiedLiquidGlassChange(this.value, true)"
                      ondblclick="handleUnifiedLiquidGlassChange(50, true); this.value = 50;"
                      title="Glisser pour régler la transparence (Aimant automatique au milieu à 50%)"
                      class="apple-slider" />
@@ -2996,17 +3009,18 @@
           </div>
         </div>
 
-        <!-- Séparateur discret -->
-        <div class="h-px bg-black/[0.06] dark:bg-white/[0.08]"></div>
+        <!-- Section 3 : Clé API Google Gemini -->
+        <div class="settings-section">
+          <div class="settings-section-header">
+            <span>Clé API Google Gemini</span>
+          </div>
 
-        <!-- Section Clé API Gemini (OCR & IA) -->
-        <div class="space-y-2.5">
-          <label class="block text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">
-            Clé API Google Gemini (OCR & IA)
-          </label>
-          <div class="space-y-2">
-            <input type="password" id="sidebar-gemini-key-input" placeholder="AIzaSy..." class="w-full px-2.5 py-1.5 text-[12px] rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/10 dark:border-white/15 outline-none font-mono text-[#1D1D1F] dark:text-[#F5F5F7]" />
-            <button type="button" onclick="saveSidebarGeminiKey()" class="w-full py-1.5 px-3 text-[12px] font-medium rounded-[10px] bg-[#007AFF] text-white dark:bg-[#0A84FF] hover:brightness-95 transition-colors cursor-pointer text-center">
+          <div class="settings-group-card">
+            <div class="settings-input-row">
+              <input type="password" id="sidebar-gemini-key-input" placeholder="AIzaSy…" class="settings-field-input font-mono" />
+            </div>
+            <div class="settings-group-divider"></div>
+            <button type="button" onclick="saveSidebarGeminiKey()" class="settings-primary-action-row">
               Enregistrer la clé
             </button>
           </div>
@@ -3426,7 +3440,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.50"></script>
+  <script src="app.js?v=2026.57"></script>
   <script>
     window.dismissAppLaunchScreen = function() {
       var el = document.getElementById('app-launch-screen');

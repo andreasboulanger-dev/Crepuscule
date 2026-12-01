@@ -265,32 +265,33 @@ function renderSettingsTreesList() {
 
     if (isEditing) {
       return `
-        <div onclick="event.stopPropagation()" class="flex items-center gap-1.5 px-2 py-1.5 rounded-[10px] bg-[#007AFF]/10 dark:bg-[#0A84FF]/15 border border-[#007AFF]/35">
+        <div onclick="event.stopPropagation()" class="settings-tree-row">
           <input type="text" id="settings-rename-tree-input-${safeId}" value="${safeName}"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();commitRenameTreeSession('${safeId}');}else if(event.key==='Escape'){event.preventDefault();cancelRenameTreeSession();}"
-                 class="flex-1 min-w-0 px-2 py-1 text-[12px] rounded-[7px] bg-white/80 dark:bg-[#1C1C1E]/80 border border-black/10 dark:border-white/15 outline-none text-[#1D1D1F] dark:text-[#F5F5F7]" />
-          <button type="button" onclick="commitRenameTreeSession('${safeId}', event)" title="Valider" class="w-6 h-6 rounded-full flex items-center justify-center bg-[#007AFF] text-white hover:brightness-95 cursor-pointer shrink-0">
-            <i data-lucide="check" class="w-3.5 h-3.5"></i>
-          </button>
-          <button type="button" onclick="cancelRenameTreeSession(event)" title="Annuler" class="w-6 h-6 rounded-full flex items-center justify-center text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer shrink-0">
-            <i data-lucide="x" class="w-3.5 h-3.5"></i>
-          </button>
+                 class="settings-field-input flex-1 min-w-0" />
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="commitRenameTreeSession('${safeId}', event)" title="Valider" class="settings-tree-icon-btn is-confirm">
+              <i data-lucide="check" class="w-4 h-4"></i>
+            </button>
+            <button type="button" onclick="cancelRenameTreeSession(event)" title="Annuler" class="settings-tree-icon-btn">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
         </div>
       `;
     }
 
     return `
-      <div onclick="switchActiveTreeSession('${safeId}')" class="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-[10px] cursor-pointer transition-colors ${isActive ? 'bg-[#007AFF]/12 dark:bg-[#0A84FF]/20 border border-[#007AFF]/25' : 'bg-black/[0.03] dark:bg-white/[0.05] hover:bg-black/[0.06] dark:hover:bg-white/[0.09] border border-transparent'}">
-        <div class="flex items-center gap-2 min-w-0 flex-1">
-          <span class="w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-[#007AFF] dark:bg-[#0A84FF]' : 'bg-black/20 dark:bg-white/25'}"></span>
-          <span class="text-[12.5px] ${isActive ? 'font-semibold text-[#007AFF] dark:text-[#0A84FF]' : 'font-medium text-[#1D1D1F] dark:text-[#F5F5F7]'} truncate">${safeName}</span>
+      <div onclick="switchActiveTreeSession('${safeId}')" class="settings-tree-row cursor-pointer ${isActive ? 'is-active' : ''}">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <span class="settings-tree-name truncate">${safeName}</span>
+          ${isActive ? '<i data-lucide="check" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7] opacity-60 shrink-0"></i>' : ''}
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          ${isActive ? '<i data-lucide="check" class="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]"></i>' : ''}
-          <button type="button" onclick="renameTreeSession('${safeId}', event)" title="Renommer" class="w-6 h-6 rounded-full flex items-center justify-center text-[#86868B] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7] hover:bg-black/[0.06] dark:hover:bg-white/[0.1] opacity-70 group-hover:opacity-100 cursor-pointer">
-            <i data-lucide="pencil" class="w-3 h-3"></i>
+          <button type="button" onclick="renameTreeSession('${safeId}', event)" title="Renommer" class="settings-tree-icon-btn">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
           </button>
-          ${canDelete ? `<button type="button" onclick="deleteTreeSession('${safeId}', event)" title="Supprimer cet arbre" class="w-6 h-6 rounded-full flex items-center justify-center text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/10 opacity-70 group-hover:opacity-100 cursor-pointer"><i data-lucide="trash-2" class="w-3 h-3"></i></button>` : ''}
+          ${canDelete ? `<button type="button" onclick="deleteTreeSession('${safeId}', event)" title="Supprimer cet arbre" class="settings-tree-icon-btn is-destructive"><i data-lucide="trash-2" class="w-4 h-4"></i></button>` : ''}
         </div>
       </div>
     `;
@@ -1389,80 +1390,92 @@ function closeSettingsSidebar() {
 }
 
 let isMagnetActive = false;
+let liquidGlassRafId = null;
+let pendingLiquidVal = null;
+
+function applyLiquidGlassCssVars(num) {
+  let blur, opacity, saturate;
+
+  // Réglages par défaut au milieu (valeur = 50) : 35px flou, 28% opacité, 210% saturation
+  if (num <= 50) {
+    const r = num / 50; // 0 à 1
+    blur = (5 + r * 30).toFixed(1);       // 5px -> 35px
+    opacity = 10 + r * 18;                // 10% -> 28%
+    saturate = Math.round(130 + r * 80);  // 130% -> 210%
+  } else {
+    const r = (num - 50) / 50; // 0 à 1
+    blur = (35 + r * 30).toFixed(1);      // 35px -> 65px
+    opacity = 28 + r * 27;                // 28% -> 55%
+    saturate = Math.round(210 + r * 80);  // 210% -> 290%
+  }
+
+  const op1 = Math.min(0.95, (opacity * 1.42 / 100)).toFixed(3);
+  const op2 = Math.min(0.85, (opacity * 0.57 / 100)).toFixed(3);
+  const op1_dark = Math.min(0.60, (opacity * 0.43 / 100)).toFixed(3);
+  const op2_dark = Math.min(0.90, (opacity * 1.50 / 100)).toFixed(3);
+
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--liquid-blur', blur + 'px');
+  rootStyle.setProperty('--liquid-opacity-1', op1);
+  rootStyle.setProperty('--liquid-opacity-2', op2);
+  rootStyle.setProperty('--liquid-dark-opacity-1', op1_dark);
+  rootStyle.setProperty('--liquid-dark-opacity-2', op2_dark);
+  rootStyle.setProperty('--liquid-saturate', saturate + '%');
+  rootStyle.setProperty('--liquid-contrast', '105%');
+}
 
 function handleUnifiedLiquidGlassChange(val, isRelease = false) {
-  let num = parseInt(val, 10);
+  let num = parseFloat(val);
   if (isNaN(num)) num = 50;
 
   const slider = document.getElementById('apple-slider-unified');
   const tick = document.getElementById('apple-slider-center-tick');
   const container = document.getElementById('apple-slider-container');
 
-  // EFFET MAGNET AU MILIEU :
-  // Zone d'attraction magnétique autour de 50% (entre 46% et 54%)
-  const magnetThreshold = isRelease ? 6 : 4;
+  // Zone d'attraction magnétique douce autour de 50% (plus subtile pendant le glissement pour éviter les sauts)
+  const magnetThreshold = isRelease ? 4.5 : 2.2;
   const isNearCenter = Math.abs(num - 50) <= magnetThreshold;
 
   if (isNearCenter) {
     num = 50;
-    if (slider && parseInt(slider.value, 10) !== 50) {
+    if (slider && parseFloat(slider.value) !== 50) {
       slider.value = 50;
     }
     if (!isMagnetActive) {
       isMagnetActive = true;
       if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        try { navigator.vibrate(12); } catch (e) {}
+        try { navigator.vibrate(10); } catch (e) {}
       }
     }
   } else {
     isMagnetActive = false;
   }
 
-  // Retour visuel magnétique (lueur néon du repère central et halo du thumb)
-  if (tick) {
-    tick.classList.toggle('is-snapped', isMagnetActive);
-  }
-  if (container) {
-    container.classList.toggle('is-magnet-snapped', isMagnetActive);
-  }
+  if (tick) tick.classList.toggle('is-snapped', isMagnetActive);
+  if (container) container.classList.toggle('is-magnet-snapped', isMagnetActive);
 
-  // Remplissage dynamique progressif du rail Liquid Glass
+  // Mise à jour visuelle immédiate du rail (synchrone, zéro lag derrière le doigt)
   if (slider) {
-    slider.style.setProperty('--slider-fill', num + '%');
+    slider.style.setProperty('--slider-fill', num.toFixed(2) + '%');
   }
 
-  let blur, opacity, saturate;
-
-  // Réglages par défaut au milieu (valeur = 50) : 35px flou, 28% opacité, 210% saturation
-  if (num <= 50) {
-    const r = num / 50; // 0 à 1
-    blur = Math.round(5 + r * 30);       // 5px -> 35px
-    opacity = Math.round(10 + r * 18);   // 10% -> 28%
-    saturate = Math.round(130 + r * 80); // 130% -> 210%
-  } else {
-    const r = (num - 50) / 50; // 0 à 1
-    blur = Math.round(35 + r * 30);      // 35px -> 65px
-    opacity = Math.round(28 + r * 27);   // 28% -> 55%
-    saturate = Math.round(210 + r * 80); // 210% -> 290%
+  // Cadencement 60/120fps via requestAnimationFrame pour éviter toute surcharge GPU
+  pendingLiquidVal = num;
+  if (!liquidGlassRafId) {
+    liquidGlassRafId = requestAnimationFrame(() => {
+      liquidGlassRafId = null;
+      if (pendingLiquidVal !== null) {
+        applyLiquidGlassCssVars(pendingLiquidVal);
+      }
+    });
   }
 
-  const op1 = Math.min(0.95, (opacity * 1.42 / 100)).toFixed(2);
-  const op2 = Math.min(0.85, (opacity * 0.57 / 100)).toFixed(2);
-  const op1_dark = Math.min(0.60, (opacity * 0.43 / 100)).toFixed(2);
-  const op2_dark = Math.min(0.90, (opacity * 1.50 / 100)).toFixed(2);
-
-  // Application dynamique instantanée sur toute l'interface (panneaux, barre d'outils, boutons, menus, sliders)
-  document.documentElement.style.setProperty('--liquid-blur', blur + 'px');
-  document.documentElement.style.setProperty('--liquid-opacity-1', op1);
-  document.documentElement.style.setProperty('--liquid-opacity-2', op2);
-  document.documentElement.style.setProperty('--liquid-dark-opacity-1', op1_dark);
-  document.documentElement.style.setProperty('--liquid-dark-opacity-2', op2_dark);
-  document.documentElement.style.setProperty('--liquid-saturate', saturate + '%');
-  document.documentElement.style.setProperty('--liquid-contrast', '105%');
-
-  try {
-    localStorage.setItem('lignee_liquid_unified', num);
-  } catch (e) {}
+  // Persistance localStorage uniquement au relâchement (évite les I/O synchrones pendant le drag)
+  if (isRelease) {
+    try {
+      localStorage.setItem('lignee_liquid_unified', Math.round(num));
+    } catch (e) {}
+  }
 }
 
 function saveSidebarGeminiKey() {
@@ -8857,6 +8870,7 @@ function renderEnqueteStepTrail() {
 function renderEnqueteBody(person, key) {
   const bodyEl = document.getElementById(`enquete-body-${key}`);
   if (!bodyEl || !person) return;
+  if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
 
   const ev = getEnqueteWorkingEvent(person, key);
   const isQuarantined = hasEnqueteDraft(person, key);
@@ -9045,6 +9059,7 @@ function renderEnqueteBody(person, key) {
   }
 
   updateEnqueteHeaderSwitchBtn(person, key, locked ? 'hidden' : 'to-import', 'hidden');
+  if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
   const fanMembers = ev && Array.isArray(ev.fanMembers) ? ev.fanMembers : [];
   const fanVerified = !!(ev && ev.fanVerified);
   const noNegConfirmed = !!(ev && ev.noNegativeSearchesConfirmed);
@@ -10059,6 +10074,7 @@ function closeEnquetePill() {
   activeEnquetePill = null;
   enqueteUnlockedKeys = {};
   enqueteExtractionOpenKeys = {};
+  if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
   const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
   if (p) {
     ENQUETE_PILL_KEYS.forEach(k => {
@@ -10112,10 +10128,26 @@ function selectPersonForSearch(personId) {
   const photoPage = document.getElementById('search-person-photo-indications-page');
   const confirmPage = document.getElementById('search-person-ai-confirm-page');
 
-  if (initialView) initialView.classList.add('hidden');
   if (photoPage) photoPage.classList.add('hidden');
   if (confirmPage) confirmPage.classList.add('hidden');
-  if (nextPage) nextPage.classList.remove('hidden');
+  if (initialView) initialView.classList.remove('hidden');
+  const sheetMainView = document.getElementById('enquete-sheet-main-view');
+  if (sheetMainView) sheetMainView.classList.remove('hidden');
+  const sheetScroll = document.getElementById('enquete-sheet-scroll');
+  if (sheetScroll) sheetScroll.scrollTop = 0;
+
+  const sheetBackdrop = document.getElementById('enquete-sheet-backdrop');
+  if (sheetBackdrop) {
+    sheetBackdrop.classList.remove('hidden');
+  }
+  if (nextPage) {
+    nextPage.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+      nextPage.classList.add('is-open');
+    });
+  }
+  updateEnqueteSheetBackBtn();
 
   // Mettre à jour l'identité : Nom Prénom, Surnom
   const nameEl = document.getElementById('search-selected-person-name');
@@ -10150,14 +10182,197 @@ function selectPersonForSearch(personId) {
   }
 }
 
+function updateEnqueteSheetBackBtn() {
+  const backBtn = document.getElementById('enquete-sheet-back-btn');
+  const closeBtn = document.getElementById('enquete-sheet-close-btn');
+  const saveBtn = document.getElementById('enquete-sheet-save-btn');
+  const photoPage = document.getElementById('search-person-photo-indications-page');
+  const isPhotoVisible = !!(photoPage && !photoPage.classList.contains('hidden'));
+  const hasOpenPill = !!activeEnquetePill;
+  if (backBtn) backBtn.classList.toggle('hidden', !(isPhotoVisible || hasOpenPill));
+  if (closeBtn) closeBtn.classList.toggle('hidden', isPhotoVisible);
+  if (saveBtn) saveBtn.classList.toggle('hidden', !isPhotoVisible);
+}
+
+function handleEnqueteSheetSave(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const key = currentPhotoPageActKey || activeEnquetePill || 'birth';
+  returnFromExtractionToEnquete(event, key);
+}
+
+function handleEnqueteSheetBack(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const photoPage = document.getElementById('search-person-photo-indications-page');
+  const sheetMainView = document.getElementById('enquete-sheet-main-view');
+  const sheetScroll = document.getElementById('enquete-sheet-scroll');
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+
+  // 1. Si on est sur la page Extraction (dans la bottom sheet), revenir aux pills Enquête
+  if (photoPage && !photoPage.classList.contains('hidden')) {
+    photoPage.classList.add('hidden');
+    if (sheetMainView) sheetMainView.classList.remove('hidden');
+    if (sheetScroll) sheetScroll.scrollTop = 0;
+    if (p) {
+      updateEnqueteDots(p);
+      ENQUETE_PILL_KEYS.forEach(k => renderEnqueteBody(p, k));
+      renderEnqueteExtractionSummary(p);
+    }
+    updateSearchToolbarTitle('Enquête');
+    updateEnqueteSheetBackBtn();
+    return;
+  }
+
+  // 2. Si une pill est ouverte, reculer d'une étape à l'intérieur de la pill ou la refermer
+  if (activeEnquetePill && p) {
+    const key = activeEnquetePill;
+    const dKey = getEnqueteDraftKey(p.id, key);
+    if (enqueteConfirmStepKeys[dKey]) {
+      delete enqueteConfirmStepKeys[dKey];
+      enquetePasteStepKeys[dKey] = true;
+      renderEnqueteBody(p, key);
+      updateEnqueteSheetBackBtn();
+      return;
+    }
+    if (enquetePasteStepKeys[dKey]) {
+      delete enquetePasteStepKeys[dKey];
+      enquetePromptStepKeys[dKey] = true;
+      renderEnqueteBody(p, key);
+      updateEnqueteSheetBackBtn();
+      return;
+    }
+    if (enquetePromptStepKeys[dKey]) {
+      delete enquetePromptStepKeys[dKey];
+      closeEnquetePill();
+      updateEnqueteSheetBackBtn();
+      return;
+    }
+    closeEnquetePill();
+    updateEnqueteSheetBackBtn();
+  }
+}
+
+function closeEnqueteSheet(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  returnToSearchHome();
+  if (!isRestoringNavState && typeof pushNavState === 'function') {
+    pushNavState({ view: 'search', searchStep: 'home', searchPersonId: null, enquetePill: null });
+  }
+}
+
+// Glisser vers le bas sur tous les grabbers de Bottom Sheets (Enquête & Paramètres)
+function attachSheetGrabberSwipe(sheetId, onDismiss, grabberSelector = null) {
+  const sheet = document.getElementById(sheetId);
+  if (!sheet || sheet.dataset.grabberBound === '1') return;
+  sheet.dataset.grabberBound = '1';
+
+  let startY = 0;
+  let currentDy = 0;
+  let startTime = 0;
+  let dragging = false;
+
+  const isInGrabZone = (target, clientY) => {
+    if (target && target.closest && target.closest('button, a, input, textarea, select')) return false;
+    if (grabberSelector) {
+      const zone = sheet.querySelector(grabberSelector);
+      return !!(zone && (zone === target || zone.contains(target)));
+    }
+    const rect = sheet.getBoundingClientRect();
+    return (clientY - rect.top) <= 64;
+  };
+
+  const onStart = (clientY, target) => {
+    if (!sheet.classList.contains('is-open')) return false;
+    if (!isInGrabZone(target, clientY)) return false;
+    dragging = true;
+    startY = clientY;
+    currentDy = 0;
+    startTime = Date.now();
+    sheet.classList.add('is-dragging');
+    return true;
+  };
+
+  const onMove = (clientY) => {
+    if (!dragging) return;
+    const rawDy = clientY - startY;
+    // Résistance douce si on tire vers le haut, suivi 1:1 vers le bas
+    currentDy = rawDy >= 0 ? rawDy : rawDy * 0.18;
+    sheet.style.setProperty('transform', `translate3d(0, ${currentDy}px, 0)`, 'important');
+  };
+
+  const onEnd = () => {
+    if (!dragging) return;
+    dragging = false;
+    sheet.classList.remove('is-dragging');
+    sheet.style.removeProperty('transform');
+    const dt = Math.max(1, Date.now() - startTime);
+    const velocity = currentDy / dt;
+    if (currentDy > 95 || (currentDy > 40 && velocity > 0.45)) {
+      if (typeof onDismiss === 'function') onDismiss();
+    }
+    currentDy = 0;
+  };
+
+  sheet.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) return;
+    onStart(e.touches[0].clientY, e.target);
+  }, { passive: true });
+
+  sheet.addEventListener('touchmove', (e) => {
+    if (!dragging || e.touches.length !== 1) return;
+    e.preventDefault();
+    onMove(e.touches[0].clientY);
+  }, { passive: false });
+
+  sheet.addEventListener('touchend', onEnd);
+  sheet.addEventListener('touchcancel', onEnd);
+
+  sheet.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (!onStart(e.clientY, e.target)) return;
+    const handleMouseMove = (ev) => onMove(ev.clientY);
+    const handleMouseUp = () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+      onEnd();
+    };
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  });
+}
+
+function initAllSheetGrabbers() {
+  attachSheetGrabberSwipe('search-person-page-next', () => closeEnqueteSheet(), '.enquete-sheet-grabber-bar');
+  attachSheetGrabberSwipe('right-settings-sidebar', () => {
+    if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
+  }, null);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initAllSheetGrabbers);
+} else {
+  initAllSheetGrabbers();
+}
+
 function returnToSearchHome() {
   closeEnquetePill();
   const initialView = document.getElementById('search-initial-view');
   const nextPage = document.getElementById('search-person-page-next');
+  const sheetBackdrop = document.getElementById('enquete-sheet-backdrop');
   const photoPage = document.getElementById('search-person-photo-indications-page');
   const confirmPage = document.getElementById('search-person-ai-confirm-page');
 
-  if (nextPage) nextPage.classList.add('hidden');
+  if (nextPage) {
+    nextPage.classList.remove('is-open');
+    setTimeout(() => {
+      if (!nextPage.classList.contains('is-open')) nextPage.classList.add('hidden');
+    }, 340);
+  }
+  if (sheetBackdrop) {
+    sheetBackdrop.classList.remove('is-open');
+    setTimeout(() => {
+      if (!sheetBackdrop.classList.contains('is-open')) sheetBackdrop.classList.add('hidden');
+    }, 300);
+  }
   if (photoPage) photoPage.classList.add('hidden');
   if (confirmPage) confirmPage.classList.add('hidden');
   if (initialView) initialView.classList.remove('hidden');
@@ -12035,17 +12250,29 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
   const confirmPage = document.getElementById('search-person-ai-confirm-page');
   const contentEl = document.getElementById('enquete-photo-indications-content');
 
-  if (initialView) initialView.classList.add('hidden');
-  if (nextPage) nextPage.classList.add('hidden');
+  const sheetBackdrop = document.getElementById('enquete-sheet-backdrop');
+  const sheetMainView = document.getElementById('enquete-sheet-main-view');
+  const sheetScroll = document.getElementById('enquete-sheet-scroll');
+  if (initialView) initialView.classList.remove('hidden');
+  if (sheetMainView) sheetMainView.classList.add('hidden');
   if (confirmPage) confirmPage.classList.add('hidden');
   if (photoPage) photoPage.classList.remove('hidden');
+  if (sheetBackdrop) sheetBackdrop.classList.remove('hidden');
+  if (nextPage) {
+    nextPage.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+      nextPage.classList.add('is-open');
+    });
+  }
   updateSearchToolbarTitle('Enquête');
+  updateEnqueteSheetBackBtn();
 
   if (enqueteScrollRafId) {
     cancelAnimationFrame(enqueteScrollRafId);
     enqueteScrollRafId = null;
   }
-  const viewSearch = document.getElementById('view-search');
+  const viewSearch = sheetScroll || document.getElementById('view-search');
   const prevScrollTop = viewSearch ? viewSearch.scrollTop : 0;
   if (!preserveScroll) {
     if (viewSearch) viewSearch.scrollTop = 0;
@@ -12427,13 +12654,37 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       const isOpen = !!photoPageOpenSections[secId];
       return `
         <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
-          <button type="button" onclick="togglePhotoPageSection(event, '${secId}', ${secNum})" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${secNum}')" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
             <span class="enquete-photo-sec-title">${title}</span>
             ${chevronSvg}
           </button>
           <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
             <div class="enquete-smooth-bar-inner">
               <div class="enquete-photo-sec-content">
+                ${bodyHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderPhotoSubSection = (subKey, title, bodyHtml, rightActionHtml = '') => {
+      const secId = `${p.id}::${key}::sub-${subKey}`;
+      const domKey = `sub-${subKey}`;
+      const isOpen = !!photoPageOpenSections[secId];
+      return `
+        <div id="enquete-photo-sec-row-${domKey}" class="enquete-photo-sub-row ${isOpen ? 'is-open' : ''}">
+          <div class="enquete-photo-sub-header-wrap">
+            <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <span class="enquete-photo-sub-title">${title}</span>
+              ${chevronSvg}
+            </button>
+            ${rightActionHtml ? `<div class="enquete-photo-sub-action" onclick="event.stopPropagation()">${rightActionHtml}</div>` : ''}
+          </div>
+          <div id="enquete-photo-sec-body-${domKey}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
+            <div class="enquete-smooth-bar-inner">
+              <div class="enquete-photo-sub-content">
                 ${bodyHtml}
               </div>
             </div>
@@ -12476,63 +12727,55 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       </div>
     `;
 
-    const sec3BodyHtml = `
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        <!-- Père -->
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Père</div>
-          <div class="grid grid-cols-2 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName, fPhLastName)}
-            ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName, fPhFirstName)}
-          </div>
-          <div class="grid grid-cols-3 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate, fPhBirthDate)}
-            ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge, fPhAge)}
-            ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob, fPhJob)}
-          </div>
-          <div class="grid grid-cols-2 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace, fPhBirthPlace)}
-            ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence, fPhResidence)}
-          </div>
-          ${renderPhotoParentAliveRow(key, 'father', false, fAliveChoice, fDeathDate, fDeathPlace)}
+    const fatherSubHtml = `
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName, fPhLastName)}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName, fPhFirstName)}
         </div>
-
-        <!-- Mère -->
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mère</div>
-          <div class="grid grid-cols-2 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName, mPhLastName)}
-            ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName, mPhFirstName)}
-          </div>
-          <div class="grid grid-cols-3 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate, mPhBirthDate)}
-            ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge, mPhAge)}
-            ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob, mPhJob)}
-          </div>
-          <div class="grid grid-cols-2 gap-2.5 items-end">
-            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace, mPhBirthPlace)}
-            ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence, mPhResidence)}
-          </div>
-          ${renderPhotoParentAliveRow(key, 'mother', true, mAliveChoice, mDeathDate, mDeathPlace)}
+        <div class="grid grid-cols-3 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate, fPhBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge, fPhAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob, fPhJob)}
         </div>
+        <div class="grid grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace, fPhBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence, fPhResidence)}
+        </div>
+        ${renderPhotoParentAliveRow(key, 'father', false, fAliveChoice, fDeathDate, fDeathPlace)}
       </div>
-      ${brideParentsHtml}
     `;
 
-    const sec4BodyHtml = `
-      <!-- Déclarant 1, Déclarant 2 & Officier rédacteur -->
-      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarants & Officier rédacteur</div>
-          ${!hasDecl2 ? `
-            <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'declarant2')" title="Ajouter un 2e déclarant" aria-label="Ajouter un 2e déclarant" class="enquete-liquid-plus-btn">
-              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-            </button>
-          ` : ''}
+    const motherSubHtml = `
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName, mPhLastName)}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName, mPhFirstName)}
         </div>
+        <div class="grid grid-cols-3 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate, mPhBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge, mPhAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob, mPhJob)}
+        </div>
+        <div class="grid grid-cols-2 gap-2.5 items-end">
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace, mPhBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence, mPhResidence)}
+        </div>
+        ${renderPhotoParentAliveRow(key, 'mother', true, mAliveChoice, mDeathDate, mDeathPlace)}
+      </div>
+    `;
 
-        <!-- Déclarant 1 (Grille 3x2 aérée) -->
-        <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
+    const sec3BodyHtml = `
+      <div class="enquete-photo-sub-group">
+        ${renderPhotoSubSection('father', 'Père', fatherSubHtml)}
+        ${renderPhotoSubSection('mother', 'Mère', motherSubHtml)}
+        ${brideParentsHtml ? renderPhotoSubSection('brideParents', "Parents de l'épouse", brideParentsHtml) : ''}
+      </div>
+    `;
+
+    const declarantsSubHtml = `
+      <div class="space-y-3">
+        <div class="space-y-2">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 1</div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
             ${renderPhotoFieldInput(key, 'Nom', 'declarantLastName', ext.declarantLastName)}
@@ -12543,10 +12786,8 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
             ${renderPhotoFieldInput(key, 'Lien / Qualité', 'declarantRelation', ext.declarantRelation)}
           </div>
         </div>
-
         ${hasDecl2 ? `
-        <!-- Déclarant 2 -->
-        <div class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
+        <div class="space-y-2 pt-3 border-t border-black/[0.06] dark:border-white/[0.08]">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Déclarant 2</div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
             ${renderPhotoFieldInput(key, 'Nom', 'declarant2LastName', ext.declarant2LastName)}
@@ -12558,17 +12799,16 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </div>
         </div>
         ` : ''}
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end pt-2 border-t border-black/[0.06] dark:border-white/[0.08]">
           ${renderPhotoFieldInput(key, "Présentation physique de l'enfant", 'physicalPresentation', ext.physicalPresentation)}
           ${renderPhotoFieldInput(key, "Officier d'état civil / Curé / Notaire", 'officiantName', ext.officiantName)}
         </div>
       </div>
+    `;
 
-      <!-- Parrain & Marraine -->
-      ${hasGodparents ? `
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+    const godparentsSubHtml = `
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-2.5">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain</div>
           <div class="grid grid-cols-2 gap-2.5 items-end">
             ${renderPhotoFieldInput(key, 'Nom', 'godfatherLastName', ext.godfatherLastName)}
@@ -12579,7 +12819,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
             ${renderPhotoFieldInput(key, 'Lien / Qualité', 'godfatherRelation', ext.godfatherRelation)}
           </div>
         </div>
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+        <div class="space-y-2.5">
           <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Marraine</div>
           <div class="grid grid-cols-2 gap-2.5 items-end">
             ${renderPhotoFieldInput(key, 'Nom', 'godmotherLastName', ext.godmotherLastName)}
@@ -12591,31 +12831,14 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </div>
         </div>
       </div>
-      ` : `
-      <div class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-[14px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06]">
-        <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Parrain & Marraine</span>
-        <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'godparents')" title="Ajouter Parrain / Marraine" aria-label="Ajouter Parrain / Marraine" class="enquete-liquid-plus-btn">
-          <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-        </button>
-      </div>
-      `}
+    `;
 
-      <!-- Témoins -->
-      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Témoins de l'acte</div>
-          ${nextHiddenWitnessIdx !== null ? `
-            <button type="button" onclick="togglePhotoOptionalBlock(event, '${key}', 'witness${nextHiddenWitnessIdx}')" title="Ajouter un témoin" aria-label="Ajouter un témoin" class="enquete-liquid-plus-btn">
-              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-            </button>
-          ` : ''}
-        </div>
-        ${witnessesCardsHtml ? `<div class="space-y-2.5">${witnessesCardsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucun témoin renseigné pour cet acte.</p>`}
-      </div>
+    const witnessesSubHtml = witnessesCardsHtml
+      ? `<div class="space-y-3">${witnessesCardsHtml}</div>`
+      : `<p class="text-[12.5px] text-[#86868B] dark:text-[#98989D]">Aucun témoin renseigné pour cet acte.</p>`;
 
-      <!-- Signatures au bas de l'acte -->
-      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Signatures au bas de l'acte</div>
+    const signaturesSubHtml = `
+      <div class="space-y-2.5">
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 items-end">
           ${renderPhotoFieldInput(key, 'Père / Déclarant', 'sigPrimary', ext.sigPrimary)}
           ${renderPhotoFieldInput(key, 'Mère / Épouse', 'sigSecondary', ext.sigSecondary)}
@@ -12631,13 +12854,10 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           ${renderPhotoFieldInput(key, 'Mention « ne sait signer »', 'unableToSign', ext.unableToSign)}
         </div>
       </div>
+    `;
 
-      <!-- Mentions marginales -->
-      <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mentions marginales</div>
-          ${margAddMenuHtml}
-        </div>
+    const marginalSubHtml = `
+      <div class="space-y-3">
         ${hasMargMarriage ? `
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
           ${renderPhotoFieldInput(key, 'Mariage : Date', 'marginalMarriageDate', ext.marginalMarriageDate)}
@@ -12666,8 +12886,21 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           ${renderPhotoFieldInput(key, 'Autre mention marginale', 'marginalOther', margOtherVal)}
         </div>` : ''}
         ${(!hasMargMarriage && !hasMargPacs && !hasMargDivorce && !hasMargDeath && !hasMargOther) ? `
-          <p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune mention marginale relevée sur cet acte.</p>
+          <p class="text-[12.5px] text-[#86868B] dark:text-[#98989D]">Aucune mention marginale relevée sur cet acte.</p>
         ` : ''}
+      </div>
+    `;
+
+    const decl2PlusBtn = !hasDecl2 ? `<button type="button" onclick="photoPageOpenSections['${p.id}::${key}::sub-declarants']=true; togglePhotoOptionalBlock(event, '${key}', 'declarant2')" title="Ajouter un 2e déclarant" aria-label="Ajouter un 2e déclarant" class="enquete-liquid-plus-btn"><i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i></button>` : '';
+    const witnessPlusBtn = nextHiddenWitnessIdx !== null ? `<button type="button" onclick="photoPageOpenSections['${p.id}::${key}::sub-witnesses']=true; togglePhotoOptionalBlock(event, '${key}', 'witness${nextHiddenWitnessIdx}')" title="Ajouter un témoin" aria-label="Ajouter un témoin" class="enquete-liquid-plus-btn"><i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i></button>` : '';
+
+    const sec4BodyHtml = `
+      <div class="enquete-photo-sub-group">
+        ${renderPhotoSubSection('declarants', 'Déclarants & Officier rédacteur', declarantsSubHtml, decl2PlusBtn)}
+        ${renderPhotoSubSection('godparents', 'Parrain & Marraine', godparentsSubHtml)}
+        ${renderPhotoSubSection('witnesses', "Témoins de l'acte", witnessesSubHtml, witnessPlusBtn)}
+        ${renderPhotoSubSection('signatures', "Signatures au bas de l'acte", signaturesSubHtml)}
+        ${renderPhotoSubSection('marginal', 'Mentions marginales', marginalSubHtml, margAddMenuHtml)}
       </div>
     `;
 
@@ -12711,22 +12944,17 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
         </div>
 
         <!-- Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections dépliables -->
-        <div id="enquete-photo-sections-group" class="enquete-photo-sections-group">
-          ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml)}
-          ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml)}
-          ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml)}
-          ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml)}
-          ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml)}
-        </div>
-
-        <!-- Barre d'action finale Apple HIG Liquid Glass -->
-        <div class="macos-morph-capsule px-5 py-3.5 flex items-center justify-between gap-3 flex-wrap">
-          <span class="text-[12px] font-medium text-[#86868B] dark:text-[#98989D]">
+        <div class="space-y-2.5">
+          <div id="enquete-photo-sections-group" class="enquete-photo-sections-group">
+            ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml)}
+            ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml)}
+            ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml)}
+            ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml)}
+            ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml)}
+          </div>
+          <p class="enquete-photo-footer-note">
             Modifications enregistrées automatiquement en quarantaine
-          </span>
-          <button type="button" onclick="returnFromExtractionToEnquete(event, '${key}')" class="enquete-primary-cta bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer">
-            <span>Revenir à l'enquête & Valider</span>
-          </button>
+          </p>
         </div>
       </div>
     `;
@@ -12744,15 +12972,15 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
 
 let photoPageOpenSections = {};
 
-function togglePhotoPageSection(event, secId, secNum) {
+function togglePhotoPageSection(event, secId, domKey) {
   if (event && event.stopPropagation) event.stopPropagation();
   const nextOpen = !photoPageOpenSections[secId];
   photoPageOpenSections[secId] = nextOpen;
-  const row = document.getElementById(`enquete-photo-sec-row-${secNum}`);
-  const body = document.getElementById(`enquete-photo-sec-body-${secNum}`);
+  const row = document.getElementById(`enquete-photo-sec-row-${domKey}`);
+  const body = document.getElementById(`enquete-photo-sec-body-${domKey}`);
   if (row) {
     row.classList.toggle('is-open', nextOpen);
-    const btn = row.querySelector('.enquete-photo-sec-header');
+    const btn = row.querySelector('.enquete-photo-sec-header, .enquete-photo-sub-header');
     if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
   }
   if (body) body.classList.toggle('is-open', nextOpen);

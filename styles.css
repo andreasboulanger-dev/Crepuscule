@@ -1409,17 +1409,305 @@ html.dark #right-settings-sidebar {
 }
 
 /* ==========================================================================
-   macOS 27 Liquid Glass Slider & Magnetic Center Detent (Apple HIG Fine Specification)
+   Contenu de la Bottom Sheet Paramètres (Apple HIG iOS 26/27 Inset Grouped)
+   - En-tête : titre centré 17pt Semibold + bouton Fermer rond 40px Liquid Glass
+   - Sections : labels 13pt uppercase #8E8E93, cartes #FFFFFF / #1C1C1E (22px)
+   - Typographie Body 17pt, cibles tactiles >= 44pt
+   - Bleu système réservé à UNE seule action principale (Enregistrer la clé)
+   ========================================================================== */
+.settings-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px 14px 16px;
+}
+
+.settings-sheet-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 22px;
+  color: #1D1D1F;
+  text-align: center;
+  margin: 0;
+}
+
+html.dark .settings-sheet-title {
+  color: #F5F5F7;
+}
+
+.settings-sheet-close-btn {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+.settings-sheet-body {
+  padding: 8px 16px 32px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 600px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  color: #6E6E73;
+}
+
+html.dark .settings-section-header {
+  color: #8E8E93;
+}
+
+.settings-group-card {
+  background: #FFFFFF;
+  border-radius: 22px;
+  corner-shape: squircle;
+  overflow: hidden;
+}
+
+html.dark .settings-group-card {
+  background: #2C2C2E;
+}
+
+.settings-group-divider {
+  height: 1px;
+  margin-left: 16px;
+  background: rgba(60, 60, 67, 0.12);
+}
+
+html.dark .settings-group-divider {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.settings-trees-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 12px 6px 16px;
+  position: relative;
+  transition: background-color 0.15s ease;
+}
+
+.settings-tree-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(60, 60, 67, 0.12);
+}
+
+html.dark .settings-tree-row:not(:last-child)::after {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.settings-tree-row:active {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+html.dark .settings-tree-row:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-tree-name {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+  color: #1D1D1F;
+}
+
+.settings-tree-row.is-active .settings-tree-name {
+  font-weight: 600;
+}
+
+html.dark .settings-tree-name {
+  color: #F5F5F7;
+}
+
+.settings-tree-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #8E8E93;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.settings-tree-icon-btn:hover,
+.settings-tree-icon-btn:active {
+  background: rgba(0, 0, 0, 0.06);
+  color: #1D1D1F;
+}
+
+html.dark .settings-tree-icon-btn:hover,
+html.dark .settings-tree-icon-btn:active {
+  background: rgba(255, 255, 255, 0.10);
+  color: #F5F5F7;
+}
+
+.settings-tree-icon-btn.is-confirm {
+  background: rgba(0, 0, 0, 0.08);
+  color: #1D1D1F;
+}
+
+html.dark .settings-tree-icon-btn.is-confirm {
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+
+.settings-tree-icon-btn.is-destructive:hover,
+.settings-tree-icon-btn.is-destructive:active {
+  background: rgba(255, 59, 48, 0.12);
+  color: #FF3B30;
+}
+
+.settings-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 12px 6px 16px;
+}
+
+.settings-field-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  font-size: 17px !important;
+  line-height: 22px;
+  color: #1D1D1F;
+}
+
+html.dark .settings-field-input {
+  color: #F5F5F7;
+}
+
+.settings-field-input::placeholder {
+  color: #8E8E93;
+}
+
+/* Action secondaire neutre (sans bleu) : Créer un arbre */
+.settings-secondary-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: #1D1D1F;
+  background: rgba(118, 118, 128, 0.12);
+  border: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.settings-secondary-pill:active {
+  transform: scale(0.96);
+  background: rgba(118, 118, 128, 0.20);
+}
+
+html.dark .settings-secondary-pill {
+  color: #FFFFFF;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.settings-slider-card {
+  padding: 14px 16px 12px 16px;
+}
+
+.settings-row-label {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+  color: #1D1D1F;
+  margin-bottom: 4px;
+}
+
+html.dark .settings-row-label {
+  color: #F5F5F7;
+}
+
+/* Seule et unique action teintée en bleu système Apple (#007AFF / #0A84FF) dans toute la sheet */
+.settings-primary-action-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+  color: #007AFF;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.settings-primary-action-row:active {
+  background: rgba(0, 0, 0, 0.04);
+}
+
+html.dark .settings-primary-action-row {
+  color: #0A84FF;
+}
+
+html.dark .settings-primary-action-row:active {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ==========================================================================
+   iOS 26/27 & macOS 27 Liquid Glass Slider (60/120fps ultra-fluide, zéro lag)
+   - Rail fin continu 6px sans backdrop-filter ni transition de background (suit le doigt à la frame)
+   - Thumb pilule Liquid Glass iOS 26/27 (30x20px) qui s'étire fluidement au toucher
    ========================================================================== */
 .apple-slider-container {
   width: 100%;
-  padding: 10px 0;
+  padding: 12px 0;
   display: flex;
   align-items: center;
   position: relative;
+  touch-action: none;
 }
 
-/* Repère central Apple HIG (Only middle tick, situé sous la partie mobile) */
+/* Repère central discret */
 .apple-slider-center-tick {
   position: absolute;
   left: 50%;
@@ -1428,29 +1716,31 @@ html.dark #right-settings-sidebar {
   width: 2px;
   height: 12px;
   border-radius: 9999px;
-  background: rgba(0, 0, 0, 0.30);
-  box-shadow: 0 0.5px 1px rgba(255, 255, 255, 0.8);
+  background: rgba(60, 60, 67, 0.24);
   pointer-events: none;
   z-index: 1;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1.15, 0.36, 1),
+              background-color 0.20s ease,
+              height 0.20s ease;
 }
 
 html.dark .apple-slider-center-tick {
-  background: rgba(255, 255, 255, 0.40);
-  box-shadow: 0 0.5px 2px rgba(0, 0, 0, 0.5);
+  background: rgba(235, 235, 245, 0.28);
 }
 
-/* État actif magnétique : lueur néon Apple Cyan/Bleu */
 .apple-slider-center-tick.is-snapped,
 .is-magnet-snapped .apple-slider-center-tick {
-  background: #007AFF !important;
-  width: 2.5px !important;
-  height: 14px !important;
-  box-shadow: 0 0 8px rgba(0, 122, 255, 0.9), 0 0 16px rgba(0, 122, 255, 0.6), inset 0 0 1px #FFFFFF !important;
-  transform: translate(-50%, -50%) scale(1.1);
+  background: #1D1D1F !important;
+  height: 15px !important;
+  transform: translate(-50%, -50%) scaleY(1.08);
 }
 
-/* Rail Capsule Fine Liquid Glass macOS (Profil fin épuré de 6px) */
+html.dark .apple-slider-center-tick.is-snapped,
+html.dark .is-magnet-snapped .apple-slider-center-tick {
+  background: #FFFFFF !important;
+}
+
+/* Rail Capsule Fine sans transition sur background (suivi 1:1 instantané) */
 .apple-slider {
   --slider-fill: 50%;
   -webkit-appearance: none;
@@ -1462,100 +1752,95 @@ html.dark .apple-slider-center-tick {
   cursor: grab;
   position: relative;
   z-index: 2;
-  
-  /* Matériau Liquid Glass avec réfraction et dégradé de remplissage dynamique */
   background: linear-gradient(
     to right,
-    rgba(0, 122, 255, 0.50) 0%,
-    rgba(0, 122, 255, 0.35) var(--slider-fill, 50%),
-    rgba(0, 0, 0, 0.08) var(--slider-fill, 50%),
-    rgba(0, 0, 0, 0.05) 100%
+    rgba(29, 29, 31, 0.72) 0%,
+    rgba(29, 29, 31, 0.72) var(--slider-fill, 50%),
+    rgba(118, 118, 128, 0.18) var(--slider-fill, 50%),
+    rgba(118, 118, 128, 0.18) 100%
   );
-  -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
-  backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
-  border: 0.5px solid rgba(255, 255, 255, 0.75);
-  box-shadow: 
-    inset 0 1px 1px rgba(0, 0, 0, 0.08),
-    inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.9),
-    0 1px 3px rgba(0, 0, 0, 0.03);
-  transition: background 0.06s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  border: none;
+  box-shadow: none;
+  transition: none;
+  will-change: background;
 }
 
 html.dark .apple-slider {
   background: linear-gradient(
     to right,
-    rgba(10, 132, 255, 0.60) 0%,
-    rgba(10, 132, 255, 0.45) var(--slider-fill, 50%),
-    rgba(255, 255, 255, 0.12) var(--slider-fill, 50%),
-    rgba(255, 255, 255, 0.08) 100%
+    rgba(255, 255, 255, 0.85) 0%,
+    rgba(255, 255, 255, 0.85) var(--slider-fill, 50%),
+    rgba(255, 255, 255, 0.18) var(--slider-fill, 50%),
+    rgba(255, 255, 255, 0.18) 100%
   );
-  border: 0.5px solid rgba(255, 255, 255, 0.20);
-  box-shadow: 
-    inset 0 1px 1px rgba(0, 0, 0, 0.4),
-    inset 0 -0.5px 0.5px rgba(255, 255, 255, 0.12),
-    0 2px 6px rgba(0, 0, 0, 0.25);
 }
 
 .apple-slider:active {
   cursor: grabbing;
 }
 
-/* Bouton (Thumb) macOS Liquid Glass fin - WebKit / Chrome / Edge */
+/* Thumb pilule Liquid Glass iOS 26/27 */
 .apple-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 28%, #FFFFFF 0%, #F5F6FA 55%, #E2E5EC 100%);
-  border: 0.5px solid rgba(255, 255, 255, 0.95);
-  box-shadow: 
-    0 1.5px 4px rgba(0, 0, 0, 0.16),
-    0 0.5px 1.5px rgba(0, 0, 0, 0.10),
-    inset 0 1px 1.5px rgba(255, 255, 255, 1),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.06);
+  width: 30px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 2px 8px rgba(0, 0, 0, 0.16),
+    0 0.5px 2px rgba(0, 0, 0, 0.10),
+    inset 0 1px 1px rgba(255, 255, 255, 1);
   cursor: grab;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1.25, 0.36, 1),
+              box-shadow 0.22s ease,
+              background-color 0.20s ease;
   position: relative;
   z-index: 10;
+  will-change: transform;
 }
 
 .apple-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
-  box-shadow: 
-    0 2px 6px rgba(0, 0, 0, 0.20),
-    0 4px 12px rgba(0, 0, 0, 0.12),
-    inset 0 1px 1.5px #FFFFFF,
-    inset 0 -1px 1px rgba(0, 0, 0, 0.08);
+  transform: scale(1.06);
 }
 
+.apple-slider:active::-webkit-slider-thumb,
 .apple-slider::-webkit-slider-thumb:active {
-  transform: scale(1.18);
+  transform: scale(1.22, 1.12);
   cursor: grabbing;
-  box-shadow: 
-    0 1.5px 5px rgba(0, 0, 0, 0.25),
-    0 3px 8px rgba(0, 0, 0, 0.15),
-    inset 0 1px 1.5px #FFFFFF;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.22),
+    inset 0 1px 1.5px rgba(255, 255, 255, 1);
 }
 
-/* Thumb Dark Mode */
 html.dark .apple-slider::-webkit-slider-thumb {
-  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.98) 0%, rgba(230, 232, 238, 0.92) 55%, rgba(190, 194, 202, 0.88) 100%);
-  border: 0.5px solid rgba(255, 255, 255, 0.5);
-  box-shadow: 
-    0 2px 6px rgba(0, 0, 0, 0.45),
-    0 0.5px 2px rgba(0, 0, 0, 0.32),
-    inset 0 1px 1.5px rgba(255, 255, 255, 0.95),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.25);
+  background: #FFFFFF;
+  border: 0.5px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.50),
+    inset 0 1px 1px rgba(255, 255, 255, 0.95);
 }
 
-/* Effet Snap Magnétique sur le Thumb */
+html.dark .apple-slider:active::-webkit-slider-thumb,
+html.dark .apple-slider::-webkit-slider-thumb:active {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* Retour subtil au point magnétique 50% */
 .is-magnet-snapped .apple-slider::-webkit-slider-thumb {
-  box-shadow: 
-    0 0 0 2.5px rgba(0, 122, 255, 0.45),
-    0 2px 8px rgba(0, 122, 255, 0.30),
-    0 1.5px 4px rgba(0, 0, 0, 0.16),
-    inset 0 1px 1.5px #FFFFFF !important;
+  box-shadow:
+    0 0 0 2px rgba(29, 29, 31, 0.18),
+    0 3px 10px rgba(0, 0, 0, 0.18),
+    inset 0 1px 1px #FFFFFF !important;
+}
+
+html.dark .is-magnet-snapped .apple-slider::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.30),
+    0 3px 12px rgba(0, 0, 0, 0.55),
+    inset 0 1px 1px #FFFFFF !important;
 }
 
 /* Bouton (Thumb) Firefox */
@@ -2855,7 +3140,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   height: 32px;
   max-width: 0;
   padding: 0;
-  margin: 0;
+  margin: 0 0 0 -8px;
   overflow: hidden;
   white-space: nowrap;
   border-radius: 9999px;
@@ -2871,6 +3156,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 122, 255, 0.35);
   transition: max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
               padding 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+              margin-left 0.42s cubic-bezier(0.22, 1, 0.36, 1),
               gap 0.35s ease,
               opacity 0.28s ease,
               transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2913,6 +3199,7 @@ body.pwa-update-available #btn-toolbar-more {
 body.pwa-update-available #btn-toolbar-update-pill {
   max-width: 190px;
   padding: 0 14px;
+  margin-left: 0;
   gap: 6px;
   opacity: 1;
   transform: scale(1);
@@ -3564,6 +3851,410 @@ html.dark .mobile-search-bar-close {
   background: rgba(0, 0, 0, 0.08);
   pointer-events: none;
   z-index: 2;
+}
+
+/* ==========================================================================
+   Page Enquête en Bottom Sheet Apple HIG iOS / macOS 27 Liquid Glass
+   ========================================================================== */
+.enquete-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  background: rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+
+.enquete-sheet-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+html.dark .enquete-sheet-backdrop {
+  background: rgba(0, 0, 0, 0.56);
+}
+
+#search-person-page-next.enquete-bottom-sheet {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
+  width: 100% !important;
+  max-width: 760px !important;
+  margin: 0 auto !important;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - 64px) !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  border-radius: 34px 34px 0 0 !important;
+  corner-shape: squircle;
+  z-index: 85 !important;
+  overflow: hidden !important;
+  background: #F2F2F7 !important;
+  border-top: 1px solid rgba(0, 0, 0, 0.06) !important;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.14) !important;
+  transform: translate3d(0, 105%, 0);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 0.34s cubic-bezier(0.32, 0.72, 0, 1),
+              opacity 0.22s ease;
+}
+
+#search-person-page-next.enquete-bottom-sheet.is-open {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  pointer-events: auto;
+  transition: transform 0.48s cubic-bezier(0.22, 1.06, 0.36, 1),
+              opacity 0.20s ease;
+}
+
+html.dark #search-person-page-next.enquete-bottom-sheet {
+  background: #1C1C1E !important;
+  border-top-color: rgba(255, 255, 255, 0.10) !important;
+  box-shadow: 0 -20px 56px rgba(0, 0, 0, 0.65) !important;
+}
+
+.enquete-sheet-grabber-bar {
+  padding: 8px 16px 8px;
+  min-height: 52px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.enquete-sheet-grabber-bar:active {
+  cursor: grabbing;
+}
+
+.enquete-sheet-grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(60, 60, 67, 0.28);
+  margin-top: 0;
+  align-self: flex-start;
+}
+
+html.dark .enquete-sheet-grabber {
+  background: rgba(235, 235, 245, 0.32);
+}
+
+/* Boutons Retour & Fermer en haut de la Bottom Sheet — Apple HIG iOS/macOS 27 Liquid Glass (identiques à la toolbar) */
+.enquete-sheet-back-btn,
+.enquete-sheet-close-btn {
+  position: absolute;
+  top: 14px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  corner-shape: round;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-opacity-1, 0.40)) 0%, rgba(255, 255, 255, var(--liquid-opacity-2, 0.16)) 100%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%));
+  backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%));
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.85),
+              inset 0 -1px 1px rgba(0, 0, 0, 0.04),
+              0 4px 16px rgba(0, 0, 0, 0.08);
+  color: #1D1D1F;
+  cursor: pointer;
+  transition: background 0.18s ease, box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.enquete-sheet-back-btn {
+  left: 16px;
+}
+
+.enquete-sheet-close-btn {
+  right: 16px;
+}
+
+.enquete-sheet-back-btn.hidden,
+.enquete-sheet-close-btn.hidden,
+.enquete-sheet-save-btn.hidden {
+  display: none !important;
+}
+
+/* Bouton bleu Enregistrer en haut à droite de la Bottom Sheet (page Extraction) */
+.enquete-sheet-save-btn {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #007AFF;
+  border: none;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.28);
+  cursor: pointer;
+  user-select: none;
+  transition: filter 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.enquete-sheet-save-btn:hover {
+  filter: brightness(1.06);
+}
+
+.enquete-sheet-save-btn:active {
+  transform: scale(0.96);
+}
+
+html.dark .enquete-sheet-save-btn {
+  background: #0A84FF;
+  box-shadow: 0 2px 12px rgba(10, 132, 255, 0.34);
+}
+
+/* Footer discret Apple HIG sous la liste groupée des 5 sections */
+.enquete-photo-footer-note {
+  padding: 0 18px;
+  font-size: 12px;
+  line-height: 17px;
+  font-weight: 400;
+  color: #86868B;
+  text-align: left;
+  user-select: none;
+}
+
+html.dark .enquete-photo-footer-note {
+  color: #98989D;
+}
+
+/* Harmonisation typographique Apple HIG macOS / iOS 27 dans les 5 sections Extraction */
+#enquete-photo-sections-group label {
+  font-size: 12px !important;
+  line-height: 16px;
+}
+
+#enquete-photo-sections-group input[type="text"],
+#enquete-photo-sections-group textarea {
+  font-size: 13px !important;
+  line-height: 1.45;
+}
+
+/* Suppression des sous-conteneurs gris imbriqués (Père, Mère, Déclarants, Témoins, Signatures, Mentions...) */
+#enquete-photo-sections-group div.rounded-\[14px\],
+#enquete-photo-sections-group div.rounded-\[12px\] {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+
+#enquete-photo-sections-group .enquete-photo-sec-content > div.rounded-\[14px\] + div.rounded-\[14px\],
+#enquete-photo-sections-group .grid > div.rounded-\[14px\] + div.rounded-\[14px\],
+#enquete-photo-sections-group div.rounded-\[12px\] + div.rounded-\[12px\] {
+  padding-top: 14px !important;
+  border-top: 1px solid rgba(0, 0, 0, 0.06) !important;
+}
+
+html.dark #enquete-photo-sections-group .enquete-photo-sec-content > div.rounded-\[14px\] + div.rounded-\[14px\],
+html.dark #enquete-photo-sections-group .grid > div.rounded-\[14px\] + div.rounded-\[14px\],
+html.dark #enquete-photo-sections-group div.rounded-\[12px\] + div.rounded-\[12px\] {
+  border-top-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.enquete-sheet-back-btn:hover,
+.enquete-sheet-close-btn:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.62) 0%, rgba(255, 255, 255, 0.32) 100%);
+  border-color: rgba(255, 255, 255, 0.88);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 1),
+              0 4px 14px rgba(0, 0, 0, 0.10);
+  transform: scale(1.04);
+}
+
+.enquete-sheet-back-btn:active,
+.enquete-sheet-close-btn:active {
+  transform: scale(0.95);
+}
+
+html.dark .enquete-sheet-back-btn,
+html.dark .enquete-sheet-close-btn {
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24),
+              0 6px 20px rgba(0, 0, 0, 0.42);
+  color: #F5F5F7;
+}
+
+html.dark .enquete-sheet-back-btn:hover,
+html.dark .enquete-sheet-close-btn:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22) 0%, rgba(20, 20, 24, 0.58) 100%);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+#search-person-page-next.enquete-bottom-sheet:has(#search-person-photo-indications-page:not(.hidden)) {
+  max-width: 960px !important;
+}
+
+#search-person-page-next.enquete-bottom-sheet.is-dragging,
+#right-settings-sidebar.is-dragging {
+  transition: none !important;
+}
+
+.enquete-sheet-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 20px calc(36px + env(safe-area-inset-bottom, 0px));
+  gap: 24px;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 768px) {
+  #search-person-page-next.enquete-bottom-sheet {
+    top: calc(env(safe-area-inset-top, 0px) + 14px) !important;
+    max-width: 100% !important;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - 14px) !important;
+  }
+
+  .enquete-sheet-grabber-bar {
+    min-height: 64px;
+  }
+
+  .enquete-sheet-back-btn,
+  .enquete-sheet-close-btn {
+    top: 16px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .enquete-sheet-save-btn {
+    top: 16px;
+    right: 16px;
+    height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+
+  .enquete-photo-sec-title {
+    font-size: 16px;
+    line-height: 21px;
+  }
+
+  .enquete-photo-footer-note {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  #enquete-photo-sections-group label {
+    font-size: 13px !important;
+    line-height: 18px;
+  }
+
+  #enquete-photo-sections-group input[type="text"],
+  #enquete-photo-sections-group textarea {
+    font-size: 16px !important;
+  }
+
+  .enquete-sheet-back-btn svg,
+  .enquete-sheet-close-btn svg {
+    width: 21px !important;
+    height: 21px !important;
+    stroke-width: 1.95 !important;
+  }
+
+  .enquete-sheet-scroll {
+    padding: 6px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+    scrollbar-width: none;
+  }
+
+  .enquete-sheet-scroll::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Sous-sections dépliables Apple HIG (Père, Mère, Déclarants, Parrain/Marraine, Témoins, Signatures, Mentions) */
+.enquete-photo-sub-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.enquete-photo-sub-row {
+  position: relative;
+}
+
+.enquete-photo-sub-row:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.06);
+  pointer-events: none;
+}
+
+.enquete-photo-sub-header-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.enquete-photo-sub-header {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+}
+
+.enquete-photo-sub-title {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #1D1D1F;
+  letter-spacing: -0.01em;
+}
+
+.enquete-photo-sub-row.is-open > .enquete-photo-sub-header-wrap .enquete-photo-sec-chevron {
+  transform: rotate(90deg);
+  color: #007AFF;
+}
+
+.enquete-photo-sub-action {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.enquete-photo-sub-content {
+  padding: 4px 0 14px;
+}
+
+html.dark .enquete-photo-sub-row:not(:first-child)::before {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html.dark .enquete-photo-sub-title {
+  color: #F5F5F7;
+}
+
+html.dark .enquete-photo-sub-row.is-open > .enquete-photo-sub-header-wrap .enquete-photo-sec-chevron {
+  color: #0A84FF;
+}
+
+@media (max-width: 768px) {
+  .enquete-photo-sub-title {
+    font-size: 15px;
+    line-height: 20px;
+  }
 }
 
 /* Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections de la fiche Extraction */
