@@ -10188,9 +10188,9 @@ function updateEnqueteSheetBackBtn() {
   const saveBtn = document.getElementById('enquete-sheet-save-btn');
   const photoPage = document.getElementById('search-person-photo-indications-page');
   const isPhotoVisible = !!(photoPage && !photoPage.classList.contains('hidden'));
-  const hasOpenPill = !!activeEnquetePill;
-  if (backBtn) backBtn.classList.toggle('hidden', !(isPhotoVisible || hasOpenPill));
-  if (closeBtn) closeBtn.classList.toggle('hidden', isPhotoVisible);
+  // En mode full-page Apple Health (push droite -> gauche), le bouton Retour < est toujours visible en haut à gauche
+  if (backBtn) backBtn.classList.remove('hidden');
+  if (closeBtn) closeBtn.classList.add('hidden');
   if (saveBtn) saveBtn.classList.toggle('hidden', !isPhotoVisible);
 }
 
@@ -10248,7 +10248,11 @@ function handleEnqueteSheetBack(event) {
     }
     closeEnquetePill();
     updateEnqueteSheetBackBtn();
+    return;
   }
+
+  // 3. À la racine de la page Enquête, revenir à l'écran Recherche (slide gauche -> droite)
+  closeEnqueteSheet();
 }
 
 function closeEnqueteSheet(event) {
@@ -10341,10 +10345,51 @@ function attachSheetGrabberSwipe(sheetId, onDismiss, grabberSelector = null) {
 }
 
 function initAllSheetGrabbers() {
-  attachSheetGrabberSwipe('search-person-page-next', () => closeEnqueteSheet(), '.enquete-sheet-grabber-bar');
-  attachSheetGrabberSwipe('right-settings-sidebar', () => {
-    if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
-  }, null);
+  // Glisser depuis le bord gauche vers la droite (geste Retour natif Apple Health)
+  const page = document.getElementById('search-person-page-next');
+  if (!page || page.dataset.edgeSwipeBound === '1') return;
+  page.dataset.edgeSwipeBound = '1';
+  let sx = 0, sy = 0, dx = 0, t0 = 0, active = false;
+  page.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || !page.classList.contains('is-open')) return;
+    const t = e.touches[0];
+    if (t.clientX > 28) return;
+    sx = t.clientX;
+    sy = t.clientY;
+    dx = 0;
+    t0 = Date.now();
+    active = true;
+    page.classList.add('is-dragging');
+  }, { passive: true });
+  page.addEventListener('touchmove', (e) => {
+    if (!active || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const curDx = t.clientX - sx;
+    const curDy = Math.abs(t.clientY - sy);
+    if (dx === 0 && curDy > Math.abs(curDx)) {
+      active = false;
+      page.classList.remove('is-dragging');
+      return;
+    }
+    if (curDx > 0) {
+      e.preventDefault();
+      dx = curDx;
+      page.style.setProperty('transform', `translate3d(${dx}px, 0, 0)`, 'important');
+    }
+  }, { passive: false });
+  const endEdgeSwipe = () => {
+    if (!active) return;
+    active = false;
+    page.classList.remove('is-dragging');
+    page.style.removeProperty('transform');
+    const vel = dx / Math.max(1, Date.now() - t0);
+    if (dx > 90 || (dx > 40 && vel > 0.45)) {
+      handleEnqueteSheetBack();
+    }
+    dx = 0;
+  };
+  page.addEventListener('touchend', endEdgeSwipe);
+  page.addEventListener('touchcancel', endEdgeSwipe);
 }
 
 if (document.readyState === 'loading') {
@@ -14414,49 +14459,212 @@ function updateAnalysisToolbarTitle(subView) {
   if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 }
 
+let analysisPushCloseTimer = null;
+let analysisPushGesturesBound = false;
+
+function getAnalysisViewTitle(sv) {
+  const titles = {
+    overview: "Analyse",
+    'cat-origins': "Origines & Mobilité",
+    'cat-demo': "Démographie & Famille",
+    'cat-society': "Société & Culture",
+    'cat-health': "Santé & Épreuves",
+    'cat-compare': "Comparaisons & Preuves",
+    'cat-constellation': "Constellation",
+    'cat-territories': "Territoires & Cartes",
+    'territories-map': "Carte Interactive & Foyers",
+    'territories-places': "Répertoire des Communes",
+    timeline: "Chronologie des Vies",
+    map: "Carte des Migrations",
+    completeness: "Complétude de l'Arbre",
+    seasons: "Calendrier Saisonnier",
+    names: "Prénoms & Patronymes",
+    parenthood: "Âge au Premier Enfant",
+    occupations: "Métiers & Activités",
+    literacy: "Signatures & Époque",
+    longevity: "Longévité & Décès",
+    sedentarity: "Indice de Sédentarité",
+    siblings: "Pyramide des Fratries",
+    sources: "Fiabilité des Sources",
+    lineages: "Duel des Lignées",
+    demo: "Démographie & Unions",
+    history: "Conflits & Crises",
+    benchmark: "Famille vs Moyenne France",
+    palette: "Palette"
+  };
+  return titles[sv] || sv;
+}
+
+function goBackAnalysisPushPage() {
+  if (!analysisSubView || analysisSubView === 'overview') return;
+  const parentCat = SUBVIEW_TO_CATEGORY[analysisSubView];
+  if (parentCat) {
+    switchAnalysisSubView(parentCat, true);
+  } else {
+    switchAnalysisSubView('overview', true);
+  }
+}
+
+function initAnalysisPushGestures() {
+  if (analysisPushGesturesBound) return;
+  analysisPushGesturesBound = true;
+
+  const page = document.getElementById('analysis-push-page');
+  const backdrop = document.getElementById('analysis-push-backdrop');
+  if (page) {
+    let startX = 0, startY = 0, dragging = false, lastDx = 0;
+
+    page.addEventListener('touchstart', (e) => {
+      if (!page.classList.contains('is-open') || !e.touches || !e.touches.length) return;
+      const t = e.touches[0];
+      if (t.clientX <= 30) {
+        startX = t.clientX;
+        startY = t.clientY;
+        lastDx = 0;
+        dragging = true;
+      }
+    }, { passive: true });
+
+    page.addEventListener('touchmove', (e) => {
+      if (!dragging || !e.touches || !e.touches.length) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = Math.abs(e.touches[0].clientY - startY);
+      if (dx <= 0 || (lastDx === 0 && dy > dx)) {
+        dragging = false;
+        page.classList.remove('is-dragging');
+        page.style.transform = '';
+        return;
+      }
+      lastDx = dx;
+      page.classList.add('is-dragging');
+      page.style.transform = `translate3d(${dx}px, 0, 0)`;
+      if (backdrop) {
+        const ratio = Math.max(0, 1 - dx / Math.max(240, window.innerWidth));
+        backdrop.style.opacity = String(ratio);
+      }
+    }, { passive: true });
+
+    const finishDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      page.classList.remove('is-dragging');
+      page.style.transform = '';
+      if (backdrop) backdrop.style.opacity = '';
+      if (lastDx > Math.min(120, window.innerWidth * 0.25)) {
+        goBackAnalysisPushPage();
+      }
+    };
+    page.addEventListener('touchend', finishDrag, { passive: true });
+    page.addEventListener('touchcancel', finishDrag, { passive: true });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && currentView === 'analysis' && analysisSubView && analysisSubView !== 'overview') {
+      goBackAnalysisPushPage();
+    }
+  });
+}
+
 function switchAnalysisSubView(subView, addToHistory = true) {
+  const prevSubView = analysisSubView || 'overview';
   analysisSubView = subView;
 
   if (addToHistory && typeof pushNavState === 'function') {
     pushNavState({ view: 'analysis', subView: subView });
   }
 
-  ALL_ANALYSIS_VIEWS.forEach(sv => {
-    const el = document.getElementById(`ana-view-${sv}`);
-    if (el) el.classList.toggle('hidden', sv !== subView);
-  });
-
   if (typeof analysisSnapState !== 'undefined' && analysisSnapState.rafId) {
     cancelAnimationFrame(analysisSnapState.rafId);
     analysisSnapState.rafId = null;
   }
-  const isPalette = subView === 'palette';
-  const isTimeline = subView === 'timeline';
-  const isParenthood = subView === 'parenthood';
-  const isCompleteness = subView === 'completeness';
-  const isSeasons = subView === 'seasons';
-  const isCardGrid = subView === 'overview' || subView.startsWith('cat-');
-  const isNoScrollFit = isPalette || isTimeline || isParenthood || isCompleteness || isSeasons;
-  const isFullWidth = isPalette || isTimeline || isSeasons;
+
+  const pushPage = document.getElementById('analysis-push-page');
+  const pushBackdrop = document.getElementById('analysis-push-backdrop');
+  const pushBody = document.getElementById('analysis-push-body');
+  const pushInner = document.getElementById('analysis-push-inner');
+  const pushTitle = document.getElementById('analysis-push-title');
+  const pushBackLabel = document.getElementById('analysis-push-back-label');
+  const overviewEl = document.getElementById('ana-view-overview');
+
+  if (overviewEl) overviewEl.classList.remove('hidden');
+
   const analysisSection = document.getElementById('view-analysis');
   if (analysisSection) {
-    analysisSection.classList.toggle('overflow-y-auto', !isNoScrollFit);
-    analysisSection.classList.toggle('overflow-hidden', isNoScrollFit);
-    analysisSection.classList.toggle('analysis-fit-viewport', isNoScrollFit);
-    analysisSection.classList.toggle('analysis-card-grid-mode', isCardGrid);
-    analysisSection.scrollTop = 0;
+    analysisSection.classList.add('overflow-y-auto', 'analysis-card-grid-mode');
+    analysisSection.classList.remove('overflow-hidden', 'analysis-fit-viewport');
   }
-
   const higContainer = document.getElementById('analysis-hig-container');
   if (higContainer) {
-    higContainer.classList.toggle('max-w-6xl', !isFullWidth);
-    higContainer.classList.toggle('max-w-none', isFullWidth);
-    higContainer.classList.toggle('pb-20', !isNoScrollFit && !isCardGrid);
-    higContainer.classList.toggle('pb-0', isNoScrollFit || isCardGrid);
-    higContainer.classList.toggle('h-full', isNoScrollFit);
-    higContainer.classList.toggle('flex', isNoScrollFit);
-    higContainer.classList.toggle('flex-col', isNoScrollFit);
-    higContainer.classList.toggle('space-y-5', !isNoScrollFit && !isCardGrid);
+    higContainer.classList.add('max-w-6xl', 'pb-0');
+    higContainer.classList.remove('max-w-none', 'pb-20', 'h-full', 'flex', 'flex-col', 'space-y-5');
+  }
+
+  if (analysisPushCloseTimer) {
+    clearTimeout(analysisPushCloseTimer);
+    analysisPushCloseTimer = null;
+  }
+
+  if (subView === 'overview') {
+    if (pushPage) {
+      pushPage.classList.remove('is-open');
+      pushPage.setAttribute('aria-hidden', 'true');
+    }
+    if (pushBackdrop) pushBackdrop.classList.remove('is-open');
+    analysisPushCloseTimer = setTimeout(() => {
+      if (analysisSubView === 'overview') {
+        ALL_ANALYSIS_VIEWS.forEach(sv => {
+          if (sv === 'overview') return;
+          const el = document.getElementById(`ana-view-${sv}`);
+          if (el) el.classList.add('hidden');
+        });
+      }
+    }, 390);
+  } else {
+    const wasAlreadyOpen = !!(pushPage && pushPage.classList.contains('is-open'));
+    const goingBackLevel = !prevSubView.startsWith('cat-') && prevSubView !== 'overview' && subView.startsWith('cat-');
+
+    ALL_ANALYSIS_VIEWS.forEach(sv => {
+      if (sv === 'overview') return;
+      const el = document.getElementById(`ana-view-${sv}`);
+      if (el) el.classList.toggle('hidden', sv !== subView);
+    });
+
+    const isPalette = subView === 'palette';
+    const isTimeline = subView === 'timeline';
+    const isParenthood = subView === 'parenthood';
+    const isCompleteness = subView === 'completeness';
+    const isSeasons = subView === 'seasons';
+    const isNoScrollFit = isPalette || isTimeline || isParenthood || isCompleteness || isSeasons;
+    const isFullWidth = isPalette || isTimeline || isSeasons;
+
+    if (pushBody) {
+      pushBody.classList.toggle('is-fit-viewport', isNoScrollFit);
+      pushBody.scrollTop = 0;
+    }
+    if (pushInner) {
+      pushInner.classList.toggle('is-fit-viewport', isNoScrollFit);
+      pushInner.classList.toggle('max-w-6xl', !isFullWidth);
+      pushInner.classList.toggle('max-w-none', isFullWidth);
+      pushInner.classList.remove('anim-push-in', 'anim-pop-in');
+      if (wasAlreadyOpen && prevSubView !== subView) {
+        void pushInner.offsetWidth;
+        pushInner.classList.add(goingBackLevel ? 'anim-pop-in' : 'anim-push-in');
+      }
+    }
+
+    if (pushTitle) pushTitle.textContent = getAnalysisViewTitle(subView);
+    if (pushBackLabel) {
+      const parentCat = SUBVIEW_TO_CATEGORY[subView];
+      pushBackLabel.textContent = parentCat ? getAnalysisViewTitle(parentCat) : 'Analyse';
+    }
+
+    if (pushPage && !wasAlreadyOpen) {
+      pushPage.setAttribute('aria-hidden', 'false');
+      requestAnimationFrame(() => {
+        pushPage.classList.add('is-open');
+        if (pushBackdrop) pushBackdrop.classList.add('is-open');
+      });
+    }
   }
 
   updateAnalysisToolbarTitle(subView);
@@ -14469,7 +14677,7 @@ function switchAnalysisSubView(subView, addToHistory = true) {
       preloadAnalysisPalette();
     }
   } else if (subView === 'timeline') {
-    renderAnalysisTimeline();
+    requestAnimationFrame(() => renderAnalysisTimeline());
   } else if (subView === 'map') {
     renderAnalysisMap();
   } else if (subView === 'completeness') {
@@ -14501,14 +14709,14 @@ function switchAnalysisSubView(subView, addToHistory = true) {
   } else if (subView === 'benchmark') {
     renderBenchmark(currentBenchMode);
   } else if (subView === 'palette') {
-    renderAnalysisPalette();
+    requestAnimationFrame(() => renderAnalysisPalette());
   } else if (subView === 'territories-map') {
     if (typeof MapEngine !== 'undefined') {
       MapEngine.init('leaflet-map-container');
       MapEngine.render(db.people || []);
       setTimeout(() => {
         if (MapEngine.mapInstance) MapEngine.mapInstance.invalidateSize();
-      }, 80);
+      }, 460);
     }
   } else if (subView === 'territories-places') {
     renderAnalysisTerritoriesPlaces();
@@ -17537,11 +17745,13 @@ function renderAnalysisView() {
     analysisPedigreeNodes = buildAnalysisPedigree();
   }
   initAnalysisAutoSnapScroll();
+  initAnalysisPushGestures();
   switchAnalysisSubView(analysisSubView || 'overview', false);
 }
 
 // Window exports
 window.switchAnalysisSubView = switchAnalysisSubView;
+window.goBackAnalysisPushPage = goBackAnalysisPushPage;
 window.renderAnalysisTerritoriesPlaces = renderAnalysisTerritoriesPlaces;
 window.updateTimelineYear = updateTimelineYear;
 window.jumpTimelineToEvent = jumpTimelineToEvent;
