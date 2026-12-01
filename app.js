@@ -806,7 +806,8 @@ function getNavStateLabel(state) {
     demo: "Démographie & Unions",
     history: "Conflits & Crises",
     benchmark: "Famille vs Moyenne France",
-    palette: "Palette"
+    palette: "Palette",
+    highlights: "Temps forts"
   };
 
   let label = tabTitles[state.view] || state.view;
@@ -4076,6 +4077,10 @@ function renderInspector() {
           ${isRoot ? `<span class="text-[10.5px] px-2 py-0.5 rounded bg-[#FF9500]/15 text-[#FF9500] font-semibold">Sujet Racine</span>` : ''}
         </div>
         <div class="flex items-center gap-2">
+          <button onclick="openPersonFiche('${p.id}')" class="px-2.5 py-1 rounded-full bg-[#007AFF]/12 text-[#007AFF] dark:text-[#0A84FF] text-[11.5px] font-semibold flex items-center gap-1 apple-transition cursor-pointer" title="Ouvrir la Fiche complète">
+            <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+            <span>Fiche</span>
+          </button>
           <button onclick="centerTreeOnPerson('${p.id}', true)" class="text-gray-400 hover:text-[#007AFF] text-[11px] flex items-center gap-1 apple-transition" title="Centrer dans l'arbre">
             <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
             <span>Centrer</span>
@@ -4306,7 +4311,7 @@ function renderConsanguinityView() {
   const implexPct = (res.implexRate * 100).toFixed(1).replace('.', ',');
 
   container.innerHTML = `
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="font-semibold text-[16px]">${sub.firstName} ${sub.lastName}</h3>
@@ -4374,7 +4379,7 @@ function runUnionSimulator() {
 function setDirectoryCircleFilter(circle) {
   activeDirectoryCircle = circle;
   document.querySelectorAll('.dir-circle-pill').forEach(btn => {
-    btn.className = 'dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#2C2C2E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer';
+    btn.className = 'dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#1C1C1E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer';
   });
   const activeBtn = document.getElementById(`dir-pill-${circle === 'ALL' ? 'all' : circle}`);
   if (activeBtn) {
@@ -4470,7 +4475,7 @@ function renderSourcesView() {
   if (!grid) return;
 
   grid.innerHTML = db.sources.map(s => `
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-4 shadow-apple-sm space-y-3">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-4 shadow-apple-sm space-y-3">
       <div class="flex items-center justify-between">
         <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#34C759]/15 text-[#34C759] font-semibold">Preuve ${s.proof}</span>
         <span class="text-[11px] font-mono text-[#86868B]">${s.date || 'Date non précisée'}</span>
@@ -4493,19 +4498,19 @@ function renderStatsView() {
   const kpi = document.getElementById('stats-kpi-grid');
   if (kpi) {
     kpi.innerHTML = `
-      <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
+      <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
         <div class="text-[11px] text-[#86868B]">Total Individus</div>
         <div class="text-2xl font-semibold mt-1">${db.people.length}</div>
       </div>
-      <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
+      <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
         <div class="text-[11px] text-[#86868B]">Sources & Actes</div>
         <div class="text-2xl font-semibold mt-1">${db.sources.length}</div>
       </div>
-      <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
+      <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
         <div class="text-[11px] text-[#86868B]">Ancêtres en Implexe</div>
         <div class="text-2xl font-semibold text-[#AF52DE] mt-1">${implexCount}</div>
       </div>
-      <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
+      <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-4 shadow-apple-sm">
         <div class="text-[11px] text-[#86868B]">Base SQLite Locale</div>
         <div class="text-2xl font-semibold text-[#34C759] mt-1">Actif (OK)</div>
       </div>
@@ -5666,7 +5671,7 @@ function renderMissionsList() {
       : '<span class="text-[10px] font-medium px-2 py-0.5 rounded bg-[#FF9500]/15 text-[#FF9500] flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-[#FF9500]"></span>En cours</span>';
 
     return `
-      <div onclick="selectMission('${m.id}')" class="p-3.5 rounded-[14px] cursor-pointer apple-transition ${isActive ? 'bg-[#007AFF]/10 ring-2 ring-[#007AFF] shadow-apple-sm' : 'bg-white dark:bg-[#2C2C2E] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] hairline-all'}">
+      <div onclick="selectMission('${m.id}')" class="p-3.5 rounded-[14px] cursor-pointer apple-transition ${isActive ? 'bg-[#007AFF]/10 ring-2 ring-[#007AFF] shadow-apple-sm' : 'bg-white dark:bg-[#1C1C1E] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] hairline-all'}">
         <div class="flex items-center justify-between gap-2 mb-1.5">
           <span class="text-[11px] font-bold uppercase tracking-wider text-[#007AFF] truncate">${m.targetEventType || 'Événement'}</span>
           <div class="flex items-center gap-1">
@@ -5701,7 +5706,7 @@ function renderActiveMissionWorkspace() {
   const m = researchMissions.find(x => x.id === activeMissionId);
   if (!m) {
     container.innerHTML = `
-      <div class="p-12 text-center text-[#86868B] bg-white dark:bg-[#2C2C2E] rounded-[22px] hairline-all space-y-3">
+      <div class="p-12 text-center text-[#86868B] bg-white dark:bg-[#1C1C1E] rounded-[22px] hairline-all space-y-3">
         <i data-lucide="compass" class="w-10 h-10 mx-auto text-[#007AFF] opacity-60"></i>
         <h3 class="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">Aucune mission sélectionnée</h3>
         <p class="text-[12.5px] max-w-md mx-auto">Sélectionnez une mission dans la liste à gauche ou créez une nouvelle enquête généalogique.</p>
@@ -5722,7 +5727,7 @@ function renderActiveMissionWorkspace() {
 
   container.innerHTML = `
     <!-- CARTE PRINCIPALE : CADRAGE DE LA MISSION -->
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
@@ -5758,7 +5763,7 @@ function renderActiveMissionWorkspace() {
         <div>
           <span class="text-[11px] text-[#86868B] block mb-0.5">Périmètre géographique :</span>
           <div class="flex items-center gap-1 flex-wrap">
-            ${places.length > 0 ? places.map(pl => `<span class="px-1.5 py-0.2 rounded bg-white dark:bg-[#2C2C2E] hairline-all text-[11px] font-medium">${pl}</span>`).join('') : '<span class="text-[#86868B]">Non précisé</span>'}
+            ${places.length > 0 ? places.map(pl => `<span class="px-1.5 py-0.2 rounded bg-white dark:bg-[#1C1C1E] hairline-all text-[11px] font-medium">${pl}</span>`).join('') : '<span class="text-[#86868B]">Non précisé</span>'}
           </div>
         </div>
       </div>
@@ -5788,7 +5793,7 @@ function renderActiveMissionWorkspace() {
     </div>
 
     <!-- WIDGET D'INTELLIGENCE CONTEXTUELLE HISTORIQUE -->
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-2">
           <i data-lucide="book-open" class="w-4 h-4 text-[#007AFF]"></i>
@@ -5846,7 +5851,7 @@ function renderActiveMissionWorkspace() {
             </select>
           </div>
         </div>
-        <div id="rep-conversion-result" class="p-2.5 rounded-[8px] bg-white dark:bg-[#2C2C2E] hairline-all text-[12.5px] font-semibold text-[#007AFF] flex items-center justify-between">
+        <div id="rep-conversion-result" class="p-2.5 rounded-[8px] bg-white dark:bg-[#1C1C1E] hairline-all text-[12.5px] font-semibold text-[#007AFF] flex items-center justify-between">
           <span>Date grégorienne équivalente : <b>14 septembre 1802</b></span>
           <span class="text-[11px] text-[#86868B] font-mono">1802-09-14</span>
         </div>
@@ -5879,7 +5884,7 @@ function renderActiveMissionWorkspace() {
     </div>
 
     <!-- JOURNAL DES RECHERCHES NÉGATIVES (CRITÈRE GPS N°1) -->
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
       <div class="flex items-center justify-between">
         <div>
           <h4 class="font-semibold text-[14px] flex items-center gap-2">
@@ -6297,7 +6302,7 @@ function renderStagingRecordsList() {
     const assertionsCount = (r.assertions || []).length;
 
     return `
-      <div onclick="selectStagedRecord('${r.id}')" class="p-3.5 rounded-[14px] cursor-pointer apple-transition ${isActive ? 'bg-[#007AFF]/10 ring-2 ring-[#007AFF] shadow-apple-sm' : 'bg-white dark:bg-[#2C2C2E] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] hairline-all'}">
+      <div onclick="selectStagedRecord('${r.id}')" class="p-3.5 rounded-[14px] cursor-pointer apple-transition ${isActive ? 'bg-[#007AFF]/10 ring-2 ring-[#007AFF] shadow-apple-sm' : 'bg-white dark:bg-[#1C1C1E] hover:bg-black/[0.02] dark:hover:bg-white/[0.04] hairline-all'}">
         <div class="flex items-center justify-between gap-1.5 mb-1">
           <span class="text-[10.5px] font-bold uppercase tracking-wider text-[#007AFF]">${r.actType || 'Acte'}</span>
           ${isPromoted 
@@ -6328,7 +6333,7 @@ function renderStagingActiveRecord() {
   const rec = stagedRecords.find(r => r.id === activeStagedRecordId);
   if (!rec) {
     container.innerHTML = `
-      <div class="p-12 text-center text-[#86868B] bg-white dark:bg-[#2C2C2E] rounded-[22px] hairline-all space-y-3">
+      <div class="p-12 text-center text-[#86868B] bg-white dark:bg-[#1C1C1E] rounded-[22px] hairline-all space-y-3">
         <i data-lucide="shield-alert" class="w-10 h-10 mx-auto text-[#007AFF] opacity-60"></i>
         <h3 class="text-[15px] font-semibold text-[#1D1D1F] dark:text-white">Aucun acte sélectionné</h3>
         <p class="text-[12.5px] max-w-md mx-auto">Sélectionnez un acte en attente dans la liste pour confronter ses affirmations avant promotion.</p>
@@ -6344,7 +6349,7 @@ function renderStagingActiveRecord() {
 
   container.innerHTML = `
     <!-- EN-TÊTE DE L'ACTE EN ATTENTE -->
-    <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
+    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
       <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div class="space-y-1">
           <div class="flex items-center gap-2 flex-wrap">
@@ -7265,231 +7270,361 @@ function renderTreeRemarkableFacts() {
 }
 
 // =============================================================================
-// 23. RENDU DU TABLEAU DE BORD (BUREAU DE PILOTAGE ENQUÊTEUR)
+// 23. RENDU DU COCKPIT (STYLE APPLE SANTÉ — 5 BLOCS ACTIONNABLES)
 // =============================================================================
+function openEnqueteFromCockpit(personId, actKey) {
+  if (!personId) return;
+  switchView('search');
+  setTimeout(() => {
+    if (typeof selectPersonForSearch === 'function') {
+      selectPersonForSearch(personId);
+      if (actKey && typeof handleEnquetePillClick === 'function') {
+        setTimeout(() => handleEnquetePillClick(actKey), 140);
+      }
+    }
+  }, 40);
+}
+
 function renderDashboardView() {
-  const root = db.people.find(p => p.id === db.rootPersonId) || db.people[0];
-  const deCujusBadge = document.getElementById("dashboard-de-cujus-badge");
-  if (deCujusBadge && root) {
-    deCujusBadge.textContent = `${root.firstName} ${root.lastName} (Sosa 1)`;
+  const dashEl = document.getElementById("view-dashboard");
+  const people = (db && db.people) ? db.people : [];
+  const root = people.find(p => p.id === db.rootPersonId) || people[0] || null;
+  const sosaMap = typeof calculateAllSosaNumbers === 'function' ? calculateAllSosaNumbers() : new Map();
+  const anomalies = typeof detectArchivalAnomalies === 'function' ? detectArchivalAnomalies() : [];
+  const draftsObj = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts : {};
+  const draftKeys = Object.keys(draftsObj).filter(k => draftsObj[k]);
+
+  const actLabels = {
+    naissance: 'Naissance',
+    mariage: 'Mariage',
+    deces: 'Décès',
+    autre: 'Autre acte',
+    recensement: 'Recensement',
+    militaire: 'Militaire',
+    notaire: 'Notaire'
+  };
+
+  const esc = (str) => String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const getYearsLabel = (p) => {
+    if (!p) return '';
+    const evs = p.events || [];
+    const b = evs.find(e => e.type === 'Naissance' && e.date);
+    const d = evs.find(e => e.type === 'Décès' && e.date);
+    const by = b ? (String(b.date).match(/\d{4}/) || [''])[0] : '';
+    const dy = d ? (String(d.date).match(/\d{4}/) || [''])[0] : '';
+    if (by && dy) return `${by} – ${dy}`;
+    if (by) return `° ${by}`;
+    if (dy) return `† ${dy}`;
+    return '';
+  };
+
+  const chevronSvg = `<span class="cockpit-chevron" aria-hidden="true"><svg width="8" height="13" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5L6.5 6.5L1.5 11.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
+  // ── 1. REPRENDRE ────────────────────────────────────────────────────────────
+  const resumeCard = document.getElementById("cockpit-resume-card");
+  if (resumeCard) {
+    let resumePerson = null;
+    let resumeActKey = null;
+    let resumeSubtitle = '';
+
+    if (draftKeys.length > 0) {
+      const [pId, aKey] = draftKeys[0].split('::');
+      const found = people.find(p => p.id === pId);
+      if (found) {
+        resumePerson = found;
+        resumeActKey = aKey || null;
+        resumeSubtitle = `Brouillon · ${actLabels[aKey] || 'Acte'}`;
+      }
+    }
+    if (!resumePerson && typeof selectedSearchPersonId !== 'undefined' && selectedSearchPersonId) {
+      resumePerson = people.find(p => p.id === selectedSearchPersonId) || null;
+      if (resumePerson) resumeSubtitle = `Dernière enquête${getYearsLabel(resumePerson) ? ' · ' + getYearsLabel(resumePerson) : ''}`;
+    }
+    if (!resumePerson && typeof selectedPersonId !== 'undefined' && selectedPersonId) {
+      resumePerson = people.find(p => p.id === selectedPersonId) || null;
+      if (resumePerson) resumeSubtitle = `Dernière fiche${getYearsLabel(resumePerson) ? ' · ' + getYearsLabel(resumePerson) : ''}`;
+    }
+    if (!resumePerson && root) {
+      resumePerson = root;
+      resumeSubtitle = `De cujus (Sosa 1)${getYearsLabel(root) ? ' · ' + getYearsLabel(root) : ''}`;
+    }
+
+    if (!resumePerson) {
+      resumeCard.innerHTML = `
+        <button type="button" onclick="openAddPersonModal()" class="cockpit-row cursor-pointer">
+          <div class="cockpit-row-icon cockpit-icon-blue">
+            <i data-lucide="user-plus"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="cockpit-row-title truncate">Commencer votre arbre</div>
+            <div class="cockpit-row-subtitle truncate">Ajoutez un ancêtre ou importez un GEDCOM</div>
+          </div>
+          ${chevronSvg}
+        </button>
+      `;
+    } else {
+      const sosa = sosaMap.get(resumePerson.id) || resumePerson.sosa;
+      const fullName = `${resumePerson.firstName || ''} ${resumePerson.lastName || ''}`.trim() || 'Individu sans nom';
+      const sosaPill = sosa ? `<span class="cockpit-pill-sosa">Sosa ${sosa}</span>` : '';
+      const resumeAction = resumeActKey
+        ? `openEnqueteFromCockpit('${esc(resumePerson.id)}', '${esc(resumeActKey)}')`
+        : `openPersonFiche('${esc(resumePerson.id)}')`;
+      resumeCard.innerHTML = `
+        <button type="button" onclick="${resumeAction}" class="cockpit-row cursor-pointer">
+          <div class="cockpit-row-icon cockpit-icon-blue">
+            <i data-lucide="compass"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="cockpit-row-title truncate">${esc(fullName)}</span>
+              ${sosaPill}
+            </div>
+            <div class="cockpit-row-subtitle truncate">${esc(resumeSubtitle)}</div>
+          </div>
+          ${chevronSvg}
+        </button>
+      `;
+    }
   }
 
-  // 1. KPI Top Grid
-  const kpiGrid = document.getElementById("dashboard-kpi-grid");
-  const anomalies = detectArchivalAnomalies();
-  const activeMissions = (researchMissions || []).filter(m => m.status === "IN_PROGRESS");
-  const stagedCount = (stagedRecords || []).length;
+  // ── 2. À VALIDER ────────────────────────────────────────────────────────────
+  const inboxCard = document.getElementById("cockpit-inbox-card");
+  const inboxBadge = document.getElementById("cockpit-inbox-badge");
+  const stagedList = Array.isArray(stagedRecords) ? stagedRecords : [];
+  const totalInbox = draftKeys.length + stagedList.length + anomalies.length;
 
-  if (kpiGrid) {
-    kpiGrid.innerHTML = `
-      <div class="p-4 rounded-[14px] bg-white dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] shadow-apple-sm flex items-center justify-between">
-        <div>
-          <div class="text-[11px] font-medium text-[#86868B] uppercase tracking-wider">Total Individus</div>
-          <div class="text-2xl font-bold text-gray-900 dark:text-white mt-0.5">${db.people.length}</div>
-          <div class="text-[11px] text-gray-500 font-medium mt-1">
-            ${db.people.filter(p => p.circle === 1).length} ascendants prouvés
+  if (inboxBadge) {
+    inboxBadge.textContent = totalInbox > 0 ? `${totalInbox} à traiter` : 'À jour';
+  }
+
+  if (inboxCard) {
+    if (totalInbox === 0) {
+      inboxCard.innerHTML = `
+        <div class="cockpit-row">
+          <div class="cockpit-row-icon cockpit-icon-green">
+            <i data-lucide="shield-check"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="cockpit-row-title truncate">Tout est cohérent</div>
+            <div class="cockpit-row-subtitle truncate">Aucun brouillon ni anomalie détectée</div>
           </div>
         </div>
-        <div class="w-10 h-10 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center text-gray-700 dark:text-gray-300">
-          <i data-lucide="users" class="w-5 h-5"></i>
-        </div>
-      </div>
+      `;
+    } else {
+      const rows = [];
 
-      <div class="p-4 rounded-[14px] bg-white dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] shadow-apple-sm flex items-center justify-between">
-        <div>
-          <div class="text-[11px] font-medium text-[#86868B] uppercase tracking-wider">Enquêtes Actives</div>
-          <div class="text-2xl font-bold text-gray-900 dark:text-white mt-0.5">${activeMissions.length}</div>
-          <div class="text-[11px] text-gray-500 font-medium mt-1">
-            ${researchMissions.filter(m => m.status === "FOUND").length} résolues
-          </div>
-        </div>
-        <div class="w-10 h-10 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center text-gray-700 dark:text-gray-300">
-          <i data-lucide="compass" class="w-5 h-5"></i>
-        </div>
-      </div>
+      // Brouillons d'enquête en quarantaine (max 2)
+      draftKeys.slice(0, 2).forEach(dKey => {
+        const [pId, aKey] = dKey.split('::');
+        const p = people.find(x => x.id === pId);
+        const name = p ? `${p.firstName || ''} ${p.lastName || ''}`.trim() : 'Individu';
+        const label = actLabels[aKey] || 'Acte';
+        rows.push(`
+          <button type="button" onclick="openEnqueteFromCockpit('${esc(pId)}', '${esc(aKey || '')}')" class="cockpit-row cursor-pointer">
+            <div class="cockpit-row-icon cockpit-icon-orange">
+              <i data-lucide="file-text"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="cockpit-row-title truncate">Brouillon · ${esc(label)}</div>
+              <div class="cockpit-row-subtitle truncate">${esc(name)}</div>
+            </div>
+            ${chevronSvg}
+          </button>
+        `);
+      });
 
-      <div class="p-4 rounded-[14px] bg-white dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] shadow-apple-sm flex items-center justify-between">
-        <div>
-          <div class="text-[11px] font-medium text-[#86868B] uppercase tracking-wider">Alertes Archives</div>
-          <div class="text-2xl font-bold ${anomalies.length > 0 ? 'text-[#FF3B30]' : 'text-gray-900 dark:text-white'} mt-0.5">${anomalies.length}</div>
-          <div class="text-[11px] text-gray-500 font-medium mt-1">
-            ${anomalies.filter(a => a.severity === 'HAUTE').length} critiques
-          </div>
-        </div>
-        <div class="w-10 h-10 rounded-[10px] ${anomalies.length > 0 ? 'bg-[#FF3B30]/10 text-[#FF3B30]' : 'bg-black/[0.04] dark:bg-white/[0.06] text-gray-700 dark:text-gray-300'} flex items-center justify-center">
-          <i data-lucide="${anomalies.length > 0 ? 'alert-triangle' : 'shield-check'}" class="w-5 h-5"></i>
-        </div>
-      </div>
+      // Actes en Bac à sable (max 2)
+      stagedList.slice(0, 2).forEach(rec => {
+        const persons = rec.assertions || (rec.extractedEntities && rec.extractedEntities.people) || [];
+        const mainSubject = persons.find(p => p.role === "SUJET" || p.role === "ÉPOUX" || p.role === "DÉFUNT") || persons[0];
+        const fName = mainSubject ? (mainSubject.first_name || mainSubject.firstName || '') : '';
+        const lName = mainSubject ? (mainSubject.last_name || mainSubject.lastName || '') : '';
+        const mainName = (fName || lName) ? `${fName} ${lName}`.trim() : (rec.title || 'Acte extrait');
+        const actType = rec.actType || rec.sourceRecordType || 'Acte';
+        rows.push(`
+          <button type="button" onclick="activeStagedRecordId='${esc(rec.id)}'; switchView('staging');" class="cockpit-row cursor-pointer">
+            <div class="cockpit-row-icon cockpit-icon-purple">
+              <i data-lucide="layers"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="cockpit-row-title truncate">${esc(actType)} · ${esc(mainName)}</div>
+              <div class="cockpit-row-subtitle truncate">Bac à sable · ${persons.length} personne${persons.length > 1 ? 's' : ''}</div>
+            </div>
+            ${chevronSvg}
+          </button>
+        `);
+      });
 
-      <div class="p-4 rounded-[14px] bg-white dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] shadow-apple-sm flex items-center justify-between">
-        <div>
-          <div class="text-[11px] font-medium text-[#86868B] uppercase tracking-wider">Bac à Sable (Attente)</div>
-          <div class="text-2xl font-bold text-gray-900 dark:text-white mt-0.5">${stagedCount}</div>
-          <div class="text-[11px] text-gray-500 font-medium mt-1">
-            Actes avant injection
+      // Anomalies d'archives (complète jusqu'à 5 lignes max)
+      const remainingSlots = Math.max(1, 5 - rows.length);
+      anomalies.slice(0, remainingSlots).forEach(a => {
+        const isHigh = a.severity === 'HAUTE' || a.type === 'TEMPS';
+        const iconCls = isHigh ? 'cockpit-icon-red' : 'cockpit-icon-orange';
+        const pName = a.person ? `${a.person.firstName || ''} ${a.person.lastName || ''}`.trim() : '';
+        rows.push(`
+          <button type="button" onclick="selectPerson('${esc(a.person && a.person.id)}'); switchView('tree');" class="cockpit-row cursor-pointer">
+            <div class="cockpit-row-icon ${iconCls}">
+              <i data-lucide="alert-triangle"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="cockpit-row-title truncate">${esc(a.title)}</div>
+              <div class="cockpit-row-subtitle truncate">${esc(pName)}${a.desc ? ' · ' + esc(a.desc) : ''}</div>
+            </div>
+            ${chevronSvg}
+          </button>
+        `);
+      });
+
+      inboxCard.innerHTML = rows.join('');
+    }
+  }
+
+  // ── 3. PROCHAINES PISTES (MURS DE BRIQUES SOSA) ─────────────────────────────
+  const brickwallsCard = document.getElementById("cockpit-brickwalls-card");
+  if (brickwallsCard) {
+    const candidates = [];
+    people.forEach(p => {
+      const sosa = sosaMap.get(p.id) || p.sosa;
+      if (!sosa || sosa < 1) return;
+      const evs = p.events || [];
+      const bEv = evs.find(e => e.type === 'Naissance');
+      const dEv = evs.find(e => e.type === 'Décès');
+      const bYear = bEv && bEv.date ? parseInt((String(bEv.date).match(/\d{4}/) || ['0'])[0], 10) : 0;
+
+      const missing = [];
+      let defaultAct = null;
+      if (!p.fatherId || !p.motherId) {
+        missing.push(!p.fatherId && !p.motherId ? 'Parents manquants' : (!p.fatherId ? 'Père manquant' : 'Mère manquante'));
+        defaultAct = 'naissance';
+      }
+      if (!bEv || !bEv.date) {
+        missing.push('Naissance à trouver');
+        if (!defaultAct) defaultAct = 'naissance';
+      }
+      if ((!dEv || !dEv.date) && (bYear > 0 ? bYear < 1925 : sosa >= 4)) {
+        missing.push('Décès à trouver');
+        if (!defaultAct) defaultAct = 'deces';
+      }
+
+      if (missing.length > 0) {
+        candidates.push({ person: p, sosa: Number(sosa), missing, defaultAct });
+      }
+    });
+
+    candidates.sort((a, b) => a.sosa - b.sosa);
+
+    if (candidates.length === 0) {
+      brickwallsCard.innerHTML = `
+        <button type="button" onclick="switchView('search')" class="cockpit-row cursor-pointer">
+          <div class="cockpit-row-icon cockpit-icon-green">
+            <i data-lucide="check-circle"></i>
           </div>
+          <div class="flex-1 min-w-0">
+            <div class="cockpit-row-title truncate">Aucune piste bloquée</div>
+            <div class="cockpit-row-subtitle truncate">Explorer de nouvelles branches</div>
+          </div>
+          ${chevronSvg}
+        </button>
+      `;
+    } else {
+      brickwallsCard.innerHTML = candidates.slice(0, 3).map(item => {
+        const p = item.person;
+        const name = `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Individu';
+        const actArg = item.defaultAct ? `'${item.defaultAct}'` : 'null';
+        return `
+          <button type="button" onclick="openEnqueteFromCockpit('${esc(p.id)}', ${actArg})" class="cockpit-row cursor-pointer">
+            <div class="cockpit-row-icon cockpit-icon-orange">
+              <i data-lucide="search"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="cockpit-row-title truncate">${esc(name)}</span>
+                <span class="cockpit-pill-sosa">Sosa ${item.sosa}</span>
+              </div>
+              <div class="cockpit-row-subtitle truncate">${esc(item.missing.slice(0, 2).join(' · '))}</div>
+            </div>
+            ${chevronSvg}
+          </button>
+        `;
+      }).join('');
+    }
+  }
+
+  // ── 4. AVANCEMENT (ANNEAU APPLE SANTÉ) ──────────────────────────────────────
+  const progressCard = document.getElementById("cockpit-progress-card");
+  if (progressCard) {
+    let foundG5 = 0;
+    sosaMap.forEach((sosaNum) => {
+      if (sosaNum >= 1 && sosaNum <= 31) foundG5++;
+    });
+    const pct = Math.min(100, Math.round((foundG5 / 31) * 100));
+    const radius = 24;
+    const circumference = 2 * Math.PI * radius;
+    const dashOffset = circumference * (1 - pct / 100);
+    const directCount = sosaMap.size || people.filter(p => p.circle === 1).length;
+
+    progressCard.innerHTML = `
+      <button type="button" onclick="switchView('tree')" class="cockpit-row cursor-pointer" style="padding: 16px;">
+        <div class="cockpit-ring-wrap">
+          <svg width="60" height="60" viewBox="0 0 60 60" style="transform: rotate(-90deg);">
+            <circle cx="30" cy="30" r="${radius}" fill="none" class="cockpit-ring-track" stroke-width="6" />
+            <circle cx="30" cy="30" r="${radius}" fill="none" class="cockpit-ring-fill" stroke-width="6"
+                    stroke-linecap="round"
+                    stroke-dasharray="${circumference.toFixed(1)}"
+                    stroke-dashoffset="${dashOffset.toFixed(1)}" />
+          </svg>
+          <span class="cockpit-ring-pct">${pct}%</span>
         </div>
-        <div class="w-10 h-10 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] flex items-center justify-center text-gray-700 dark:text-gray-300">
-          <i data-lucide="layers" class="w-5 h-5"></i>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate" style="font-variant-numeric: tabular-nums;">${foundG5} / 31 ancêtres (G1–G5)</div>
+          <div class="cockpit-row-subtitle truncate" style="font-variant-numeric: tabular-nums;">${people.length} individu${people.length > 1 ? 's' : ''} · ${directCount} en lignée directe</div>
         </div>
-      </div>
+        ${chevronSvg}
+      </button>
     `;
   }
 
-  // 2. Widget 1 : Enquêtes en cours
-  const enquetesListEl = document.getElementById("widget-enquetes-list");
-  if (enquetesListEl) {
-    if (activeMissions.length === 0) {
-      enquetesListEl.innerHTML = `
-        <div class="p-6 text-center text-gray-500 text-[13px]">
-          <i data-lucide="check-circle" class="w-7 h-7 mx-auto text-[#34C759] mb-2 opacity-80"></i>
-          <p class="font-medium text-gray-800 dark:text-gray-200">Aucune enquête en cours</p>
-          <p class="text-[12px] text-gray-500 mt-0.5">Toutes les pistes d'archives ciblées ont été résolues ou consignées.</p>
-          <button onclick="openMissionModal(); switchView('missions');" class="mt-3 px-3 py-1.5 rounded-[9px] bg-[#007AFF] dark:bg-[#0A84FF] text-white text-[12px] font-medium hover:brightness-95 inline-flex items-center gap-1.5 shadow-apple-sm">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Nouvelle mission
-          </button>
-        </div>
-      `;
-    } else {
-      enquetesListEl.innerHTML = activeMissions.slice(0, 4).map(m => {
-        const target = db.people.find(p => p.id === m.targetPersonId);
-        const name = target ? `${target.firstName} ${target.lastName}` : "Individu non spécifié";
-        const sosaBadge = target && target.sosa ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#FF9500]/15 text-[#FF9500]">Sosa ${target.sosa}</span>` : "";
-        const priorityColor = m.priority === "HAUTE" ? "bg-[#FF3B30]/15 text-[#FF3B30]" : (m.priority === "NORMAL" ? "bg-[#007AFF]/15 text-[#007AFF]" : "bg-gray-500/15 text-gray-500");
-
-        return `
-          <div class="p-3.5 rounded-[14px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] hover:bg-black/[0.04] dark:hover:bg-white/[0.05] transition-colors">
-            <div class="flex items-start justify-between gap-2">
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 flex-wrap mb-1">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${priorityColor}">${m.priority}</span>
-                  <span class="text-[12px] font-bold text-gray-900 dark:text-white truncate">${name}</span>
-                  ${sosaBadge}
-                </div>
-                <div class="text-[12px] font-medium text-[#007AFF] mb-1">${m.question}</div>
-                <div class="text-[11px] text-gray-500 flex items-center gap-2">
-                  <span><i data-lucide="map-pin" class="w-3 h-3 inline"></i> ${(m.scopePlaces || []).join(', ') || 'France'}</span>
-                  <span>·</span>
-                  <span>${m.scopePeriodStart} - ${m.scopePeriodEnd}</span>
-                </div>
-              </div>
-              <button onclick="activeMissionId='${m.id}'; switchView('missions');" class="px-2.5 py-1.5 rounded-[8px] bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF] hover:text-white text-[11px] font-semibold transition-colors flex-shrink-0">
-                Ouvrir
-              </button>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-  }
-
-  // 3. Widget 2 : Alertes d'archives (Temps, Âge, Lieu)
-  const alertesListEl = document.getElementById("widget-alertes-list");
-  const alertesCountBadge = document.getElementById("widget-alertes-count-badge");
-  if (alertesCountBadge) alertesCountBadge.textContent = `${anomalies.length} anomalie${anomalies.length > 1 ? 's' : ''}`;
-
-  if (alertesListEl) {
-    if (anomalies.length === 0) {
-      alertesListEl.innerHTML = `
-        <div class="p-6 text-center text-gray-500 text-[13px]">
-          <i data-lucide="shield-check" class="w-7 h-7 mx-auto text-[#34C759] mb-2"></i>
-          <p class="font-medium text-gray-800 dark:text-gray-200">Arbre 100 % cohérent</p>
-          <p class="text-[12px] text-gray-500 mt-0.5">Aucune anomalie chronologique, biologique ou territoriale constatée.</p>
-        </div>
-      `;
-    } else {
-      alertesListEl.innerHTML = anomalies.slice(0, 5).map(a => {
-        let tagColor = "bg-[#FF3B30]/15 text-[#FF3B30]";
-        if (a.type === "ÂGE") tagColor = "bg-[#FF9500]/15 text-[#FF9500]";
-        if (a.type === "LIEU") tagColor = "bg-[#AF52DE]/15 text-[#AF52DE]";
-
-        return `
-          <div onclick="selectPerson('${a.person.id}'); switchView('tree');" class="p-3 rounded-[12px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06] hover:bg-[#FF9500]/8 cursor-pointer transition-colors">
-            <div class="flex items-center justify-between mb-1">
-              <span class="px-2 py-0.5 rounded text-[10px] font-bold ${tagColor}">${a.type}</span>
-              <span class="text-[11px] font-semibold text-gray-800 dark:text-gray-200">${a.person.firstName} ${a.person.lastName}</span>
-            </div>
-            <div class="text-[12px] font-semibold text-gray-900 dark:text-white mb-0.5">${a.title}</div>
-            <div class="text-[11px] text-gray-500 leading-snug">${a.desc}</div>
-          </div>
-        `;
-      }).join('');
-    }
-  }
-
-  // 4. Widget 3 : Historique des actions
-  const historiqueListEl = document.getElementById("widget-historique-list");
-  if (historiqueListEl) {
-    const history = getActivityHistory();
-    historiqueListEl.innerHTML = history.slice(0, 6).map(item => {
-      let icon = "clock";
-      let iconColor = "text-gray-500 bg-gray-500/10";
-      if (item.type === "mission") { icon = "compass"; iconColor = "text-[#FF9500] bg-[#FF9500]/15"; }
-      if (item.type === "archive") { icon = "search"; iconColor = "text-[#007AFF] bg-[#007AFF]/15"; }
-      if (item.type === "staging") { icon = "layers"; iconColor = "text-[#AF52DE] bg-[#AF52DE]/15"; }
-      if (item.type === "tree") { icon = "check-circle"; iconColor = "text-[#34C759] bg-[#34C759]/15"; }
-
-      return `
-        <div class="flex items-start gap-3 p-2.5 rounded-[10px] hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors">
-          <div class="w-8 h-8 rounded-[9px] ${iconColor} flex items-center justify-center flex-shrink-0 mt-0.5">
-            <i data-lucide="${icon}" class="w-4 h-4"></i>
+  // ── 5. ACTIVITÉ RÉCENTE ─────────────────────────────────────────────────────
+  const historyCard = document.getElementById("cockpit-history-card");
+  if (historyCard) {
+    const history = typeof getActivityHistory === 'function' ? getActivityHistory() : [];
+    if (!history || history.length === 0) {
+      historyCard.innerHTML = `
+        <div class="cockpit-row">
+          <div class="cockpit-row-icon cockpit-icon-gray">
+            <i data-lucide="clock"></i>
           </div>
           <div class="flex-1 min-w-0">
-            <div class="flex items-center justify-between gap-1">
-              <div class="text-[12px] font-semibold text-gray-900 dark:text-white truncate">${item.title}</div>
-              <span class="text-[10px] text-gray-400 font-medium flex-shrink-0">${getRelativeTimeString(item.timestamp)}</span>
-            </div>
-            <div class="text-[11px] text-gray-500 leading-snug mt-0.5">${item.desc}</div>
+            <div class="cockpit-row-subtitle">Aucune activité récente</div>
           </div>
         </div>
       `;
-    }).join('');
-  }
-
-  // 5. Widget 4 : En attente (Bac à sable)
-  const stagingListEl = document.getElementById("widget-staging-list");
-  if (stagingListEl) {
-    if (!stagedRecords || stagedRecords.length === 0) {
-      stagingListEl.innerHTML = `
-        <div class="p-6 text-center text-gray-500 text-[13px]">
-          <i data-lucide="layers" class="w-7 h-7 mx-auto text-[#AF52DE] mb-2 opacity-60"></i>
-          <p class="font-medium text-gray-800 dark:text-gray-200">Bac à sable vide</p>
-          <p class="text-[12px] text-gray-500 mt-0.5">Tous les actes dépouillés ont été vérifiés et promus dans l'arbre officiel.</p>
-          <button onclick="switchView('staging');" class="mt-3 px-3 py-1.5 rounded-[9px] bg-[#AF52DE] dark:bg-[#BF5AF2] text-white text-[12px] font-medium hover:brightness-95 inline-flex items-center gap-1.5 shadow-apple-sm">
-            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Capturer un acte
-          </button>
-        </div>
-      `;
     } else {
-      stagingListEl.innerHTML = stagedRecords.slice(0, 3).map(rec => {
-        const persons = rec.assertions || (rec.extractedEntities && rec.extractedEntities.people) || [];
-        const mainSubject = persons.find(p => p.role === "SUJET" || p.role === "ÉPOUX" || p.role === "DÉFUNT") || persons[0];
-        const firstName = mainSubject ? (mainSubject.first_name || mainSubject.firstName || '') : '';
-        const lastName = mainSubject ? (mainSubject.last_name || mainSubject.lastName || '') : '';
-        const mainName = (firstName || lastName) ? `${firstName} ${lastName}`.trim() : (rec.title || "Sujet inconnu");
-        const actType = rec.actType || rec.sourceRecordType || 'Acte';
-        const actPlace = rec.placeNormalized || rec.placeRaw || rec.sourcePlace || 'Lieu non spécifié';
-        const actDate = rec.dateNormalized || rec.dateRaw || rec.sourceDate || 'Date inconnue';
-        const actCote = rec.cote || rec.sourceCote || '—';
+      historyCard.innerHTML = history.slice(0, 4).map(item => {
+        let icon = "clock";
+        let iconCls = "cockpit-icon-gray";
+        if (item.type === "mission") { icon = "compass"; iconCls = "cockpit-icon-orange"; }
+        if (item.type === "archive") { icon = "search"; iconCls = "cockpit-icon-blue"; }
+        if (item.type === "staging") { icon = "layers"; iconCls = "cockpit-icon-purple"; }
+        if (item.type === "tree") { icon = "check-circle"; iconCls = "cockpit-icon-green"; }
+        const relTime = typeof getRelativeTimeString === 'function' ? getRelativeTimeString(item.timestamp) : '';
 
         return `
-          <div class="p-3.5 rounded-[14px] bg-black/[0.02] dark:bg-white/[0.03] border border-black/[0.04] dark:border-white/[0.06]">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-2 mb-1">
-                  <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-[#AF52DE]/15 text-[#AF52DE]">${actType}</span>
-                  <span class="text-[12px] font-bold text-gray-900 dark:text-white truncate">${mainName}</span>
-                </div>
-                <div class="text-[11px] text-gray-500">
-                  <span>${actPlace}</span> · <span>${actDate}</span>
-                </div>
-                <div class="text-[11px] text-gray-400 mt-0.5">
-                  ${persons.length} personnes extraites (dont cercle FAN) · Cote : ${actCote}
-                </div>
+          <div class="cockpit-row">
+            <div class="cockpit-row-icon ${iconCls}">
+              <i data-lucide="${icon}"></i>
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-baseline justify-between gap-2">
+                <div class="cockpit-row-title truncate">${esc(item.title)}</div>
+                <span class="cockpit-row-time">${esc(relTime)}</span>
               </div>
-              <button onclick="activeStagedRecordId='${rec.id}'; switchView('staging');" class="px-2.5 py-1.5 rounded-[8px] bg-[#AF52DE]/12 text-[#AF52DE] hover:bg-[#AF52DE] hover:text-white text-[11px] font-semibold transition-colors flex-shrink-0">
-                Juger GPS
-              </button>
+              ${item.desc ? `<div class="cockpit-row-subtitle truncate">${esc(item.desc)}</div>` : ''}
             </div>
           </div>
         `;
@@ -7497,11 +7632,717 @@ function renderDashboardView() {
     }
   }
 
-  // 6. Widget 5 : Détails de l'arbre
-  renderTreeGenerationsBreakdown();
-  renderTreeRemarkableFacts();
+  if (window.lucide) {
+    try { lucide.createIcons(dashEl ? { root: dashEl } : undefined); } catch (e) {}
+  }
+}
 
-  if (window.lucide) lucide.createIcons();
+// =============================================================================
+// 23B. PAGE FICHE INDIVIDUELLE (APPLE CONTACTS / SANTÉ iOS 27 — FULL PAGE PUSH)
+// =============================================================================
+let activeFichePersonId = null;
+let ficheNavStack = [];
+let ficheDocFilter = 'ALL'; // 'ALL' | 'PROVEN' | 'TO_VERIFY' | 'DISCARDED'
+let ficheAddDocOpen = false;
+let ficheAddLeadOpen = false;
+let fichePendingFileData = null;
+
+function openActivePersonFiche() {
+  const people = (db && Array.isArray(db.people)) ? db.people : [];
+  if (people.length === 0) {
+    if (typeof showToast === 'function') showToast('Aucun individu dans cet arbre');
+    return;
+  }
+  const targetId =
+    (typeof selectedSearchPersonId !== 'undefined' && selectedSearchPersonId && people.some(x => x.id === selectedSearchPersonId) ? selectedSearchPersonId : null) ||
+    (db.selectedPersonId && people.some(x => x.id === db.selectedPersonId) ? db.selectedPersonId : null) ||
+    (db.rootPersonId && people.some(x => x.id === db.rootPersonId) ? db.rootPersonId : null) ||
+    people[0].id;
+  openPersonFiche(targetId);
+}
+
+function openPersonFiche(personId, pushToStack = true) {
+  if (!personId || !db || !Array.isArray(db.people)) return;
+  const p = db.people.find(x => x.id === personId);
+  if (!p) return;
+
+  if (pushToStack && activeFichePersonId && activeFichePersonId !== personId) {
+    ficheNavStack.push(activeFichePersonId);
+  }
+  activeFichePersonId = personId;
+  ficheDocFilter = 'ALL';
+  ficheAddDocOpen = false;
+  ficheAddLeadOpen = false;
+  fichePendingFileData = null;
+
+  renderPersonFiche();
+
+  const sheet = document.getElementById('person-fiche-sheet');
+  const scroll = document.getElementById('person-fiche-scroll');
+  if (scroll) scroll.scrollTop = 0;
+  if (sheet) {
+    sheet.setAttribute('aria-hidden', 'false');
+    requestAnimationFrame(() => sheet.classList.add('is-open'));
+  }
+}
+
+function handleFicheBack() {
+  if (ficheNavStack.length > 0) {
+    const prevId = ficheNavStack.pop();
+    openPersonFiche(prevId, false);
+    return;
+  }
+  closePersonFiche();
+}
+
+function closePersonFiche() {
+  const sheet = document.getElementById('person-fiche-sheet');
+  if (sheet) {
+    sheet.classList.remove('is-open');
+    sheet.setAttribute('aria-hidden', 'true');
+  }
+  activeFichePersonId = null;
+  ficheNavStack = [];
+  ficheAddDocOpen = false;
+  ficheAddLeadOpen = false;
+  fichePendingFileData = null;
+}
+
+function setFicheDocFilter(filter) {
+  ficheDocFilter = filter || 'ALL';
+  renderPersonFiche();
+}
+
+function toggleFicheAddDocForm(forceState) {
+  ficheAddDocOpen = typeof forceState === 'boolean' ? forceState : !ficheAddDocOpen;
+  fichePendingFileData = null;
+  renderPersonFiche();
+  if (ficheAddDocOpen) {
+    setTimeout(() => {
+      const el = document.getElementById('fiche-doc-title-input');
+      if (el) el.focus();
+    }, 60);
+  }
+}
+
+function toggleFicheAddLeadForm(forceState) {
+  ficheAddLeadOpen = typeof forceState === 'boolean' ? forceState : !ficheAddLeadOpen;
+  renderPersonFiche();
+  if (ficheAddLeadOpen) {
+    setTimeout(() => {
+      const el = document.getElementById('fiche-lead-title-input');
+      if (el) el.focus();
+    }, 60);
+  }
+}
+
+function handleFicheFileSelected(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const labelEl = document.getElementById('fiche-doc-file-label');
+  if (labelEl) labelEl.textContent = file.name;
+  const titleEl = document.getElementById('fiche-doc-title-input');
+  if (titleEl && !titleEl.value.trim()) {
+    titleEl.value = file.name.replace(/\.[^.]+$/, '');
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    fichePendingFileData = {
+      name: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      url: e.target && e.target.result ? String(e.target.result) : ''
+    };
+  };
+  reader.readAsDataURL(file);
+}
+
+function submitFicheDocument() {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const title = (document.getElementById('fiche-doc-title-input')?.value || '').trim();
+  const category = (document.getElementById('fiche-doc-cat-select')?.value || 'Acte').trim();
+  const status = (document.getElementById('fiche-doc-status-select')?.value || 'PROVEN').trim();
+  const cote = (document.getElementById('fiche-doc-cote-input')?.value || '').trim();
+  const notes = (document.getElementById('fiche-doc-notes-input')?.value || '').trim();
+
+  if (!title && !fichePendingFileData) {
+    if (typeof showToast === 'function') showToast('Indiquez un titre ou choisissez un fichier');
+    return;
+  }
+
+  if (!Array.isArray(p.documents)) p.documents = [];
+  p.documents.unshift({
+    id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    title: title || (fichePendingFileData ? fichePendingFileData.name : 'Document'),
+    category,
+    status,
+    cote,
+    notes,
+    url: fichePendingFileData ? fichePendingFileData.url : '',
+    mimeType: fichePendingFileData ? fichePendingFileData.mimeType : '',
+    createdAt: new Date().toISOString()
+  });
+
+  if (typeof saveDB === 'function') saveDB();
+  ficheAddDocOpen = false;
+  fichePendingFileData = null;
+  renderPersonFiche();
+}
+
+function cycleFicheDocStatus(docId) {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p || !Array.isArray(p.documents)) return;
+  const doc = p.documents.find(d => d.id === docId);
+  if (!doc) return;
+  const order = ['PROVEN', 'TO_VERIFY', 'DISCARDED'];
+  const idx = order.indexOf(doc.status || 'PROVEN');
+  doc.status = order[(idx + 1) % order.length];
+  if (typeof saveDB === 'function') saveDB();
+  renderPersonFiche();
+}
+
+function deleteFicheDocument(docId) {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p || !Array.isArray(p.documents)) return;
+  p.documents = p.documents.filter(d => d.id !== docId);
+  if (typeof saveDB === 'function') saveDB();
+  renderPersonFiche();
+}
+
+function submitFicheFalseLead() {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const title = (document.getElementById('fiche-lead-title-input')?.value || '').trim();
+  const reason = (document.getElementById('fiche-lead-reason-input')?.value || '').trim();
+  const sourceRef = (document.getElementById('fiche-lead-ref-input')?.value || '').trim();
+  if (!title) {
+    if (typeof showToast === 'function') showToast('Décrivez la piste ou l’homonyme écarté');
+    return;
+  }
+  if (!Array.isArray(p.falseLeads)) p.falseLeads = [];
+  p.falseLeads.unshift({
+    id: `lead-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    title,
+    reason,
+    sourceRef,
+    createdAt: new Date().toISOString()
+  });
+  if (typeof saveDB === 'function') saveDB();
+  ficheAddLeadOpen = false;
+  renderPersonFiche();
+}
+
+function deleteFicheFalseLead(leadId) {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p || !Array.isArray(p.falseLeads)) return;
+  p.falseLeads = p.falseLeads.filter(l => l.id !== leadId);
+  if (typeof saveDB === 'function') saveDB();
+  renderPersonFiche();
+}
+
+function saveFicheNotes(value) {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  p.notes = String(value || '');
+  if (typeof saveDB === 'function') saveDB();
+}
+
+function openEnqueteFromFiche(personId, actKey) {
+  closePersonFiche();
+  openEnqueteFromCockpit(personId, actKey || null);
+}
+
+function openTreeFromFiche(personId) {
+  closePersonFiche();
+  if (typeof selectPerson === 'function') selectPerson(personId);
+  switchView('tree');
+  setTimeout(() => {
+    if (typeof centerTreeOnPerson === 'function') centerTreeOnPerson(personId, true);
+  }, 80);
+}
+
+function renderPersonFiche() {
+  const container = document.getElementById('person-fiche-scroll');
+  if (!container) return;
+  const people = (db && Array.isArray(db.people)) ? db.people : [];
+  const p = people.find(x => x.id === activeFichePersonId);
+  if (!p) {
+    container.innerHTML = '';
+    return;
+  }
+
+  const esc = (str) => String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const chevronSvg = `<span class="cockpit-chevron" aria-hidden="true"><svg width="8" height="13" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5L6.5 6.5L1.5 11.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
+  const sosaMap = typeof calculateAllSosaNumbers === 'function' ? calculateAllSosaNumbers() : new Map();
+  const sosa = sosaMap.get(p.id) || p.sosa;
+  const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Individu sans nom';
+  const initials = `${(p.firstName || '').charAt(0)}${(p.lastName || '').charAt(0)}`.toUpperCase() || '?';
+  const avatarCls = p.gender === 'M' ? 'fiche-avatar-m' : (p.gender === 'F' ? 'fiche-avatar-f' : '');
+
+  const events = Array.isArray(p.events) ? p.events.slice() : [];
+  const getYear = (ev) => {
+    if (!ev) return 9999;
+    if (ev.year) return Number(ev.year);
+    const m = String(ev.date || '').match(/\d{4}/);
+    return m ? parseInt(m[0], 10) : 9999;
+  };
+  events.sort((a, b) => getYear(a) - getYear(b));
+
+  const bEv = events.find(e => e.type === 'Naissance');
+  const dEv = events.find(e => e.type === 'Décès');
+  const bYear = bEv && getYear(bEv) < 9999 ? String(getYear(bEv)) : '';
+  const dYear = dEv && getYear(dEv) < 9999 ? String(getYear(dEv)) : '';
+  const lifeSpan = (bYear && dYear) ? `${bYear} – ${dYear}` : (bYear ? `° ${bYear}` : (dYear ? `† ${dYear}` : ''));
+
+  const navTitle = document.getElementById('fiche-sheet-nav-title');
+  if (navTitle) navTitle.textContent = 'Fiche';
+  const backBtn = document.getElementById('fiche-back-btn');
+  const backSpacer = document.getElementById('fiche-back-spacer');
+  if (backBtn && backSpacer) {
+    const hasBack = ficheNavStack.length > 0;
+    backBtn.classList.toggle('hidden', !hasBack);
+    backSpacer.classList.toggle('hidden', hasBack);
+  }
+
+  // ── 0. DÉTAILS DE LA FICHE (1ÈRE CARTE APPLE HEALTH PROFILE) ────────────────
+  const detailRows = [];
+  if (bEv && (bEv.date || bEv.place)) {
+    detailRows.push(`
+      <div class="fiche-row fiche-row-plain">
+        <span class="cockpit-row-title flex-1">Naissance</span>
+        <span class="fiche-row-value truncate">${esc([bEv.date || bYear, bEv.place].filter(Boolean).join(' · '))}</span>
+      </div>
+    `);
+  }
+  if (dEv && (dEv.date || dEv.place)) {
+    detailRows.push(`
+      <div class="fiche-row fiche-row-plain">
+        <span class="cockpit-row-title flex-1">Décès</span>
+        <span class="fiche-row-value truncate">${esc([dEv.date || dYear, dEv.place].filter(Boolean).join(' · '))}</span>
+      </div>
+    `);
+  }
+  if (p.occupation) {
+    detailRows.push(`
+      <div class="fiche-row fiche-row-plain">
+        <span class="cockpit-row-title flex-1">Profession</span>
+        <span class="fiche-row-value truncate">${esc(p.occupation)}</span>
+      </div>
+    `);
+  }
+  const detailsCardHtml = detailRows.length > 0 ? `<div class="cockpit-card">${detailRows.join('')}</div>` : '';
+
+  // ── 1. FAMILLE ──────────────────────────────────────────────────────────────
+  const father = p.fatherId ? people.find(x => x.id === p.fatherId) : null;
+  const mother = p.motherId ? people.find(x => x.id === p.motherId) : null;
+  const spouses = people.filter(x => (p.spouseIds || []).includes(x.id));
+  const children = people.filter(x => x.fatherId === p.id || x.motherId === p.id);
+  const siblings = people.filter(x =>
+    x.id !== p.id && ((p.fatherId && x.fatherId === p.fatherId) || (p.motherId && x.motherId === p.motherId))
+  );
+
+  const familyRows = [];
+  const pushFamRow = (personObj, roleLabel, iconName, iconCls) => {
+    if (!personObj) return;
+    const fName = `${personObj.firstName || ''} ${personObj.lastName || ''}`.trim() || 'Individu';
+    const fSosa = sosaMap.get(personObj.id) || personObj.sosa;
+    familyRows.push(`
+      <button type="button" onclick="openPersonFiche('${esc(personObj.id)}')" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon ${iconCls}"><i data-lucide="${iconName}"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="cockpit-row-title truncate">${esc(fName)}</span>
+            ${fSosa ? `<span class="cockpit-pill-sosa">Sosa ${fSosa}</span>` : ''}
+          </div>
+          <div class="cockpit-row-subtitle truncate">${esc(roleLabel)}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `);
+  };
+
+  pushFamRow(father, 'Père', 'user', 'cockpit-icon-blue');
+  pushFamRow(mother, 'Mère', 'user', 'cockpit-icon-purple');
+  spouses.forEach(sp => pushFamRow(sp, 'Conjoint', 'heart', 'cockpit-icon-red'));
+  children.forEach(ch => pushFamRow(ch, 'Enfant', 'users', 'cockpit-icon-green'));
+  siblings.slice(0, 6).forEach(sb => pushFamRow(sb, 'Fratrie', 'users', 'cockpit-icon-gray'));
+
+  const familyHtml = familyRows.length > 0 ? familyRows.join('') : `
+    <div class="fiche-row">
+      <div class="fiche-row-icon cockpit-icon-gray"><i data-lucide="users"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-subtitle">Aucun lien familial enregistré</div>
+      </div>
+    </div>
+  `;
+
+  // ── 2. CHRONOLOGIE ──────────────────────────────────────────────────────────
+  const eventTypeToKey = (type) => {
+    const t = String(type || '').toLowerCase();
+    if (t.includes('naiss') || t.includes('bapt')) return 'naissance';
+    if (t.includes('mari')) return 'mariage';
+    if (t.includes('déc') || t.includes('dec') || t.includes('inhum')) return 'deces';
+    return 'autre';
+  };
+
+  const timelineHtml = events.length > 0 ? events.map(ev => {
+    const actKey = eventTypeToKey(ev.type);
+    const hasSrc = !!(ev.sources || ev.source || (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) || ev.mediaUrl);
+    const isProven = ev.proof === 'DIRECT' || ev.proof === 'PROVEN' || hasSrc;
+    const dotCls = isProven ? 'fiche-dot-green' : ((ev.date || ev.place) ? 'fiche-dot-orange' : 'fiche-dot-gray');
+    const subParts = [ev.date || (ev.year ? String(ev.year) : ''), ev.place || ''].filter(Boolean);
+    return `
+      <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${actKey}')" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-blue"><i data-lucide="calendar"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="cockpit-row-title truncate">${esc(ev.type || 'Événement')}</span>
+            <span class="fiche-status-dot ${dotCls}" title="${isProven ? 'Prouvé / Sourcé' : 'À vérifier'}"></span>
+          </div>
+          <div class="cockpit-row-subtitle truncate">${esc(subParts.join(' · ') || 'Date et lieu à préciser')}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `;
+  }).join('') : `
+    <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', 'naissance')" class="fiche-row cursor-pointer">
+      <div class="fiche-row-icon cockpit-icon-orange"><i data-lucide="calendar"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-title truncate">Aucun événement saisi</div>
+        <div class="cockpit-row-subtitle truncate">Lancer une enquête de naissance</div>
+      </div>
+      ${chevronSvg}
+    </button>
+  `;
+
+  // ── 3. TOUS LES DOCUMENTS (AGRÉGÉS + FILTRABLES) ────────────────────────────
+  const allDocs = [];
+
+  (Array.isArray(p.documents) ? p.documents : []).forEach(doc => {
+    allDocs.push({
+      id: doc.id,
+      editable: true,
+      title: doc.title || 'Document',
+      category: doc.category || 'Document',
+      status: doc.status || 'PROVEN',
+      meta: [doc.category, doc.cote, doc.notes].filter(Boolean).join(' · '),
+      url: doc.url || '',
+      mimeType: doc.mimeType || ''
+    });
+  });
+
+  events.forEach(ev => {
+    const files = Array.isArray(ev.sourceFiles) ? ev.sourceFiles : [];
+    files.forEach((f, idx) => {
+      const fUrl = typeof f === 'string' ? f : (f.url || f.dataUrl || '');
+      const fName = typeof f === 'string' ? `Acte · ${ev.type || 'Archive'}` : (f.name || `Acte · ${ev.type || 'Archive'}`);
+      const fMime = typeof f === 'string' ? '' : (f.mimeType || f.type || '');
+      allDocs.push({
+        id: `evfile-${ev.id || idx}-${idx}`,
+        editable: false,
+        title: fName,
+        category: ev.type || 'Acte',
+        status: (ev.proof === 'DIRECT' || ev.proof === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY',
+        meta: [ev.type, ev.date, ev.place].filter(Boolean).join(' · '),
+        url: fUrl,
+        mimeType: fMime
+      });
+    });
+    if (ev.mediaUrl) {
+      allDocs.push({
+        id: `evmedia-${ev.id || ev.type}`,
+        editable: false,
+        title: `Scan · ${ev.type || 'Acte'}`,
+        category: ev.type || 'Acte',
+        status: 'PROVEN',
+        meta: [ev.date, ev.place, ev.sources || ev.source].filter(Boolean).join(' · '),
+        url: ev.mediaUrl,
+        mimeType: ''
+      });
+    } else if (ev.sources || ev.source) {
+      allDocs.push({
+        id: `evsrc-${ev.id || ev.type}`,
+        editable: false,
+        title: String(ev.sources || ev.source),
+        category: ev.type || 'Référence',
+        status: 'PROVEN',
+        meta: [ev.type, ev.date, ev.place].filter(Boolean).join(' · '),
+        url: '',
+        mimeType: ''
+      });
+    }
+  });
+
+  (Array.isArray(db.sources) ? db.sources : []).forEach(s => {
+    if (Array.isArray(s.personIds) && s.personIds.includes(p.id)) {
+      allDocs.push({
+        id: `src-${s.id}`,
+        editable: false,
+        title: s.title || s.cote || 'Source',
+        category: s.type || 'Source',
+        status: 'PROVEN',
+        meta: [s.cote, s.repository, s.date].filter(Boolean).join(' · '),
+        url: s.url || s.mediaUrl || '',
+        mimeType: ''
+      });
+    }
+  });
+
+  const filteredDocs = allDocs.filter(d => ficheDocFilter === 'ALL' || d.status === ficheDocFilter);
+
+  const statusMeta = {
+    PROVEN:    { label: 'Prouvé',     pillCls: 'fiche-pill-green',  iconCls: 'cockpit-icon-green'  },
+    TO_VERIFY: { label: 'À vérifier', pillCls: 'fiche-pill-orange', iconCls: 'cockpit-icon-orange' },
+    DISCARDED: { label: 'Écarté',     pillCls: 'fiche-pill-red',    iconCls: 'cockpit-icon-red'    }
+  };
+
+  const addDocFormHtml = ficheAddDocOpen ? `
+    <div class="fiche-inline-form">
+      <input type="text" id="fiche-doc-title-input" placeholder="Titre du document (ex: Recensement 1872, Photo, Acte...)" class="fiche-input" />
+      <div class="grid grid-cols-2 gap-2">
+        <select id="fiche-doc-cat-select" class="fiche-input">
+          <option value="Acte">Acte d'état civil</option>
+          <option value="Recensement">Recensement</option>
+          <option value="Militaire">Fiche matricule</option>
+          <option value="Notaire">Acte notarié</option>
+          <option value="Photo">Photo / Portrait</option>
+          <option value="Autre">Autre document</option>
+        </select>
+        <select id="fiche-doc-status-select" class="fiche-input">
+          <option value="PROVEN">Prouvé</option>
+          <option value="TO_VERIFY">À vérifier</option>
+          <option value="DISCARDED">Fausse piste / Écarté</option>
+        </select>
+      </div>
+      <input type="text" id="fiche-doc-cote-input" placeholder="Cote d'archive ou référence (optionnel)" class="fiche-input" />
+      <input type="text" id="fiche-doc-notes-input" placeholder="Note rapide (optionnel)" class="fiche-input" />
+      <label class="fiche-input flex items-center justify-between cursor-pointer">
+        <span id="fiche-doc-file-label" class="truncate">Joindre un fichier (Image, PDF…)</span>
+        <span style="color: var(--apple-blue); font-weight: 600;">Choisir</span>
+        <input type="file" class="hidden" onchange="handleFicheFileSelected(this)" />
+      </label>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="toggleFicheAddDocForm(false)" class="fiche-cancel-btn">Annuler</button>
+        <button type="button" onclick="submitFicheDocument()" class="fiche-primary-btn">Enregistrer</button>
+      </div>
+    </div>
+  ` : '';
+
+  const docsListHtml = filteredDocs.length > 0 ? filteredDocs.map(doc => {
+    const st = statusMeta[doc.status] || statusMeta.PROVEN;
+    const openAction = doc.url
+      ? `onclick="openEnqueteDocumentOriginal(event, '${esc(doc.url)}', '${esc(doc.mimeType)}')"`
+      : '';
+    return `
+      <div class="fiche-row" ${openAction} style="${doc.url ? 'cursor: pointer;' : ''}">
+        <div class="fiche-row-icon ${st.iconCls}"><i data-lucide="file-text"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="cockpit-row-title truncate">${esc(doc.title)}</span>
+            ${doc.editable
+              ? `<button type="button" onclick="event.stopPropagation(); cycleFicheDocStatus('${esc(doc.id)}')" class="fiche-status-pill ${st.pillCls} cursor-pointer" title="Changer le statut">${st.label}</button>`
+              : `<span class="fiche-status-pill ${st.pillCls}">${st.label}</span>`
+            }
+          </div>
+          <div class="cockpit-row-subtitle truncate">${esc(doc.meta || doc.category)}</div>
+        </div>
+        ${doc.editable
+          ? `<button type="button" onclick="event.stopPropagation(); deleteFicheDocument('${esc(doc.id)}')" class="fiche-delete-btn" title="Supprimer"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`
+          : (doc.url ? chevronSvg : '')
+        }
+      </div>
+    `;
+  }).join('') : `
+    <div class="fiche-row">
+      <div class="fiche-row-icon cockpit-icon-gray"><i data-lucide="file-text"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-subtitle">Aucun document dans cette catégorie</div>
+      </div>
+    </div>
+  `;
+
+  // ── 4. FAUSSES PISTES & RECHERCHES NÉGATIVES ────────────────────────────────
+  const enqueteNegs = (Array.isArray(negativeSearches) ? negativeSearches : []).filter(ns =>
+    ns && String(ns.mission_id || '').includes(p.id)
+  );
+  const manualLeads = Array.isArray(p.falseLeads) ? p.falseLeads : [];
+
+  const addLeadFormHtml = ficheAddLeadOpen ? `
+    <div class="fiche-inline-form">
+      <input type="text" id="fiche-lead-title-input" placeholder="Homonyme écarté ou registre fouillé sans résultat…" class="fiche-input" />
+      <input type="text" id="fiche-lead-reason-input" placeholder="Pourquoi écarté ? (ex: parents différents, mauvaise paroisse)" class="fiche-input" />
+      <input type="text" id="fiche-lead-ref-input" placeholder="Cote / registre consulté (optionnel)" class="fiche-input" />
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="toggleFicheAddLeadForm(false)" class="fiche-cancel-btn">Annuler</button>
+        <button type="button" onclick="submitFicheFalseLead()" class="fiche-primary-btn">Enregistrer</button>
+      </div>
+    </div>
+  ` : '';
+
+  const leadRows = [];
+  manualLeads.forEach(lead => {
+    leadRows.push(`
+      <div class="fiche-row">
+        <div class="fiche-row-icon cockpit-icon-red"><i data-lucide="x-circle"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(lead.title)}</div>
+          <div class="cockpit-row-subtitle truncate">${esc([lead.reason, lead.sourceRef].filter(Boolean).join(' · ') || 'Piste écartée')}</div>
+        </div>
+        <button type="button" onclick="deleteFicheFalseLead('${esc(lead.id)}')" class="fiche-delete-btn" title="Supprimer">
+          <i data-lucide="trash-2" class="w-4 h-4"></i>
+        </button>
+      </div>
+    `);
+  });
+  enqueteNegs.forEach(ns => {
+    leadRows.push(`
+      <div class="fiche-row">
+        <div class="fiche-row-icon cockpit-icon-orange"><i data-lucide="search-x"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(ns.source_consulted || ns.repository || 'Registre consulté')}</div>
+          <div class="cockpit-row-subtitle truncate">${esc(ns.notes || ns.result || 'Recherche négative (Enquête)')}</div>
+        </div>
+      </div>
+    `);
+  });
+
+  const leadsHtml = leadRows.length > 0 ? leadRows.join('') : `
+    <div class="fiche-row">
+      <div class="fiche-row-icon cockpit-icon-gray"><i data-lucide="shield-check"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-subtitle">Aucune fausse piste ni recherche négative consignée</div>
+      </div>
+    </div>
+  `;
+
+  // ── 5. CERCLE FAN & TÉMOINS ─────────────────────────────────────────────────
+  const fanEntries = [];
+  events.forEach(ev => {
+    (Array.isArray(ev.fanMembers) ? ev.fanMembers : []).forEach(fm => {
+      const fName = typeof fm === 'string' ? fm : (fm.name || `${fm.firstName || ''} ${fm.lastName || ''}`.trim());
+      const fRole = typeof fm === 'string' ? (ev.type || 'Témoin') : [fm.role, ev.type].filter(Boolean).join(' · ');
+      if (fName) fanEntries.push({ name: fName, role: fRole });
+    });
+  });
+  (Array.isArray(p.witnesses) ? p.witnesses : []).forEach(w => {
+    if (w) fanEntries.push({ name: String(w), role: 'Témoin / Entourage' });
+  });
+
+  const fanHtml = fanEntries.length > 0 ? fanEntries.slice(0, 10).map(item => `
+    <div class="fiche-row">
+      <div class="fiche-row-icon cockpit-icon-purple"><i data-lucide="users"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-title truncate">${esc(item.name)}</div>
+        <div class="cockpit-row-subtitle truncate">${esc(item.role || 'Cercle FAN')}</div>
+      </div>
+    </div>
+  `).join('') : `
+    <div class="fiche-row">
+      <div class="fiche-row-icon cockpit-icon-gray"><i data-lucide="users"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-subtitle">Aucun témoin ou membre du cercle FAN</div>
+      </div>
+    </div>
+  `;
+
+  // ── ASSEMBLAGE APPLE HEALTH PROFILE iOS 27 LIQUID GLASS ─────────────────────
+  container.innerHTML = `
+    <div class="fiche-hero">
+      <div class="fiche-avatar ${avatarCls}">${esc(initials)}</div>
+      <h1 class="fiche-hero-name">${esc(fullName)}</h1>
+      <div class="fiche-hero-meta">
+        ${sosa ? `<span class="cockpit-pill-sosa">Sosa ${sosa}</span>` : ''}
+        ${lifeSpan ? `<span>${esc(lifeSpan)}</span>` : ''}
+      </div>
+      <div class="fiche-lg-actions">
+        <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}')" class="fiche-lg-pill">
+          <i data-lucide="compass"></i>
+          <span>Enquêter</span>
+        </button>
+        <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-lg-pill">
+          <i data-lucide="git-branch"></i>
+          <span>Arbre</span>
+        </button>
+        <button type="button" onclick="toggleFicheAddDocForm(true)" class="fiche-lg-pill">
+          <i data-lucide="file-plus"></i>
+          <span>Document</span>
+        </button>
+      </div>
+    </div>
+
+    ${detailsCardHtml}
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Famille</h2>
+        <span class="cockpit-section-meta">${familyRows.length}</span>
+      </div>
+      <div class="cockpit-card">${familyHtml}</div>
+    </div>
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Chronologie</h2>
+        <span class="cockpit-section-meta">${events.length}</span>
+      </div>
+      <div class="cockpit-card">${timelineHtml}</div>
+    </div>
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Documents</h2>
+        <button type="button" onclick="toggleFicheAddDocForm()" class="fiche-group-action">${ficheAddDocOpen ? 'Fermer' : 'Ajouter'}</button>
+      </div>
+      <div class="fiche-segmented" role="tablist">
+        <button type="button" onclick="setFicheDocFilter('ALL')" class="fiche-seg-btn ${ficheDocFilter === 'ALL' ? 'is-active' : ''}">Tous (${allDocs.length})</button>
+        <button type="button" onclick="setFicheDocFilter('PROVEN')" class="fiche-seg-btn ${ficheDocFilter === 'PROVEN' ? 'is-active' : ''}">Prouvés</button>
+        <button type="button" onclick="setFicheDocFilter('TO_VERIFY')" class="fiche-seg-btn ${ficheDocFilter === 'TO_VERIFY' ? 'is-active' : ''}">À vérifier</button>
+        <button type="button" onclick="setFicheDocFilter('DISCARDED')" class="fiche-seg-btn ${ficheDocFilter === 'DISCARDED' ? 'is-active' : ''}">Écartés</button>
+      </div>
+      <div class="cockpit-card">
+        ${addDocFormHtml}
+        ${docsListHtml}
+      </div>
+    </div>
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Fausses pistes</h2>
+        <button type="button" onclick="toggleFicheAddLeadForm()" class="fiche-group-action">${ficheAddLeadOpen ? 'Fermer' : 'Ajouter'}</button>
+      </div>
+      <div class="cockpit-card">
+        ${addLeadFormHtml}
+        ${leadsHtml}
+      </div>
+    </div>
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Entourage &amp; FAN</h2>
+        <span class="cockpit-section-meta">${fanEntries.length}</span>
+      </div>
+      <div class="cockpit-card">${fanHtml}</div>
+    </div>
+
+    <div class="fiche-group">
+      <div class="fiche-group-header">
+        <h2 class="fiche-group-title">Notes</h2>
+      </div>
+      <div class="cockpit-card">
+        <textarea class="fiche-notes-area" placeholder="Synthèse GPS, hypothèses, détails biographiques…" onchange="saveFicheNotes(this.value)">${esc(p.notes || '')}</textarea>
+      </div>
+    </div>
+  `;
+
+  if (window.lucide) {
+    try { lucide.createIcons({ root: container }); } catch (e) {}
+  }
 }
 
 // =============================================================================
@@ -12977,12 +13818,21 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </h3>
           <div class="enquete-page-subtitle flex items-center justify-center gap-1.5 text-[#86868B] dark:text-[#A1A1A6]">
             <span>${sosa ? `Sosa ${sosa}` : 'Individu hors ligne directe'} · ${escapeEnqueteAttr(refAct.title)}</span>
-            <span class="relative inline-flex items-center group ml-1 select-none text-left">
-              <span tabindex="0" class="inline-flex items-center justify-center w-[16px] h-[16px] rounded-full bg-black/[0.08] dark:bg-white/[0.14] text-[10.5px] font-bold leading-none text-[#86868B] dark:text-[#A1A1A6] group-hover:bg-[#007AFF] group-focus-within:bg-[#007AFF] dark:group-hover:bg-[#0A84FF] dark:group-focus-within:bg-[#0A84FF] group-hover:text-white group-focus-within:text-white transition-colors cursor-help focus:outline-none" aria-label="Informations historiques de la période">i</span>
-              <span class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute top-full left-1/2 -translate-x-1/2 mt-2 w-72 sm:w-80 max-w-[calc(100vw-3rem)] p-3.5 rounded-[14px] bg-white/88 dark:bg-[#1C1C1E]/88 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-[11.5px] leading-snug text-[#1D1D1F] dark:text-[#F5F5F7] font-normal z-50 space-y-2">
-                <span class="block"><strong class="font-semibold">Époque :</strong> ${escapeEnqueteAttr(refPeriod.label)}</span>
-                <span class="block"><strong class="font-semibold">Support :</strong> ${escapeEnqueteAttr(refPeriod.support)}</span>
-                <span class="block"><strong class="font-semibold">Absences notables :</strong> ${escapeEnqueteAttr(refPeriod.absences)}</span>
+            <span class="enquete-hig-info-wrap">
+              <button type="button" onclick="toggleEnqueteInfoPopover(event, this)" class="enquete-hig-info-btn border-0" aria-label="Informations historiques de la période" aria-expanded="false">i</button>
+              <span class="enquete-hig-popover">
+                <span>
+                  <span class="enquete-hig-popover-title">Époque</span>
+                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.label)}</span>
+                </span>
+                <span>
+                  <span class="enquete-hig-popover-title">Support</span>
+                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.support)}</span>
+                </span>
+                <span>
+                  <span class="enquete-hig-popover-title">Absences notables</span>
+                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.absences)}</span>
+                </span>
               </span>
             </span>
           </div>
@@ -13029,6 +13879,30 @@ function togglePhotoPageSection(event, secId, domKey) {
     if (btn) btn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
   }
   if (body) body.classList.toggle('is-open', nextOpen);
+}
+
+function toggleEnqueteInfoPopover(event, btnEl) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const wrap = btnEl && btnEl.closest ? btnEl.closest('.enquete-hig-info-wrap') : null;
+  if (!wrap) return;
+  const wasOpen = wrap.classList.contains('is-open');
+  document.querySelectorAll('.enquete-hig-info-wrap.is-open').forEach(el => {
+    el.classList.remove('is-open');
+    const b = el.querySelector('.enquete-hig-info-btn');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  });
+  if (!wasOpen) {
+    wrap.classList.add('is-open');
+    if (btnEl) btnEl.setAttribute('aria-expanded', 'true');
+    const closeOutside = (e) => {
+      if (!wrap.contains(e.target)) {
+        wrap.classList.remove('is-open');
+        if (btnEl) btnEl.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('click', closeOutside);
+      }
+    };
+    setTimeout(() => document.addEventListener('click', closeOutside), 0);
+  }
 }
 
 function toggleEnqueteMarginalMenu(event, key) {
@@ -13863,11 +14737,11 @@ function runToolsUnionSimulator() {
       </div>
 
       <div class="grid grid-cols-2 gap-3 text-[12px]">
-        <div class="p-2.5 rounded-[10px] bg-white dark:bg-[#2C2C2E] border border-black/[0.04] dark:border-white/[0.06]">
+        <div class="p-2.5 rounded-[10px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.06]">
           <div class="text-[#86868B] text-[11px]">Coeff. de Wright (F)</div>
           <div class="text-base font-bold text-gray-900 dark:text-white mt-0.5">${(res.F * 100).toFixed(4)} %</div>
         </div>
-        <div class="p-2.5 rounded-[10px] bg-white dark:bg-[#2C2C2E] border border-black/[0.04] dark:border-white/[0.06]">
+        <div class="p-2.5 rounded-[10px] bg-white dark:bg-[#1C1C1E] border border-black/[0.04] dark:border-white/[0.06]">
           <div class="text-[#86868B] text-[11px]">Ancêtres Communs</div>
           <div class="text-base font-bold text-gray-900 dark:text-white mt-0.5">${res.commonAncestors.length}</div>
         </div>
@@ -13925,8 +14799,8 @@ const CORSE_OUTLINE_PATH = "M 645 478 Q 652 462 658 474 Q 664 505 656 532 Q 646 
 
 let mapCurrentYear = 1914;
 let mapSelectedCity = 'all';
-let currentSeasonType = 'conception'; // 'conception' | 'birth'
-let currentSeasonScale = 'month';      // 'month' | 'day'
+let currentSeasonType = 'birth';       // 'birth' | 'conception'
+let currentSeasonScale = 'day';        // 'day' | 'month'
 let selectedSeasonDay = { month: 4, day: 14 }; // 14 Mai par défaut
 
 const ANALYSIS_FR_CITY_COORDS = {
@@ -14388,7 +15262,7 @@ const ALL_ANALYSIS_VIEWS = [
   'cat-origins', 'cat-demo', 'cat-society', 'cat-health', 'cat-compare', 'cat-constellation', 'cat-territories',
   'timeline', 'map', 'completeness', 'seasons', 'names',
   'parenthood', 'occupations', 'literacy', 'longevity', 'sedentarity',
-  'siblings', 'sources', 'lineages', 'demo', 'history', 'benchmark', 'palette',
+  'siblings', 'sources', 'lineages', 'demo', 'history', 'benchmark', 'palette', 'highlights',
   'territories-map', 'territories-places'
 ];
 
@@ -14446,7 +15320,8 @@ function updateAnalysisToolbarTitle(subView) {
     demo: "Démographie & Unions",
     history: "Conflits & Crises",
     benchmark: "Famille vs Moyenne France",
-    palette: "Palette"
+    palette: "Palette",
+    highlights: "Temps forts"
   };
 
   mainWord.textContent = (!subView || subView === 'overview') ? "Analyse" : (toolTitles[subView] || subView);
@@ -14490,18 +15365,26 @@ function getAnalysisViewTitle(sv) {
     demo: "Démographie & Unions",
     history: "Conflits & Crises",
     benchmark: "Famille vs Moyenne France",
-    palette: "Palette"
+    palette: "Palette",
+    highlights: "Temps forts"
   };
   return titles[sv] || sv;
 }
 
+let analysisNavStack = [];
+
 function goBackAnalysisPushPage() {
   if (!analysisSubView || analysisSubView === 'overview') return;
+  if (analysisNavStack.length > 0) {
+    const prevTarget = analysisNavStack.pop();
+    switchAnalysisSubView(prevTarget, true, true);
+    return;
+  }
   const parentCat = SUBVIEW_TO_CATEGORY[analysisSubView];
   if (parentCat) {
-    switchAnalysisSubView(parentCat, true);
+    switchAnalysisSubView(parentCat, true, true);
   } else {
-    switchAnalysisSubView('overview', true);
+    switchAnalysisSubView('overview', true, true);
   }
 }
 
@@ -14565,8 +15448,17 @@ function initAnalysisPushGestures() {
   });
 }
 
-function switchAnalysisSubView(subView, addToHistory = true) {
+function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false) {
   const prevSubView = analysisSubView || 'overview';
+  if (subView === 'overview') {
+    analysisNavStack = [];
+  } else if (!isGoingBack && prevSubView !== subView) {
+    if (prevSubView === 'overview') {
+      analysisNavStack = ['overview'];
+    } else {
+      analysisNavStack.push(prevSubView);
+    }
+  }
   analysisSubView = subView;
 
   if (addToHistory && typeof pushNavState === 'function') {
@@ -14583,7 +15475,6 @@ function switchAnalysisSubView(subView, addToHistory = true) {
   const pushBody = document.getElementById('analysis-push-body');
   const pushInner = document.getElementById('analysis-push-inner');
   const pushTitle = document.getElementById('analysis-push-title');
-  const pushBackLabel = document.getElementById('analysis-push-back-label');
   const overviewEl = document.getElementById('ana-view-overview');
 
   if (overviewEl) overviewEl.classList.remove('hidden');
@@ -14621,7 +15512,7 @@ function switchAnalysisSubView(subView, addToHistory = true) {
     }, 390);
   } else {
     const wasAlreadyOpen = !!(pushPage && pushPage.classList.contains('is-open'));
-    const goingBackLevel = !prevSubView.startsWith('cat-') && prevSubView !== 'overview' && subView.startsWith('cat-');
+    const goingBackLevel = isGoingBack || (!prevSubView.startsWith('cat-') && prevSubView !== 'overview' && subView.startsWith('cat-'));
 
     ALL_ANALYSIS_VIEWS.forEach(sv => {
       if (sv === 'overview') return;
@@ -14653,10 +15544,6 @@ function switchAnalysisSubView(subView, addToHistory = true) {
     }
 
     if (pushTitle) pushTitle.textContent = getAnalysisViewTitle(subView);
-    if (pushBackLabel) {
-      const parentCat = SUBVIEW_TO_CATEGORY[subView];
-      pushBackLabel.textContent = parentCat ? getAnalysisViewTitle(parentCat) : 'Analyse';
-    }
 
     if (pushPage && !wasAlreadyOpen) {
       pushPage.setAttribute('aria-hidden', 'false');
@@ -14683,7 +15570,10 @@ function switchAnalysisSubView(subView, addToHistory = true) {
   } else if (subView === 'completeness') {
     renderAnalysisCompleteness();
   } else if (subView === 'seasons') {
-    renderAnalysisSeasons();
+    requestAnimationFrame(() => {
+      renderAnalysisSeasons();
+      syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), false);
+    });
   } else if (subView === 'names') {
     renderAnalysisNames();
   } else if (subView === 'parenthood') {
@@ -14710,6 +15600,8 @@ function switchAnalysisSubView(subView, addToHistory = true) {
     renderBenchmark(currentBenchMode);
   } else if (subView === 'palette') {
     requestAnimationFrame(() => renderAnalysisPalette());
+  } else if (subView === 'highlights') {
+    renderAnalysisHighlights();
   } else if (subView === 'territories-map') {
     if (typeof MapEngine !== 'undefined') {
       MapEngine.init('leaflet-map-container');
@@ -14726,24 +15618,30 @@ function switchAnalysisSubView(subView, addToHistory = true) {
 }
 
 function jumpTimelineToEvent(year, name) {
-  activeTimelineEventName = name;
-  currentTimelineYear = year;
-  const slider = document.getElementById('yearSlider');
-  if (slider) slider.value = year;
-  const display = document.getElementById('yearDisplay');
-  if (display) display.textContent = year;
+  const activeBtn = document.getElementById(`btn-evt-${year}`);
+  const wasActive = activeBtn && activeBtn.classList.contains('active');
 
   document.querySelectorAll('#timelineEventsBar button').forEach(b => {
     b.classList.remove('active');
   });
-  const activeBtn = document.getElementById(`btn-evt-${year}`);
-  if (activeBtn) activeBtn.classList.add('active');
 
   const banner = document.getElementById('timelineEventBanner');
   const bannerText = document.getElementById('timelineEventBannerText');
-  if (banner && bannerText) {
-    banner.classList.remove('hidden');
-    bannerText.innerHTML = `<strong>Événement marquant sélectionné (${year}) :</strong> ${name}`;
+
+  if (wasActive) {
+    activeTimelineEventName = null;
+    if (banner) banner.classList.add('hidden');
+  } else {
+    activeTimelineEventName = name;
+    currentTimelineYear = year;
+    if (activeBtn) {
+      activeBtn.classList.add('active');
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+    if (banner && bannerText) {
+      banner.classList.remove('hidden');
+      bannerText.innerHTML = `<strong>${year} :</strong> ${name}`;
+    }
   }
 
   renderAnalysisTimeline();
@@ -15066,6 +15964,57 @@ function renderAnalysisOverviewMinis() {
     `;
   }
 
+  // Mini SVG + Headline : Catégorie 8 (Temps forts / Records)
+  const oldestPerson = [...A.withLifespan].sort((a, b) => b.lifespan - a.lifespan)[0] || null;
+  const earliestPerson = [...A.nodes.filter(n => n.birthYear)].sort((a, b) => a.birthYear - b.birthYear)[0] || null;
+  const maxSibCount = A.recordCouple ? A.recordCouple.children.length : null;
+
+  const hlParts = [];
+  if (oldestPerson) hlParts.push(`Doyen : ${oldestPerson.lifespan} ans`);
+  if (earliestPerson) hlParts.push(`Origine : ${earliestPerson.birthYear}`);
+  if (maxSibCount) hlParts.push(`Fratrie max : ${maxSibCount}`);
+  setText('hlCatHighlights', hlParts.length ? `${hlParts.join(' • ')}.` : 'Records et extrêmes calculés en direct sur votre arbre.');
+
+  const catHighlights = document.getElementById("miniCatHighlights");
+  if (catHighlights) {
+    const top3Life = [...A.withLifespan].sort((a, b) => b.lifespan - a.lifespan).slice(0, 3);
+    const p1 = top3Life[0] || null;
+    const p2 = top3Life[1] || null;
+    const p3 = top3Life[2] || null;
+
+    const v1 = p1 ? `${p1.lifespan} ans` : (earliestPerson ? `${earliestPerson.birthYear}` : '—');
+    const n1 = p1 ? p1.firstName.slice(0, 10) : 'Record #1';
+    const v2 = p2 ? `${p2.lifespan} ans` : (maxSibCount ? `${maxSibCount} enf.` : '—');
+    const n2 = p2 ? p2.firstName.slice(0, 10) : 'Record #2';
+    const v3 = p3 ? `${p3.lifespan} ans` : `G${A.maxGen}`;
+    const n3 = p3 ? p3.firstName.slice(0, 10) : 'Record #3';
+
+    catHighlights.innerHTML = `
+      <svg width="100%" height="100%" viewBox="0 0 280 120">
+        <!-- Ligne de base du podium -->
+        <line x1="22" y1="110" x2="258" y2="110" stroke="var(--separator)" stroke-width="1.5" stroke-linecap="round"/>
+
+        <!-- 2e place (gauche) -->
+        <text x="66" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-primary)">${v2}</text>
+        <text x="66" y="57" text-anchor="middle" font-size="8.5" font-weight="500" fill="var(--text-secondary)">${n2}</text>
+        <rect x="32" y="63" width="68" height="47" rx="8" fill="var(--red)" fill-opacity="0.62"/>
+        <text x="66" y="93" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">2</text>
+
+        <!-- 1re place (centre, la plus haute) -->
+        <text x="140" y="23" text-anchor="middle" font-size="12" font-weight="800" fill="var(--red)">${v1}</text>
+        <text x="140" y="35" text-anchor="middle" font-size="9" font-weight="600" fill="var(--text-secondary)">${n1}</text>
+        <rect x="106" y="42" width="68" height="68" rx="9" fill="var(--red)"/>
+        <text x="140" y="83" text-anchor="middle" font-size="22" font-weight="800" fill="#FFFFFF">1</text>
+
+        <!-- 3e place (droite) -->
+        <text x="214" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-primary)">${v3}</text>
+        <text x="214" y="72" text-anchor="middle" font-size="8.5" font-weight="500" fill="var(--text-secondary)">${n3}</text>
+        <rect x="180" y="78" width="68" height="32" rx="8" fill="var(--red)" fill-opacity="0.34"/>
+        <text x="214" y="100" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text-primary)">3</text>
+      </svg>
+    `;
+  }
+
   const miniTerritoriesMap = document.getElementById("miniTerritoriesMap");
   if (miniTerritoriesMap) {
     const top3P = Array.from(A.placesAgg.values()).sort((a, b) => b.count - a.count).slice(0, 3);
@@ -15356,11 +16305,13 @@ function renderTimelineStickyAxis() {
       <text x="${screenX.toFixed(1)}" y="19" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${yr}</text>
     `;
   }
-  const curWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
-  const curScreenX = ((curWorldX - x) / vbW) * vpW;
-  if (curScreenX >= 0 && curScreenX <= vpW) {
-    html += `<rect x="${(curScreenX - 18).toFixed(1)}" y="4" width="36" height="17" rx="8.5" fill="var(--pink)"/>
-             <text x="${curScreenX.toFixed(1)}" y="16" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${currentTimelineYear}</text>`;
+  if (activeTimelineEventName) {
+    const curWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
+    const curScreenX = ((curWorldX - x) / vbW) * vpW;
+    if (curScreenX >= 0 && curScreenX <= vpW) {
+      html += `<rect x="${(curScreenX - 18).toFixed(1)}" y="4" width="36" height="17" rx="8.5" fill="var(--pink)"/>
+               <text x="${curScreenX.toFixed(1)}" y="16" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${currentTimelineYear}</text>`;
+    }
   }
   axisSvg.innerHTML = html;
 }
@@ -15441,6 +16392,7 @@ function bindTimelineZoomPan() {
   let lastY = 0;
 
   vp.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch') return;
     if (timelineZoomState.scale <= 1.01) return;
     dragging = true;
     lastX = e.clientX;
@@ -15450,7 +16402,7 @@ function bindTimelineZoomPan() {
   });
 
   vp.addEventListener('pointermove', (e) => {
-    if (!dragging) return;
+    if (e.pointerType === 'touch' || !dragging) return;
     const rect = vp.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const dx = (e.clientX - lastX) / rect.width;
@@ -15473,6 +16425,82 @@ function bindTimelineZoomPan() {
   vp.addEventListener('pointerup', endDrag);
   vp.addEventListener('pointercancel', endDrag);
   vp.addEventListener('dblclick', () => resetTimelineZoom());
+
+  // Zoom tactile à 2 doigts (pinch-to-zoom) + déplacement à 1 doigt sur mobile
+  let pinchState = null;
+  let touchPanLast = null;
+
+  vp.addEventListener('touchstart', (e) => {
+    if (!e.touches) return;
+    if (e.touches.length === 2) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [t1, t2] = e.touches;
+      const rect = vp.getBoundingClientRect();
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+      const mx = (((t1.clientX + t2.clientX) / 2) - rect.left) / Math.max(1, rect.width);
+      const my = (((t1.clientY + t2.clientY) / 2) - rect.top) / Math.max(1, rect.height);
+      const oldVbW = timelineZoomState.baseW / timelineZoomState.scale;
+      const oldVbH = timelineZoomState.baseH / timelineZoomState.scale;
+      pinchState = {
+        startDist: dist,
+        startScale: timelineZoomState.scale,
+        anchorX: timelineZoomState.x + mx * oldVbW,
+        anchorY: timelineZoomState.y + my * oldVbH
+      };
+      touchPanLast = null;
+    } else if (e.touches.length === 1 && timelineZoomState.scale > 1.01) {
+      touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      pinchState = null;
+    }
+  }, { passive: false });
+
+  vp.addEventListener('touchmove', (e) => {
+    if (!e.touches) return;
+    const rect = vp.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    if (e.touches.length === 2 && pinchState) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [t1, t2] = e.touches;
+      const dist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY) || 1;
+      const newScale = Math.max(1, Math.min(timelineZoomState.maxScale, pinchState.startScale * (dist / pinchState.startDist)));
+      const mx = (((t1.clientX + t2.clientX) / 2) - rect.left) / rect.width;
+      const my = (((t1.clientY + t2.clientY) / 2) - rect.top) / rect.height;
+      const newVbW = timelineZoomState.baseW / newScale;
+      const newVbH = timelineZoomState.baseH / newScale;
+
+      timelineZoomState.scale = newScale;
+      timelineZoomState.x = pinchState.anchorX - mx * newVbW;
+      timelineZoomState.y = pinchState.anchorY - my * newVbH;
+      applyTimelineViewBox();
+    } else if (e.touches.length === 1 && touchPanLast && timelineZoomState.scale > 1.01) {
+      e.preventDefault();
+      e.stopPropagation();
+      const t = e.touches[0];
+      const dx = (t.clientX - touchPanLast.x) / rect.width;
+      const dy = (t.clientY - touchPanLast.y) / rect.height;
+      touchPanLast = { x: t.clientX, y: t.clientY };
+
+      const vbW = timelineZoomState.baseW / timelineZoomState.scale;
+      const vbH = timelineZoomState.baseH / timelineZoomState.scale;
+      timelineZoomState.x -= dx * vbW;
+      timelineZoomState.y -= dy * vbH;
+      applyTimelineViewBox();
+    }
+  }, { passive: false });
+
+  const endTouch = (e) => {
+    if (!e.touches || e.touches.length < 2) pinchState = null;
+    if (e.touches && e.touches.length === 1 && timelineZoomState.scale > 1.01) {
+      touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    } else {
+      touchPanLast = null;
+    }
+  };
+  vp.addEventListener('touchend', endTouch, { passive: true });
+  vp.addEventListener('touchcancel', endTouch, { passive: true });
 }
 
 function renderAnalysisTimeline() {
@@ -15480,26 +16508,18 @@ function renderAnalysisTimeline() {
   const svg = document.getElementById("timelineSvg");
   const vp = document.getElementById("timelineViewport");
 
-  document.getElementById('btn-timeline-scope-all')?.classList.toggle('active', currentTimelineScope === 'all');
-  document.getElementById('btn-timeline-scope-sosa')?.classList.toggle('active', currentTimelineScope === 'sosa');
   bindTimelineZoomPan();
 
-  const scopedNodes = currentTimelineScope === 'sosa'
-    ? A.nodes.filter(n => n.sosa !== null)
-    : A.nodes;
-
-  const nodes = scopedNodes
-    .filter(n => n.birthYear || n.deathYear)
+  // Affiche uniquement les Sosa datés
+  const nodes = A.nodes
+    .filter(n => n.sosa !== null && (n.birthYear || n.deathYear))
     .sort((a, b) => (a.birthYear || (a.deathYear - 65)) - (b.birthYear || (b.deathYear - 65)));
 
   const minBirth = nodes.length ? Math.min(...nodes.map(n => n.birthYear || (n.deathYear - 65))) : 1800;
   const minYear = Math.floor(minBirth / 20) * 20;
   const maxYear = 2026;
   const totalSpan = Math.max(20, maxYear - minYear);
-  let aliveCount = 0;
-
-  const slider = document.getElementById('yearSlider');
-  if (slider) slider.min = String(minYear);
+  const hasEventHighlight = !!activeTimelineEventName;
 
   if (svg) {
     const rect = vp ? vp.getBoundingClientRect() : null;
@@ -15529,7 +16549,7 @@ function renderAnalysisTimeline() {
     timelineZoomState.chartWidth = chartWidth;
 
     if (nodes.length === 0) {
-      svg.innerHTML = `<text x="${worldW / 2}" y="${worldH / 2}" text-anchor="middle" font-size="14" fill="var(--text-secondary)">Ajoutez des dates de naissance ou de décès dans votre arbre pour afficher la chronologie.</text>`;
+      svg.innerHTML = `<text x="${worldW / 2}" y="${worldH / 2}" text-anchor="middle" font-size="14" fill="var(--text-secondary)">Ajoutez des dates de naissance ou de décès sur vos ancêtres Sosa pour afficher la chronologie.</text>`;
       resetTimelineZoom();
     } else {
       let gridHtml = `<rect width="${worldW}" height="${worldH}" fill="transparent"/>`;
@@ -15539,8 +16559,10 @@ function renderAnalysisTimeline() {
         gridHtml += `<line x1="${x.toFixed(1)}" y1="${topPad}" x2="${x.toFixed(1)}" y2="${worldH - bottomPad}" stroke="var(--separator)" stroke-width="${Math.max(1, worldH / 900).toFixed(1)}" stroke-dasharray="4 4"/>`;
       }
 
-      const curX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
-      gridHtml += `<line x1="${curX.toFixed(1)}" y1="0" x2="${curX.toFixed(1)}" y2="${worldH}" stroke="var(--pink)" stroke-width="${Math.max(2, worldH / 500).toFixed(1)}"/>`;
+      if (hasEventHighlight) {
+        const curX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
+        gridHtml += `<line x1="${curX.toFixed(1)}" y1="0" x2="${curX.toFixed(1)}" y2="${worldH}" stroke="var(--pink)" stroke-width="${Math.max(2, worldH / 500).toFixed(1)}"/>`;
+      }
 
       let barsHtml = '';
       let labelsHtml = '';
@@ -15548,39 +16570,32 @@ function renderAnalysisTimeline() {
       nodes.forEach((a, i) => {
         const b = a.birthYear || (a.deathYear - 65);
         const d = a.deathYear || (b < 1920 ? Math.min(2026, b + 75) : 2026);
-        const isAlive = currentTimelineYear >= b && currentTimelineYear <= d;
-        if (isAlive) aliveCount++;
+        const isAlive = !hasEventHighlight || (currentTimelineYear >= b && currentTimelineYear <= d);
 
         const x1 = chartLeft + Math.max(0, ((b - minYear) / totalSpan) * chartWidth);
         const x2 = chartLeft + Math.min(chartWidth, ((d - minYear) / totalSpan) * chartWidth);
         const barW = Math.max(8, x2 - x1);
         const y = topPad + i * pitch;
         const color = a.sex === 'M' ? 'var(--blue)' : a.sex === 'F' ? 'var(--amber)' : 'var(--teal)';
-        const opacity = isAlive ? '1' : '0.35';
+        const opacity = isAlive ? '0.92' : '0.28';
         const labelSpan = a.deathYear ? `${b}–${a.deathYear}` : `${b}–`;
         const safeName = a.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const textY = y + rowHeight * 0.78;
 
         barsHtml += `
           <rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${rowHeight}" rx="3.5" fill="${color}" opacity="${opacity}">
-            <title>${safeName} (${labelSpan})${a.sosa ? ' • Sosa ' + a.sosa : ''}</title>
+            <title>${safeName} (${labelSpan}) • Sosa ${a.sosa}</title>
           </rect>
         `;
 
-        // Dates + Nom directement sur/après chaque trait de personne
         labelsHtml += `
-          <text x="${(x1 + barW + 6).toFixed(1)}" y="${textY.toFixed(1)}" font-size="10.5" font-weight="${isAlive ? '700' : '500'}" fill="var(--text-primary)" style="opacity:${isAlive ? 0.95 : 0.72}">${labelSpan} · ${safeName.slice(0, 32)}</text>
+          <text x="${(x1 + barW + 6).toFixed(1)}" y="${textY.toFixed(1)}" font-size="10.5" font-weight="${isAlive ? '700' : '500'}" fill="var(--text-primary)" style="opacity:${isAlive ? 0.95 : 0.65}">${labelSpan} · ${safeName.slice(0, 32)}</text>
         `;
       });
 
       svg.innerHTML = `${gridHtml}<g>${barsHtml}</g><g id="timelineLabelsGroup">${labelsHtml}</g>`;
       applyTimelineViewBox();
     }
-  }
-
-  const badge = document.getElementById("aliveCountBadge");
-  if (badge) {
-    badge.textContent = `${aliveCount} / ${nodes.length} vivant${aliveCount > 1 ? 's' : ''} en ${currentTimelineYear}`;
   }
 }
 
@@ -15813,10 +16828,46 @@ function renderAnalysisCompleteness() {
 const MONTH_NAMES_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 const MONTH_DAYS_COUNT = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+function syncLiquidGlassToggles(rootEl, animate = true) {
+  const scope = rootEl || document.getElementById('analysis-hig-container') || document;
+  scope.querySelectorAll('.liquid-glass-toggle').forEach(toggle => {
+    const activeBtn = toggle.querySelector('button.active');
+    if (!activeBtn || activeBtn.offsetWidth === 0) return;
+
+    let thumb = toggle.querySelector('.lg-thumb');
+    let isFirst = false;
+    if (!thumb) {
+      thumb = document.createElement('span');
+      thumb.className = 'lg-thumb no-anim';
+      thumb.setAttribute('aria-hidden', 'true');
+      toggle.insertBefore(thumb, toggle.firstChild);
+      toggle.classList.add('has-lg-thumb');
+      isFirst = true;
+    }
+
+    const x = activeBtn.offsetLeft;
+    const w = activeBtn.offsetWidth;
+    if (isFirst || !animate) {
+      thumb.classList.add('no-anim');
+      thumb.style.width = `${w}px`;
+      thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+      void thumb.offsetWidth;
+      thumb.classList.remove('no-anim');
+    } else {
+      thumb.classList.remove('is-gliding');
+      void thumb.offsetWidth;
+      thumb.classList.add('is-gliding');
+      thumb.style.width = `${w}px`;
+      thumb.style.transform = `translate3d(${x}px, 0, 0)`;
+    }
+  });
+}
+
 function setSeasonType(type) {
   currentSeasonType = type;
   document.getElementById("btn-season-type-conception")?.classList.toggle("active", type === "conception");
   document.getElementById("btn-season-type-birth")?.classList.toggle("active", type === "birth");
+  syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), true);
 
   const badge = document.getElementById("seasonTypeBadge");
   if (badge) {
@@ -15829,6 +16880,7 @@ function setSeasonScale(scale) {
   currentSeasonScale = scale;
   document.getElementById("btn-season-scale-month")?.classList.toggle("active", scale === "month");
   document.getElementById("btn-season-scale-day")?.classList.toggle("active", scale === "day");
+  syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), true);
 
   const monthCont = document.getElementById("seasonMonthContainer");
   const dayCont = document.getElementById("seasonDayContainer");
@@ -15841,7 +16893,7 @@ function setSeasonScale(scale) {
   if (badge) {
     badge.textContent = scale === "month" ? "12 mois" : "365 jours";
   }
-  renderAnalysisSeasons();
+  requestAnimationFrame(() => renderAnalysisSeasons());
 }
 
 function selectSeasonDay(mIdx, d) {
@@ -15872,6 +16924,14 @@ function selectSeasonDay(mIdx, d) {
   }
 }
 
+let selectedSeasonMonth = null;
+
+function selectSeasonMonth(mIdx) {
+  selectedSeasonMonth = mIdx;
+  renderAnalysisSeasons();
+}
+window.selectSeasonMonth = selectSeasonMonth;
+
 function renderAnalysisSeasons() {
   const A = computeTreeAnalytics();
   const isConcep = currentSeasonType === "conception";
@@ -15885,27 +16945,58 @@ function renderAnalysisSeasons() {
   const maxMonthCount = Math.max(1, ...monthCounts);
   const peakIdx = monthCounts.indexOf(Math.max(...monthCounts));
 
-  const headline = document.getElementById("seasonDetailHeadline");
-  if (headline) {
-    headline.textContent = dated.length
-      ? `Pic en ${MONTH_NAMES_FR[peakIdx]} (${monthCounts[peakIdx]} sur ${dated.length} ${isConcep ? 'conceptions estimées' : 'naissances datées'}).`
-      : `Aucune date de naissance avec mois renseigné dans votre arbre.`;
-  }
-
   const grid = document.getElementById("fullHeatGrid");
   if (grid) {
-    const denom = Math.max(1, dated.length);
-    grid.innerHTML = monthCounts.map((cnt, idx) => {
-      const alpha = cnt === 0 ? '0.10' : (0.20 + (cnt / maxMonthCount) * 0.76).toFixed(2);
-      const isDark = cnt > 0 && (cnt / maxMonthCount) > 0.52;
-      return `
-        <div class="heat-tile" style="background: rgba(52, 199, 89, ${alpha}); color: ${isDark ? '#fff' : 'var(--text-primary)'};">
-          <div class="m-name">${MONTH_NAMES_FR[idx]}</div>
-          <div class="m-val">${cnt}</div>
-          <div class="text-[10px] opacity-80">${dated.length ? Math.round((cnt / denom) * 100) : 0}%</div>
+    const activeIdx = (typeof selectedSeasonMonth === 'number' && selectedSeasonMonth >= 0 && selectedSeasonMonth <= 11)
+      ? selectedSeasonMonth
+      : peakIdx;
+    const activeCnt = monthCounts[activeIdx] || 0;
+    const unitLabel = isConcep ? 'CONCEP.' : 'NAISS.';
+    const monthLetters = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+
+    const W = 360, H = 190, topY = 22, bottomY = 158, usableH = bottomY - topY;
+    const padX = 12;
+    const step = (W - padX * 2) / 12;
+    const barW = 12;
+
+    // Lignes verticales alignées sur les séparations des 12 mois + base horizontale fine
+    let ticks = `<line x1="${padX}" y1="${bottomY}" x2="${W - padX}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+    for (let i = 0; i <= 12; i++) {
+      const x = padX + i * step;
+      ticks += `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+    }
+
+    let bars = '';
+    let labels = '';
+    monthCounts.forEach((cnt, idx) => {
+      const cx = padX + idx * step + step / 2;
+      const isActive = dated.length > 0 && idx === activeIdx;
+      const barH = cnt > 0 ? Math.max(10, (cnt / maxMonthCount) * usableH) : 0;
+      const barY = bottomY - barH;
+      const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
+
+      bars += `<g style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">`;
+      bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${topY}" width="${step.toFixed(1)}" height="${H - topY}" fill="transparent"/>`;
+      if (cnt > 0) {
+        bars += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${barW / 2}" fill="${barFill}"/>`;
+        bars += `<text x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${cnt}</text>`;
+      }
+      labels += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11.5" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
+      bars += `</g>`;
+    });
+
+    grid.innerHTML = `
+      <div class="w-full px-1 mb-4">
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 36px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--af-pink);">
+          ${dated.length > 0 ? `${MONTH_NAMES_FR[activeIdx]} · ${activeCnt}<span style="font-size: 18px; font-weight: 700; margin-left: 5px; letter-spacing: 0.01em;">${unitLabel}</span>` : '—'}
         </div>
-      `;
-    }).join("");
+      </div>
+      <div class="w-full flex-1 min-h-0 flex items-center">
+        <svg class="w-full h-full max-h-[340px]" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Répartition mensuelle">
+          ${ticks}${bars}${labels}
+        </svg>
+      </div>
+    `;
   }
 
   const quartersContainer = document.getElementById("seasonSummaryQuarters");
@@ -15944,33 +17035,46 @@ function renderAnalysisSeasons() {
       }
     });
 
-    // En-tête pleine largeur 1..31
-    let headerCells = `<span></span>`;
-    for (let d = 1; d <= 31; d++) {
-      headerCells += `<span class="text-center text-[9.5px] font-bold text-[var(--text-tertiary)]">${(d === 1 || d % 5 === 0) ? d : ''}</span>`;
-    }
-    let matrixHtml = `<div class="season-days-row shrink-0">${headerCells}</div>`;
-
+    // Construire la liste plate de tous les jours de l'année
+    const allDays = [];
     MONTH_NAMES_FR.forEach((mName, mIdx) => {
       const daysCount = MONTH_DAYS_COUNT[mIdx];
-      let rowCells = `<span class="text-[10.5px] font-bold text-[var(--text-secondary)]">${mName.slice(0, 3)}</span>`;
-      for (let d = 1; d <= 31; d++) {
-        if (d > daysCount) {
-          rowCells += `<span></span>`;
-          continue;
-        }
-        const cnt = dayMap[`${mIdx}-${d}`] || 0;
-        let bg = "rgba(118, 118, 128, 0.10)";
-        if (cnt === 1) bg = "rgba(52, 199, 89, 0.45)";
-        else if (cnt === 2) bg = "rgba(52, 199, 89, 0.72)";
-        else if (cnt >= 3) bg = "rgba(52, 199, 89, 1.0)";
-        const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
-        rowCells += `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="background: ${bg};" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
+      for (let d = 1; d <= daysCount; d++) {
+        allDays.push({ mIdx, mName, d, cnt: dayMap[`${mIdx}-${d}`] || 0 });
       }
-      matrixHtml += `<div class="season-days-row flex-1">${rowCells}</div>`;
     });
 
-    matrixContainer.innerHTML = matrixHtml;
+    // Calculer le nombre optimal de colonnes pour que chaque jour soit un carré parfait sans scroll
+    const rect = matrixContainer.getBoundingClientRect();
+    const W = Math.max(260, rect.width || matrixContainer.clientWidth || 360);
+    const H = Math.max(260, rect.height || matrixContainer.clientHeight || 480);
+    const gap = W < 520 ? 3 : 4;
+    const totalDays = allDays.length;
+
+    let bestCols = W < H ? 15 : 26;
+    let bestSize = 10;
+    for (let cols = 10; cols <= 42; cols++) {
+      const rows = Math.ceil(totalDays / cols);
+      const tileW = (W - (cols - 1) * gap) / cols;
+      const tileH = (H - (rows - 1) * gap) / rows;
+      const size = Math.floor(Math.min(tileW, tileH));
+      if (size > bestSize) {
+        bestSize = size;
+        bestCols = cols;
+      }
+    }
+    const radius = Math.max(3, Math.min(7, Math.round(bestSize * 0.24)));
+
+    const tilesHtml = allDays.map(({ mIdx, mName, d, cnt }) => {
+      let bg = "rgba(118, 118, 128, 0.12)";
+      if (cnt === 1) bg = "rgba(52, 199, 89, 0.45)";
+      else if (cnt === 2) bg = "rgba(52, 199, 89, 0.72)";
+      else if (cnt >= 3) bg = "rgba(52, 199, 89, 1.0)";
+      const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
+      return `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="width:${bestSize}px;height:${bestSize}px;border-radius:${radius}px;background:${bg};" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
+    }).join("");
+
+    matrixContainer.innerHTML = `<div class="season-mosaic-grid" style="grid-template-columns: repeat(${bestCols}, ${bestSize}px); gap: ${gap}px;">${tilesHtml}</div>`;
     selectSeasonDay(selectedSeasonDay.month, selectedSeasonDay.day);
   }
 
@@ -16023,6 +17127,7 @@ function setNameMode(mode) {
   currentNameMode = mode;
   document.getElementById("btn-name-first")?.classList.toggle("active", mode === "first");
   document.getElementById("btn-name-last")?.classList.toggle("active", mode === "last");
+  syncLiquidGlassToggles(document.getElementById('ana-view-names'), true);
   renderAnalysisNames();
 }
 
@@ -17740,6 +18845,364 @@ function initAnalysisAutoSnapScroll() {
   });
 }
 
+// -----------------------------------------------------------------------------
+// 17. TEMPS FORTS / STYLE APPLE FORME (100 % LIVE)
+// -----------------------------------------------------------------------------
+function renderAnalysisHighlights() {
+  const grid = document.getElementById('highlightsGrid');
+  if (!grid) return;
+
+  const A = computeTreeAnalytics();
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const initials = (name) => {
+    const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!parts.length) return '—';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+
+  const chevronSvg = `
+    <span class="af-chevron" aria-hidden="true">
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+        <path d="M3.5 1.8L6.8 5L3.5 8.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </span>
+  `;
+
+  // Helper : micro-histogramme vertical Apple Forme (lignes de fond + barres colorées)
+  const buildSparkSvg = (bins, color, axisLabels) => {
+    const W = 152, H = 56, topY = 4, bottomY = 42, usableH = bottomY - topY;
+    const totalTicks = 24;
+    const maxVal = Math.max(1, ...bins);
+
+    // Lignes verticales fines de fond (style Apple Forme)
+    let ticks = '';
+    for (let i = 0; i < totalTicks; i++) {
+      const x = (i / (totalTicks - 1)) * (W - 6) + 3;
+      ticks += `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+    }
+
+    // Barres live
+    let bars = '';
+    const count = Math.max(1, bins.length);
+    const step = (W - 10) / count;
+    const barW = Math.min(4.2, Math.max(2.2, step * 0.42));
+    bins.forEach((v, i) => {
+      if (v <= 0) return;
+      const h = Math.max(3, (v / maxVal) * usableH);
+      const x = 5 + i * step + (step - barW) / 2;
+      const y = bottomY - h;
+      bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${(barW / 2).toFixed(1)}" fill="${color}"/>`;
+    });
+
+    // Étiquettes d'axe en bas (4 repères)
+    let labels = '';
+    axisLabels.forEach((lbl, idx) => {
+      const x = 4 + (idx / Math.max(1, axisLabels.length - 1)) * (W - 24);
+      labels += `<text x="${x.toFixed(1)}" y="${H - 2}" font-size="8.5" font-weight="600" fill="var(--text-tertiary)">${esc(lbl)}</text>`;
+    });
+
+    return `<svg class="af-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}${bars}${labels}</svg>`;
+  };
+
+  // --- RECORD PLEINE LARGEUR : MOIS LE PLUS FÉCOND ---
+  const monthNamesFull = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+  const monthNamesShort = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  const monthCounts = new Array(12).fill(0);
+  A.nodes.forEach(n => {
+    if (typeof n.month === 'number' && n.month >= 0 && n.month <= 11) monthCounts[n.month]++;
+  });
+  const totalMonthBirths = monthCounts.reduce((s, c) => s + c, 0);
+  let peakMonthIdx = 0;
+  for (let i = 1; i < 12; i++) {
+    if (monthCounts[i] > monthCounts[peakMonthIdx]) peakMonthIdx = i;
+  }
+  const peakMonthCount = monthCounts[peakMonthIdx];
+  const peakMonthMax = Math.max(1, peakMonthCount);
+
+  const heroChartW = 360, heroChartH = 74, heroTopY = 6, heroBottomY = 54, heroUsableH = heroBottomY - heroTopY;
+  const heroPadX = 6;
+  const mStep = (heroChartW - heroPadX * 2) / 12;
+  const mBarW = 11;
+  let heroTicks = `<line x1="${heroPadX}" y1="${heroBottomY}" x2="${heroChartW - heroPadX}" y2="${heroBottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+  for (let i = 0; i <= 12; i++) {
+    const x = heroPadX + i * mStep;
+    heroTicks += `<line x1="${x.toFixed(1)}" y1="${heroTopY}" x2="${x.toFixed(1)}" y2="${heroBottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+  }
+  let heroBars = '';
+  let heroLabels = '';
+  monthCounts.forEach((cnt, idx) => {
+    const cx = heroPadX + idx * mStep + mStep / 2;
+    const isPeak = totalMonthBirths > 0 && idx === peakMonthIdx;
+    if (cnt > 0) {
+      const h = Math.max(6, (cnt / peakMonthMax) * heroUsableH);
+      const y = heroBottomY - h;
+      heroBars += `<rect x="${(cx - mBarW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${mBarW}" height="${h.toFixed(1)}" rx="${mBarW / 2}" fill="${isPeak ? 'var(--af-pink)' : 'var(--af-pink-soft)'}"/>`;
+    }
+    heroLabels += `<text x="${cx.toFixed(1)}" y="${heroChartH - 3}" text-anchor="middle" font-size="9.5" font-weight="${isPeak ? '700' : '600'}" fill="${isPeak ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${monthNamesShort[idx]}</text>`;
+  });
+
+  const heroCardHtml = `
+    <div class="af-card af-hero af-clickable" onclick="switchAnalysisSubView('seasons', true)">
+      <div>
+        <div class="af-card-head">
+          <span class="af-title">Mois le plus fécond</span>
+          ${chevronSvg}
+        </div>
+        <div class="af-sub">${totalMonthBirths > 0 ? `Record mensuel · ${totalMonthBirths} naissances avec mois connu` : 'Aucune naissance avec mois renseigné'}</div>
+        <div class="af-value" style="color: var(--af-pink); font-size: 29px; margin-top: 4px;">
+          ${totalMonthBirths > 0 ? `${esc(monthNamesFull[peakMonthIdx])} · ${peakMonthCount}<span class="af-unit">naiss.</span>` : '—'}
+        </div>
+      </div>
+      <svg style="width:100%; height:74px; margin-top:10px;" viewBox="0 0 ${heroChartW} ${heroChartH}" preserveAspectRatio="xMidYMid meet" aria-label="Répartition mensuelle des naissances">
+        ${heroTicks}${heroBars}${heroLabels}
+      </svg>
+    </div>
+  `;
+
+  // --- CALCULS LIVE DES 10 RECORDS ---
+  const oldest = [...A.withLifespan].sort((a, b) => b.lifespan - a.lifespan)[0] || null;
+  const earliest = [...A.nodes.filter(n => n.birthYear)].sort((a, b) => a.birthYear - b.birthYear)[0] || null;
+
+  const allParentChildAges = [];
+  A.couples.forEach(c => {
+    c.children.filter(ch => ch.birthYear !== null).forEach(ch => {
+      [c.father, c.mother].forEach(par => {
+        if (!par || par.birthYear === null) return;
+        const age = ch.birthYear - par.birthYear;
+        if (age >= 12 && age <= 75) {
+          allParentChildAges.push({ parent: par, child: ch, age, year: ch.birthYear });
+        }
+      });
+    });
+  });
+  allParentChildAges.sort((a, b) => a.age - b.age);
+  const youngestParent = allParentChildAges[0] || null;
+  const oldestParent = allParentChildAges[allParentChildAges.length - 1] || null;
+
+  const recCouple = A.recordCouple;
+  const longestTrip = [...A.distances].sort((a, b) => b.km - a.km)[0] || null;
+
+  let maxSpouseGap = null;
+  const seenSp = new Set();
+  A.nodes.forEach(n => {
+    n.spouseIds.forEach(sid => {
+      const k = [n.id, sid].sort().join('|');
+      if (seenSp.has(k)) return;
+      seenSp.add(k);
+      const sp = A.byId.get(sid);
+      if (!sp || !n.birthYear || !sp.birthYear) return;
+      const gap = Math.abs(n.birthYear - sp.birthYear);
+      if (gap <= 60 && (!maxSpouseGap || gap > maxSpouseGap.gap)) {
+        maxSpouseGap = { a: n, b: sp, gap };
+      }
+    });
+  });
+
+  const topName = A.topFirstNames[0] || null;
+  const sortedPlaces = Array.from(A.placesAgg.values()).sort((a, b) => b.count - a.count);
+  const topPlace = sortedPlaces[0] || null;
+  const deepestSosa = [...A.nodes.filter(n => n.sosa !== null)].sort((a, b) => b.sosa - a.sosa)[0] || null;
+
+  // Distributions live pour les sparklines Apple Forme
+  const lifeBins = new Array(12).fill(0);
+  A.withLifespan.forEach(n => {
+    const idx = Math.min(11, Math.max(0, Math.floor(n.lifespan / 9)));
+    lifeBins[idx]++;
+  });
+
+  const distTop = [...A.distances].sort((a, b) => b.km - a.km).slice(0, 12).map(d => d.km);
+  const distBins = distTop.length ? distTop.reverse() : [0];
+
+  const sibBins = new Array(10).fill(0);
+  A.couples.forEach(c => {
+    const idx = Math.min(9, Math.max(0, c.children.length - 1));
+    sibBins[idx]++;
+  });
+
+  const nameBins = A.topFirstNames.slice(0, 12).map(x => x[1]);
+  const placeBins = sortedPlaces.slice(0, 12).map(p => p.count);
+
+  // Builders d'archétypes Apple Forme
+  const sparkCard = ({ title, subtitle, value, unit, color, bins, axis, targetView }) => `
+    <div class="af-card af-clickable" onclick="switchAnalysisSubView('${targetView}', true)">
+      <div>
+        <div class="af-card-head">
+          <span class="af-title">${esc(title)}</span>
+          ${chevronSvg}
+        </div>
+        <div class="af-sub">${esc(subtitle)}</div>
+        <div class="af-value" style="color: ${color};">${esc(value)}${unit ? `<span class="af-unit">${esc(unit)}</span>` : ''}</div>
+      </div>
+      ${buildSparkSvg(bins, color, axis)}
+    </div>
+  `;
+
+  const sessionCard = ({ title, badgeText, badgeBg, color, subject, value, unit, footnote, targetView }) => `
+    <div class="af-card af-clickable" onclick="switchAnalysisSubView('${targetView}', true)">
+      <div>
+        <div class="af-card-head">
+          <span class="af-title">${esc(title)}</span>
+          ${chevronSvg}
+        </div>
+        <div class="af-session-badge" style="background: ${badgeBg}; color: ${color};">${esc(badgeText)}</div>
+      </div>
+      <div>
+        <div class="af-session-subject">${esc(subject)}</div>
+        <div class="af-value" style="color: ${color}; font-size: 24px;">${esc(value)}${unit ? `<span class="af-unit" style="font-size: 13px;">${esc(unit)}</span>` : ''}</div>
+        <div class="af-footnote">${esc(footnote)}</div>
+      </div>
+    </div>
+  `;
+
+  // Médaille ruban géométrique (style Awards d'Apple Forme)
+  const awardRibbonSvg = (accent1, accent2, centerText) => `
+    <svg width="68" height="72" viewBox="0 0 68 72" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="afSilver_${centerText.replace(/[^a-zA-Z0-9]/g, '')}" x1="10" y1="6" x2="58" y2="66" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#F5F5F7"/>
+          <stop offset="50%" stop-color="#D1D1D6"/>
+          <stop offset="100%" stop-color="#8E8E93"/>
+        </linearGradient>
+        <linearGradient id="afEnamel_${centerText.replace(/[^a-zA-Z0-9]/g, '')}" x1="16" y1="12" x2="54" y2="52" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="${accent1}"/>
+          <stop offset="100%" stop-color="${accent2}"/>
+        </linearGradient>
+      </defs>
+      <path d="M12 10C12 6.8 14.6 4.5 17.8 4.5H50.2C53.4 4.5 56 6.8 56 10V62.5C56 65.1 53.1 66.6 51 65.1L34 53.2L17 65.1C14.9 66.6 12 65.1 12 62.5V10Z" fill="url(#afSilver_${centerText.replace(/[^a-zA-Z0-9]/g, '')})" stroke="rgba(255,255,255,0.45)" stroke-width="1"/>
+      <circle cx="38" cy="27" r="15" fill="url(#afEnamel_${centerText.replace(/[^a-zA-Z0-9]/g, '')})"/>
+      <circle cx="29" cy="34" r="11" fill="none" stroke="rgba(255,255,255,0.72)" stroke-width="2.2"/>
+      <text x="34" y="31" text-anchor="middle" font-size="11" font-weight="800" fill="#FFFFFF" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif;">${esc(centerText)}</text>
+    </svg>
+  `;
+
+  const awardCard = ({ title, accent1, accent2, emblem, caption, sub, targetView }) => `
+    <div class="af-card af-clickable" onclick="switchAnalysisSubView('${targetView}', true)">
+      <div class="af-card-head">
+        <span class="af-title">${esc(title)}</span>
+        ${chevronSvg}
+      </div>
+      <div class="af-award-wrap">
+        ${awardRibbonSvg(accent1, accent2, emblem)}
+        <div class="af-award-caption">${esc(caption)}</div>
+        <div class="af-award-sub">${esc(sub)}</div>
+      </div>
+    </div>
+  `;
+
+  const cardsHtml = [
+    heroCardHtml,
+    // Ligne 1 : 2 cartes sparkline (comme Steps & Step Distance)
+    sparkCard({
+      title: 'Longévité',
+      subtitle: oldest ? oldest.name : 'Aucun décès daté',
+      value: oldest ? `${oldest.lifespan}` : '—',
+      unit: oldest ? 'ans' : '',
+      color: 'var(--af-purple)',
+      bins: lifeBins,
+      axis: ['0', '30', '60', '90'],
+      targetView: 'longevity'
+    }),
+    sparkCard({
+      title: 'Trajet',
+      subtitle: longestTrip ? longestTrip.person.name : 'Aucun trajet',
+      value: longestTrip ? `${longestTrip.km}` : '—',
+      unit: longestTrip ? 'km' : '',
+      color: 'var(--af-cyan)',
+      bins: distBins,
+      axis: ['Min', '', '', 'Max'],
+      targetView: 'sedentarity'
+    }),
+    // Ligne 2 : Session + Trophée (comme Sessions & Awards)
+    sessionCard({
+      title: 'Jeune parent',
+      badgeText: youngestParent ? initials(youngestParent.parent.name) : '—',
+      badgeBg: 'rgba(146, 232, 42, 0.16)',
+      color: 'var(--af-lime)',
+      subject: youngestParent ? youngestParent.parent.name : 'Non calculable',
+      value: youngestParent ? `${youngestParent.age}` : '—',
+      unit: youngestParent ? 'ans' : '',
+      footnote: youngestParent ? `Pour ${youngestParent.child.firstName || youngestParent.child.name} (${youngestParent.year})` : 'Reliez parents et enfants',
+      targetView: 'parenthood'
+    }),
+    awardCard({
+      title: 'Doyen d\'époque',
+      accent1: '#FF6B4A',
+      accent2: '#FA114F',
+      emblem: earliest ? String(earliest.birthYear) : '—',
+      caption: earliest ? earliest.name : 'Aucune date',
+      sub: earliest ? `${earliest.gen ? `Génération ${earliest.gen}` : 'Arbre'}${earliest.primaryPlace ? ` · ${earliest.primaryPlace}` : ''}` : 'Ajoutez des naissances',
+      targetView: 'timeline'
+    }),
+    // Ligne 3 : 2 cartes sparkline
+    sparkCard({
+      title: 'Fratrie',
+      subtitle: recCouple ? `${recCouple.father?.firstName || '?'} × ${recCouple.mother?.firstName || '?'}` : 'Aucune fratrie',
+      value: recCouple ? `${recCouple.children.length}` : '—',
+      unit: recCouple ? 'enf' : '',
+      color: 'var(--af-purple)',
+      bins: sibBins,
+      axis: ['1', '4', '7', '10+'],
+      targetView: 'siblings'
+    }),
+    sparkCard({
+      title: 'Prénom',
+      subtitle: topName ? topName[0] : 'Aucun prénom',
+      value: topName ? `${topName[1]}` : '—',
+      unit: topName ? '×' : '',
+      color: 'var(--af-amber)',
+      bins: nameBins.length ? nameBins : [0],
+      axis: ['#1', '#4', '#8', '#12'],
+      targetView: 'names'
+    }),
+    // Ligne 4 : Session + Trophée
+    sessionCard({
+      title: 'Parent tardif',
+      badgeText: oldestParent ? initials(oldestParent.parent.name) : '—',
+      badgeBg: 'rgba(64, 200, 224, 0.16)',
+      color: 'var(--af-teal)',
+      subject: oldestParent ? oldestParent.parent.name : 'Non calculable',
+      value: oldestParent ? `${oldestParent.age}` : '—',
+      unit: oldestParent ? 'ans' : '',
+      footnote: oldestParent ? `Pour ${oldestParent.child.firstName || oldestParent.child.name} (${oldestParent.year})` : 'Reliez parents et enfants',
+      targetView: 'parenthood'
+    }),
+    awardCard({
+      title: 'Profondeur',
+      accent1: '#5E5CE6',
+      accent2: '#00D4FF',
+      emblem: `G${A.maxGen}`,
+      caption: deepestSosa ? deepestSosa.name : `${A.nodes.length} fiches`,
+      sub: deepestSosa ? `Sosa ${deepestSosa.sosa} · ${A.totalKnown} ancêtres` : 'Complétude Sosa',
+      targetView: 'completeness'
+    }),
+    // Ligne 5 : Sparkline + Session
+    sparkCard({
+      title: 'Foyer',
+      subtitle: topPlace ? topPlace.name : 'Aucune commune',
+      value: topPlace ? `${topPlace.count}` : '—',
+      unit: topPlace ? 'pers' : '',
+      color: 'var(--af-lime)',
+      bins: placeBins.length ? placeBins : [0],
+      axis: ['#1', '#4', '#8', '#12'],
+      targetView: 'territories-places'
+    }),
+    sessionCard({
+      title: 'Écart d\'âge',
+      badgeText: 'Δ',
+      badgeBg: 'rgba(255, 55, 95, 0.16)',
+      color: 'var(--af-coral)',
+      subject: maxSpouseGap ? `${maxSpouseGap.a.firstName || maxSpouseGap.a.name} × ${maxSpouseGap.b.firstName || maxSpouseGap.b.name}` : 'Non calculable',
+      value: maxSpouseGap ? `${maxSpouseGap.gap}` : '—',
+      unit: maxSpouseGap ? 'ans' : '',
+      footnote: maxSpouseGap ? `${maxSpouseGap.a.birthYear} et ${maxSpouseGap.b.birthYear}` : 'Ajoutez les naissances',
+      targetView: 'demo'
+    })
+  ];
+
+  grid.innerHTML = cardsHtml.join('');
+}
+
 function renderAnalysisView() {
   if (analysisPedigreeNodes.length === 0) {
     analysisPedigreeNodes = buildAnalysisPedigree();
@@ -17784,4 +19247,5 @@ window.renderAnalysisHistory = renderAnalysisHistory;
 window.renderBenchmark = renderBenchmark;
 window.renderAnalysisParenthood = renderAnalysisParenthood;
 window.renderAnalysisPalette = renderAnalysisPalette;
+window.renderAnalysisHighlights = renderAnalysisHighlights;
 window.triggerPaletteWaterDrop = triggerPaletteWaterDrop;

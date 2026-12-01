@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#1C1C1E" media="(prefers-color-scheme: dark)" />
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Lignée Pro" />
@@ -33,11 +33,11 @@
   </script>
   
   <!-- Tailwind CSS pré-compilé (100 % hors-ligne) & Icônes SF Symbols locales -->
-  <link rel="stylesheet" href="tailwind.min.css?v=2026.8" />
-  <script src="sf-icons.js?v=2026.7"></script>
+  <link rel="stylesheet" href="tailwind.min.css?v=2026.9" />
+  <script src="sf-icons.js?v=2026.8"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.71" />
+  <link rel="stylesheet" href="styles.css?v=2026.81" />
   <style>
     /* Launch Screen Apple HIG — rendu instantané dès 0ms avant le chargement des scripts */
     #app-launch-screen {
@@ -49,7 +49,7 @@
       align-items: center;
       justify-content: center;
       gap: 28px;
-      background-color: #F5F5F7;
+      background-color: #F2F2F7;
       opacity: 1;
       transition: opacity 0.78s cubic-bezier(0.22, 1, 0.36, 1),
                   transform 0.82s cubic-bezier(0.22, 1, 0.36, 1),
@@ -74,35 +74,31 @@
     html.dark #app-launch-logo {
       filter: invert(1);
     }
-    /* Barre fine Apple : invisible sous 400ms, apparaît doucement uniquement si le chargement dure */
+    /* Barre de progression Apple (remplissage continu 0% -> 100% de gauche à droite) */
     #app-launch-progress-track {
-      width: 120px;
-      height: 3px;
+      width: 160px;
+      height: 4px;
       border-radius: 9999px;
       background: rgba(0, 0, 0, 0.10);
       overflow: hidden;
-      opacity: 0;
-      animation: launchTrackReveal 0.25s ease 0.42s forwards;
     }
     html.dark #app-launch-progress-track {
-      background: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.16);
     }
     #app-launch-progress-bar {
-      width: 42%;
+      width: 0%;
       height: 100%;
       border-radius: 9999px;
       background: #007AFF;
-      animation: launchBarSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      animation: launchBarFill 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
     html.dark #app-launch-progress-bar {
       background: #0A84FF;
     }
-    @keyframes launchTrackReveal {
-      to { opacity: 1; }
-    }
-    @keyframes launchBarSlide {
-      0% { transform: translateX(-110%); }
-      100% { transform: translateX(260%); }
+    @keyframes launchBarFill {
+      0% { width: 0%; }
+      65% { width: 82%; }
+      100% { width: 100%; }
     }
   </style>
 </head>
@@ -230,6 +226,10 @@
             <i data-lucide="git-fork" class="w-4 h-4 shrink-0"></i>
             <span>Arbres</span>
           </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); openActivePersonFiche();" class="liquid-macos-menu-item">
+            <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
+            <span>Fiche</span>
+          </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('sources');" class="liquid-macos-menu-item">
             <i data-lucide="archive" class="w-4 h-4 shrink-0"></i>
             <span>Sources</span>
@@ -345,6 +345,14 @@
               <span class="sb-label text-[13px] font-medium">Arbres</span>
             </button>
 
+            <!-- 3B. FICHE INDIVIDUELLE -->
+            <button onclick="openActivePersonFiche()" id="nav-fiche" title="Fiche individuelle" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box">
+                <i data-lucide="file-text" class="sb-nav-icon w-4 h-4 shrink-0"></i>
+              </div>
+              <span class="sb-label text-[13px] font-medium">Fiche</span>
+            </button>
+
             <!-- 4. SOURCES & PREUVES -->
             <button onclick="switchView('sources')" id="nav-sources" title="Sources & Preuves" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box">
@@ -399,162 +407,54 @@
       <main class="w-full h-full relative overflow-hidden">
 
         <!-- =============================================================== -->
-        <!-- ONGLET 1 : TABLEAU DE BORD (BUREAU DE PILOTAGE GÉNÉALOGIQUE)    -->
+        <!-- ONGLET 1 : COCKPIT (APPLE HIG iOS 27 — SANTÉ / RÉSUMÉ)         -->
         <!-- =============================================================== -->
-        <section id="view-dashboard" class="w-full h-full overflow-y-auto p-4 sm:p-6">
-          <div class="max-w-7xl mx-auto space-y-5">
-            
-            <!-- EN-TÊTE DU BUREAU (LIQUID GLASS SOUS LA TOOLBAR) -->
-            <div class="flex flex-wrap items-center justify-between gap-4 liquid-glass rounded-[22px] p-5 shadow-apple-sm">
-              <div class="space-y-1">
-                <div class="flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full bg-[#34C759] animate-pulse"></span>
-                  <span class="text-[11.5px] font-semibold text-[#34C759] uppercase tracking-wider">Poste de Pilotage Actif</span>
-                  <span id="dashboard-de-cujus-badge" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#007AFF]/12 text-[#007AFF] font-mono">Sosa 1 : Andréas Boulanger</span>
-                </div>
-                <h2 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-gray-100">Cockpit & Vue d'Ensemble</h2>
-                <p class="text-[13px] text-[#86868B]">Enquêtes prioritaires, alertes d'archives, historique des actions et complétude de l'arbre.</p>
+        <section id="view-dashboard" class="w-full h-full overflow-y-auto px-4 sm:px-6 pb-10">
+          <div class="cockpit-container">
+
+            <!-- 1. REPRENDRE + ACTION RAPIDE -->
+            <div class="cockpit-section">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">Reprendre</h2>
+                <button type="button" onclick="openOcrModal()" class="cockpit-action-link cursor-pointer">Saisir un acte</button>
               </div>
-              <div class="flex items-center gap-2.5">
-                <button onclick="openOcrModal()" class="px-4 py-2.5 rounded-[12px] bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-95 text-white text-[13px] font-semibold flex items-center gap-2 shadow-apple-sm apple-transition cursor-pointer">
-                  <i data-lucide="sparkles" class="w-4 h-4"></i>
-                  <span>+ Saisir un acte (IA)</span>
-                </button>
-                <button onclick="openMissionModal()" class="px-4 py-2.5 rounded-[12px] bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.08] text-gray-800 dark:text-gray-200 text-[13px] font-semibold flex items-center gap-2 apple-transition cursor-pointer">
-                  <i data-lucide="target" class="w-4 h-4 text-[#FF2D55]"></i>
-                  <span>+ Nouvelle Enquête</span>
-                </button>
-              </div>
+              <div id="cockpit-resume-card" class="cockpit-card"></div>
             </div>
 
-            <!-- KPI HERO BARS -->
-            <div id="dashboard-kpi-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-              <!-- Peuplé par renderDashboardView -->
+            <!-- 2. À VALIDER & ALERTES -->
+            <div class="cockpit-section">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">À valider</h2>
+                <span id="cockpit-inbox-badge" class="cockpit-section-meta"></span>
+              </div>
+              <div id="cockpit-inbox-card" class="cockpit-card"></div>
             </div>
 
-            <!-- LES 5 WIDGETS DU BUREAU -->
-            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              
-              <!-- COLONNE GAUCHE (7/12) -->
-              <div class="lg:col-span-7 space-y-5">
-                
-                <!-- WIDGET 1 : ENQUÊTES EN COURS -->
-                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-8 h-8 rounded-[10px] bg-[#FF2D55]/15 text-[#FF2D55] flex items-center justify-center">
-                        <i data-lucide="target" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <h3 class="font-semibold text-[15px]">Enquêtes & Pistes Chaudes en Cours</h3>
-                        <p class="text-[11.5px] text-[#86868B]">Questions ciblées avec journal de recherches</p>
-                      </div>
-                    </div>
-                    <button onclick="switchView('missions')" class="text-[12px] font-medium text-[#007AFF] hover:underline flex items-center gap-1 cursor-pointer">
-                      <span>Voir tout</span>
-                      <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
-                  <div id="widget-enquetes-list" class="space-y-2.5">
-                    <!-- Rempli par renderDashboardView -->
-                  </div>
-                </div>
-
-                <!-- WIDGET 2 : ALERTES D'ARCHIVES (INCOHÉRENCES DE TEMPS, ÂGE, LIEU) -->
-                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-8 h-8 rounded-[10px] bg-[#FF3B30]/15 text-[#FF3B30] flex items-center justify-center">
-                        <i data-lucide="alert-triangle" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <h3 class="font-semibold text-[15px]">Alertes d'Archives & Incohérences</h3>
-                        <p class="text-[11.5px] text-[#86868B]">Incohérences de temps, d'âge biologique et de lieu</p>
-                      </div>
-                    </div>
-                    <span id="widget-alertes-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FF3B30]/15 text-[#FF3B30]">0 alerte</span>
-                  </div>
-                  <div id="widget-alertes-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
-                    <!-- Rempli par renderDashboardView -->
-                  </div>
-                </div>
-
-                <!-- WIDGET 4 : EN ATTENTE (BAC À SABLE) -->
-                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-8 h-8 rounded-[10px] bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center">
-                        <i data-lucide="inbox" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <h3 class="font-semibold text-[15px]">En Attente dans le Bac à Sable</h3>
-                        <p class="text-[11.5px] text-[#86868B]">Actes transcrits & témoins FAN en quarantaine d'analyse</p>
-                      </div>
-                    </div>
-                    <button onclick="switchView('staging')" class="text-[12px] font-medium text-[#007AFF] hover:underline flex items-center gap-1 cursor-pointer">
-                      <span>Ouvrir Bac à Sable</span>
-                      <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
-                  <div id="widget-staging-list" class="space-y-2">
-                    <!-- Rempli par renderDashboardView -->
-                  </div>
-                </div>
-
+            <!-- 3. PROCHAINES PISTES (MURS DE BRIQUES SOSA) -->
+            <div class="cockpit-section">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">Prochaines pistes</h2>
+                <button type="button" onclick="switchView('search')" class="cockpit-action-link cursor-pointer">Rechercher</button>
               </div>
+              <div id="cockpit-brickwalls-card" class="cockpit-card"></div>
+            </div>
 
-              <!-- COLONNE DROITE (5/12) -->
-              <div class="lg:col-span-5 space-y-5">
-                
-                <!-- WIDGET 5 : DÉTAILS DE L'ARBRE (STATISTIQUES & COMPLÉTUDE PAR GÉNÉRATION) -->
-                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-8 h-8 rounded-[10px] bg-[#34C759]/15 text-[#34C759] flex items-center justify-center">
-                        <i data-lucide="network" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <h3 class="font-semibold text-[15px]">Détails & Complétude de l'Arbre</h3>
-                        <p class="text-[11.5px] text-[#86868B]">Personnes identifiées par génération vs version finie</p>
-                      </div>
-                    </div>
-                    <button onclick="switchView('tree')" class="text-[12px] font-medium text-[#34C759] hover:underline flex items-center gap-1 cursor-pointer">
-                      <span>Arbres</span>
-                      <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
-                    </button>
-                  </div>
-
-                  <!-- Barres de complétude par génération -->
-                  <div class="space-y-2" id="widget-generations-breakdown">
-                    <!-- Rempli dynamiquement -->
-                  </div>
-
-                  <!-- Faits remarquables et records (Doyen, plus jeune, etc.) -->
-                  <div class="pt-3 hairline-t space-y-2.5" id="widget-faits-remarquables">
-                    <!-- Peuplé par renderDashboardView -->
-                  </div>
-                </div>
-
-                <!-- WIDGET 3 : HISTORIQUE (ACTIONS FAITES PRÉCÉDEMMENT) -->
-                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3.5">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <div class="w-8 h-8 rounded-[10px] bg-[#AF52DE]/15 text-[#AF52DE] flex items-center justify-center">
-                        <i data-lucide="history" class="w-4 h-4"></i>
-                      </div>
-                      <div>
-                        <h3 class="font-semibold text-[15px]">Historique d'Activité Récente</h3>
-                        <p class="text-[11.5px] text-[#86868B]">Actions et investigations effectuées précédemment</p>
-                      </div>
-                    </div>
-                    <button onclick="clearActivityHistory()" class="text-[11px] text-[#86868B] hover:text-[#FF3B30] cursor-pointer">Effacer</button>
-                  </div>
-                  <div id="widget-historique-list" class="space-y-2 max-h-64 overflow-y-auto pr-1">
-                    <!-- Rempli par renderDashboardView -->
-                  </div>
-                </div>
-
+            <!-- 4. AVANCEMENT DE LA LIGNÉE (ANNEAU APPLE SANTÉ) -->
+            <div class="cockpit-section">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">Avancement</h2>
+                <button type="button" onclick="switchView('analysis')" class="cockpit-action-link cursor-pointer">Analyse</button>
               </div>
+              <div id="cockpit-progress-card" class="cockpit-card"></div>
+            </div>
+
+            <!-- 5. ACTIVITÉ RÉCENTE -->
+            <div class="cockpit-section">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">Activité récente</h2>
+                <button type="button" onclick="clearActivityHistory()" class="cockpit-action-link cockpit-action-muted cursor-pointer">Effacer</button>
+              </div>
+              <div id="cockpit-history-card" class="cockpit-card"></div>
             </div>
 
           </div>
@@ -691,10 +591,45 @@
             </div>
             <div id="enquete-sheet-scroll" class="enquete-sheet-scroll w-full flex flex-col items-center">
             <div id="enquete-sheet-main-view" class="w-full flex flex-col items-center gap-6">
-            <!-- Identité : Nom Prénom, Numéro Sosa, Surnom (Apple HIG macOS 27 Liquid Glass) -->
+            <!-- Identité : Nom Prénom, Numéro Sosa + info pastilles, Surnom (Apple HIG macOS 27 Liquid Glass) -->
             <div class="flex flex-col items-center gap-1 select-none">
               <h3 id="search-selected-person-name" class="text-[#1D1D1F] dark:text-[#F5F5F7]"></h3>
-              <p id="search-selected-person-badge" class="tabular-nums text-[#86868B] dark:text-[#A1A1A6]"></p>
+              <div class="flex items-center justify-center gap-1.5">
+                <p id="search-selected-person-badge" class="tabular-nums text-[#86868B] dark:text-[#A1A1A6]"></p>
+                <span class="enquete-hig-info-wrap">
+                  <button type="button" onclick="toggleEnqueteInfoPopover(event, this)" class="enquete-hig-info-btn border-0" aria-label="Signification des couleurs de pastilles" aria-expanded="false">i</button>
+                  <span class="enquete-hig-popover">
+                    <span class="enquete-hig-popover-row">
+                      <span class="enquete-hig-popover-dot bg-[#34C759] dark:bg-[#30D158]"></span>
+                      <span>
+                        <span class="enquete-hig-popover-title">Prouvé GPS</span>
+                        <span class="enquete-hig-popover-desc">Acte validé et promu dans l'arbre officiel avec source.</span>
+                      </span>
+                    </span>
+                    <span class="enquete-hig-popover-row">
+                      <span class="enquete-hig-popover-dot bg-[#FF9500] dark:bg-[#FF9F0A]"></span>
+                      <span>
+                        <span class="enquete-hig-popover-title">En quarantaine / Incomplet</span>
+                        <span class="enquete-hig-popover-desc">Enquête en cours, aucune écriture dans l'arbre avant validation.</span>
+                      </span>
+                    </span>
+                    <span class="enquete-hig-popover-row">
+                      <span class="enquete-hig-popover-dot bg-[#FF3B30] dark:bg-[#FF453A]"></span>
+                      <span>
+                        <span class="enquete-hig-popover-title">Sans source</span>
+                        <span class="enquete-hig-popover-desc">Date et lieu renseignés mais aucune source rattachée.</span>
+                      </span>
+                    </span>
+                    <span class="enquete-hig-popover-row">
+                      <span class="enquete-hig-popover-dot bg-[#8E8E93]"></span>
+                      <span>
+                        <span class="enquete-hig-popover-title">Non renseigné</span>
+                        <span class="enquete-hig-popover-desc">Aucune information ni document enregistré.</span>
+                      </span>
+                    </span>
+                  </span>
+                </span>
+              </div>
               <p id="search-selected-person-nickname" class="text-[#86868B] dark:text-[#A1A1A6]"></p>
             </div>
 
@@ -914,7 +849,7 @@
             <div id="wright-results-container" class="space-y-5"></div>
 
             <!-- Simulateur avant union -->
-            <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
+            <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-4">
               <div class="flex items-center gap-2">
                 <i data-lucide="git-merge" class="w-4 h-4 text-[#AF52DE]"></i>
                 <h3 class="font-semibold text-[15px]">Simulateur de Parenté Avant Union (Détection de Dispenses d'Ancien Régime)</h3>
@@ -964,29 +899,29 @@
                 <span>Tous</span>
                 <span id="badge-count-all" class="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 dark:bg-black/20 font-mono">0</span>
               </button>
-              <button onclick="setDirectoryCircleFilter(1)" id="dir-pill-1" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#2C2C2E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
+              <button onclick="setDirectoryCircleFilter(1)" id="dir-pill-1" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#1C1C1E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
                 <span class="w-2 h-2 rounded-full bg-[#34C759]"></span>
                 <span>Cercle 1 : Ascendants (Sosa)</span>
                 <span id="badge-count-c1" class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/5 dark:bg-white/10 font-mono">0</span>
               </button>
-              <button onclick="setDirectoryCircleFilter(2)" id="dir-pill-2" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#2C2C2E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
+              <button onclick="setDirectoryCircleFilter(2)" id="dir-pill-2" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#1C1C1E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
                 <span class="w-2 h-2 rounded-full bg-[#007AFF]"></span>
                 <span>Cercle 2 : Collatéraux & Alliés</span>
                 <span id="badge-count-c2" class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/5 dark:bg-white/10 font-mono">0</span>
               </button>
-              <button onclick="setDirectoryCircleFilter(3)" id="dir-pill-3" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#2C2C2E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
+              <button onclick="setDirectoryCircleFilter(3)" id="dir-pill-3" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#1C1C1E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
                 <span class="w-2 h-2 rounded-full bg-[#AF52DE]"></span>
                 <span>Cercle 3 : Satellites FAN</span>
                 <span id="badge-count-c3" class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/5 dark:bg-white/10 font-mono">0</span>
               </button>
-              <button onclick="setDirectoryCircleFilter(4)" id="dir-pill-4" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#2C2C2E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
+              <button onclick="setDirectoryCircleFilter(4)" id="dir-pill-4" class="dir-circle-pill px-3 py-1.5 rounded-full bg-white dark:bg-[#1C1C1E] text-gray-700 dark:text-gray-300 hairline-all hover:bg-black/[0.04] flex items-center gap-1.5 shrink-0 apple-transition cursor-pointer">
                 <span class="w-2 h-2 rounded-full bg-[#FF9500]"></span>
                 <span>Cercle 4 : Bac à sable & Isolés</span>
                 <span id="badge-count-c4" class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/5 dark:bg-white/10 font-mono">0</span>
               </button>
             </div>
 
-            <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] shadow-apple-sm overflow-x-auto">
+            <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] shadow-apple-sm overflow-x-auto">
               <table class="w-full text-left border-collapse">
                 <thead>
                   <tr class="hairline-b text-[11px] font-semibold uppercase tracking-wider text-[#86868B] bg-[#F5F5F7]/60 dark:bg-black/20">
@@ -1031,7 +966,7 @@
         <section id="view-stats" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="max-w-6xl mx-auto space-y-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="stats-kpi-grid"></div>
-            <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3">
+            <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3">
               <div class="flex items-center justify-between">
                 <h3 class="font-semibold text-[15px]">Diagnostic Chronologique & Qualité des Preuves</h3>
                 <button onclick="renderStatsView()" class="text-[12px] text-[#007AFF] font-medium">Relancer l'audit</button>
@@ -1092,7 +1027,7 @@
               
               <!-- Colonne gauche : Liste des missions & filtres (4 cols) -->
               <div class="lg:col-span-4 space-y-3">
-                <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-2.5 shadow-apple-sm flex items-center justify-between">
+                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-2.5 shadow-apple-sm flex items-center justify-between">
                   <div class="flex items-center gap-1">
                     <button onclick="setMissionsFilter('ALL')" id="filter-mission-ALL" class="px-2.5 py-1 rounded-[8px] text-[11.5px] font-semibold bg-[#007AFF] text-white">Toutes</button>
                     <button onclick="setMissionsFilter('IN_PROGRESS')" id="filter-mission-IN_PROGRESS" class="px-2.5 py-1 rounded-[8px] text-[11.5px] font-medium text-gray-600 dark:text-gray-300 hover:bg-black/5 dark:hover:bg-white/10">En cours</button>
@@ -1167,7 +1102,7 @@
               
               <!-- Liste des actes en attente (4 cols) -->
               <div class="lg:col-span-4 space-y-3">
-                <div class="bg-white dark:bg-[#2C2C2E] hairline-all rounded-[14px] p-3 shadow-apple-sm flex items-center justify-between">
+                <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[14px] p-3 shadow-apple-sm flex items-center justify-between">
                   <span class="text-[12px] font-semibold">Actes dans le Bac à Sable</span>
                   <span id="staging-total-badge" class="text-[11px] font-mono text-[#007AFF] px-2 py-0.5 rounded bg-[#007AFF]/12 font-semibold">1 en attente</span>
                 </div>
@@ -1562,13 +1497,25 @@
               margin: 0 0 12px;
               color: var(--text-secondary);
             }
-            .apple-hig-scope .mini-canvas svg text,
-            .apple-hig-scope .svg-viewport svg text,
+            .apple-hig-scope svg text,
             .apple-hig-scope .heat-tile .m-val,
             .apple-hig-scope .badge,
             .apple-hig-scope .mini-bar-val {
+              font-family: ui-rounded, "SF Pro Rounded", "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
+              letter-spacing: -0.01em;
+              text-rendering: geometricPrecision;
+            }
+            .apple-hig-scope #timelineSvg text {
+              font-family: "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
+              letter-spacing: -0.012em;
+            }
+            .apple-hig-scope #timelineAxisSvg text {
               font-family: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
               font-variant-numeric: tabular-nums;
+              font-weight: 600;
+              letter-spacing: -0.01em;
             }
             .apple-hig-scope .mini-canvas {
               width: 100%;
@@ -1737,30 +1684,30 @@
             }
             .apple-hig-scope .day-cell {
               width: 100%;
-              height: 100%;
-              min-height: 11px;
-              border-radius: 3px;
+              aspect-ratio: 1 / 1;
+              border-radius: 4px;
               background: rgba(118, 118, 128, 0.12);
               cursor: pointer;
               transition: transform 0.12s ease, outline 0.12s ease;
             }
             .apple-hig-scope .day-cell:hover {
-              transform: scale(1.25);
+              transform: scale(1.22);
               z-index: 10;
               outline: 1.5px solid var(--text-primary);
             }
             .apple-hig-scope .day-cell.selected {
               outline: 2px solid var(--green);
-              transform: scale(1.15);
+              transform: scale(1.14);
+              z-index: 8;
             }
-            .apple-hig-scope .season-days-row {
+            .apple-hig-scope .season-mosaic-grid {
               display: grid;
-              grid-template-columns: 36px repeat(31, minmax(0, 1fr));
-              gap: 3px;
-              align-items: center;
+              place-content: center;
               width: 100%;
+              height: 100%;
             }
             .apple-hig-scope .liquid-glass-toggle {
+              position: relative;
               display: inline-flex;
               align-items: center;
               gap: 3px;
@@ -1774,6 +1721,7 @@
                           inset 0 -1px 1px rgba(0, 0, 0, 0.05),
                           0 8px 24px rgba(0, 0, 0, 0.07),
                           0 2px 6px rgba(0, 0, 0, 0.04);
+              isolation: isolate;
             }
             .dark .apple-hig-scope .liquid-glass-toggle {
               background: rgba(44, 44, 46, 0.56);
@@ -1782,7 +1730,44 @@
                           inset 0 -1px 1px rgba(0, 0, 0, 0.4),
                           0 10px 28px rgba(0, 0, 0, 0.42);
             }
+            .apple-hig-scope .liquid-glass-toggle .lg-thumb {
+              position: absolute;
+              top: 4px;
+              bottom: 4px;
+              left: 0;
+              border-radius: 9999px;
+              z-index: 1;
+              pointer-events: none;
+              background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 246, 250, 0.84) 100%);
+              box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 1),
+                          inset 0 -0.5px 1px rgba(0, 0, 0, 0.04),
+                          0 3px 12px rgba(0, 0, 0, 0.10),
+                          0 1px 2px rgba(0, 0, 0, 0.06);
+              will-change: transform, width;
+              transition: transform 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+                          width 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+                          box-shadow 0.28s ease;
+            }
+            .dark .apple-hig-scope .liquid-glass-toggle .lg-thumb {
+              background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.12) 100%);
+              box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.38),
+                          inset 0 -0.5px 1px rgba(0, 0, 0, 0.25),
+                          0 4px 14px rgba(0, 0, 0, 0.42);
+            }
+            .apple-hig-scope .liquid-glass-toggle .lg-thumb.no-anim {
+              transition: none !important;
+            }
+            @keyframes lgThumbLiquidStretch {
+              0% { filter: brightness(1); }
+              42% { filter: brightness(1.08); box-shadow: inset 0 1px 2px rgba(255,255,255,1), 0 6px 18px rgba(0,0,0,0.14); }
+              100% { filter: brightness(1); }
+            }
+            .apple-hig-scope .liquid-glass-toggle .lg-thumb.is-gliding {
+              animation: lgThumbLiquidStretch 0.42s cubic-bezier(0.32, 0.72, 0, 1);
+            }
             .apple-hig-scope .liquid-glass-toggle button {
+              position: relative;
+              z-index: 2;
               border: none;
               background: transparent;
               color: var(--text-secondary);
@@ -1792,23 +1777,72 @@
               font-weight: 600;
               letter-spacing: -0.01em;
               cursor: pointer;
-              transition: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+              -webkit-tap-highlight-color: transparent;
+              transition: color 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+                          transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+            }
+            .apple-hig-scope .liquid-glass-toggle button:active {
+              transform: scale(0.95);
             }
             .apple-hig-scope .liquid-glass-toggle button:hover:not(.active) {
               color: var(--text-primary);
             }
             .apple-hig-scope .liquid-glass-toggle button.active {
-              background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 246, 250, 0.82) 100%);
               color: var(--text-primary);
+            }
+            .dark .apple-hig-scope .liquid-glass-toggle button.active {
+              color: #FFFFFF;
+            }
+            .apple-hig-scope .liquid-glass-toggle:not(.has-lg-thumb) button.active {
+              background: linear-gradient(180deg, rgba(255, 255, 255, 0.94) 0%, rgba(246, 246, 250, 0.82) 100%);
               box-shadow: inset 0 1px 1px rgba(255, 255, 255, 1),
                           0 3px 10px rgba(0, 0, 0, 0.1),
                           0 1px 2px rgba(0, 0, 0, 0.06);
             }
-            .dark .apple-hig-scope .liquid-glass-toggle button.active {
+            .dark .apple-hig-scope .liquid-glass-toggle:not(.has-lg-thumb) button.active {
               background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.11) 100%);
-              color: #FFFFFF;
               box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.34),
                           0 4px 12px rgba(0, 0, 0, 0.38);
+            }
+            .apple-hig-scope .liquid-glass-toggle.is-icon-only button {
+              padding: 8px 15px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              min-width: 46px;
+              height: 36px;
+            }
+            .apple-hig-scope .liquid-glass-toggle .sf-icon-stack {
+              position: relative;
+              width: 18px;
+              height: 18px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+            }
+            .apple-hig-scope .liquid-glass-toggle .sf-icon-stack svg {
+              position: absolute;
+              inset: 0;
+              width: 18px;
+              height: 18px;
+              transition: opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+                          transform 0.32s cubic-bezier(0.32, 0.72, 0, 1);
+            }
+            .apple-hig-scope .liquid-glass-toggle button .sf-outline {
+              opacity: 1;
+              transform: scale(1);
+            }
+            .apple-hig-scope .liquid-glass-toggle button .sf-fill {
+              opacity: 0;
+              transform: scale(0.84);
+            }
+            .apple-hig-scope .liquid-glass-toggle button.active .sf-outline {
+              opacity: 0;
+              transform: scale(0.88);
+            }
+            .apple-hig-scope .liquid-glass-toggle button.active .sf-fill {
+              opacity: 1;
+              transform: scale(1);
             }
             .apple-hig-scope .season-quarter-box {
               background: var(--card-secondary);
@@ -2101,13 +2135,13 @@
               transition: none !important;
             }
             .apple-hig-scope .analysis-push-header {
-              display: grid;
-              grid-template-columns: 1fr auto 1fr;
+              position: relative;
+              display: flex;
               align-items: center;
+              justify-content: space-between;
               gap: 10px;
               padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px;
               min-height: calc(env(safe-area-inset-top, 0px) + 56px);
-              shrink: 0;
               flex-shrink: 0;
               background: rgba(242, 242, 247, 0.78);
               backdrop-filter: blur(22px) saturate(180%);
@@ -2115,46 +2149,17 @@
               border-bottom: 0.5px solid var(--separator);
               z-index: 10;
             }
+            .apple-hig-scope #analysis-push-title {
+              position: absolute;
+              left: 50%;
+              transform: translateX(-50%);
+              max-width: calc(100% - 120px);
+              margin: 0;
+              text-align: center;
+              pointer-events: none;
+            }
             .dark .apple-hig-scope .analysis-push-header {
               background: rgba(0, 0, 0, 0.76);
-            }
-            .apple-hig-scope .analysis-push-back-btn {
-              justify-self: start;
-              display: inline-flex;
-              align-items: center;
-              gap: 4px;
-              padding: 6px 13px 6px 9px;
-              border-radius: 9999px;
-              border: 1px solid rgba(255, 255, 255, 0.7);
-              background: rgba(255, 255, 255, 0.62);
-              backdrop-filter: blur(18px) saturate(180%);
-              -webkit-backdrop-filter: blur(18px) saturate(180%);
-              box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.9), 0 3px 10px rgba(0, 0, 0, 0.06);
-              color: var(--blue);
-              font-size: 13.5px;
-              font-weight: 600;
-              letter-spacing: -0.01em;
-              cursor: pointer;
-              transition: transform 0.16s ease, background 0.16s ease;
-              max-width: 190px;
-            }
-            .dark .apple-hig-scope .analysis-push-back-btn {
-              background: rgba(44, 44, 46, 0.72);
-              border: 1px solid rgba(255, 255, 255, 0.16);
-              box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.35);
-            }
-            .apple-hig-scope .analysis-push-back-btn:active {
-              transform: scale(0.96);
-            }
-            .apple-hig-scope .analysis-push-title {
-              font-size: 16px;
-              font-weight: 600;
-              letter-spacing: -0.02em;
-              color: var(--text-primary);
-              text-align: center;
-              white-space: nowrap;
-              overflow: hidden;
-              text-overflow: ellipsis;
             }
             .apple-hig-scope .analysis-push-body {
               flex: 1 1 0%;
@@ -2194,6 +2199,274 @@
             }
             .apple-hig-scope .analysis-push-inner.anim-pop-in {
               animation: analysisSubPopIn 0.36s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+            }
+            .apple-hig-scope .timeline-events-carousel {
+              display: flex;
+              align-items: center;
+              gap: 8px;
+              overflow-x: auto;
+              padding: 4px 18px;
+              margin: -4px -16px 2px;
+              scroll-snap-type: x proximity;
+              -webkit-overflow-scrolling: touch;
+              scrollbar-width: none;
+              mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+              -webkit-mask-image: linear-gradient(to right, transparent 0, #000 18px, #000 calc(100% - 18px), transparent 100%);
+            }
+            .apple-hig-scope .timeline-events-carousel::-webkit-scrollbar {
+              display: none;
+            }
+            .apple-hig-scope .timeline-event-pill {
+              flex-shrink: 0;
+              scroll-snap-align: center;
+              border-radius: 9999px;
+              padding: 6px 13px;
+              font-size: 12px;
+              font-weight: 600;
+              letter-spacing: -0.01em;
+              white-space: nowrap;
+              color: var(--text-primary);
+              background: rgba(255, 255, 255, 0.38);
+              border: 1px solid rgba(60, 60, 67, 0.14);
+              backdrop-filter: blur(16px) saturate(170%);
+              -webkit-backdrop-filter: blur(16px) saturate(170%);
+              cursor: pointer;
+              transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.16s ease;
+            }
+            .dark .apple-hig-scope .timeline-event-pill {
+              background: rgba(255, 255, 255, 0.08);
+              border-color: rgba(255, 255, 255, 0.16);
+            }
+            .apple-hig-scope .timeline-event-pill:hover {
+              background: rgba(255, 255, 255, 0.65);
+            }
+            .dark .apple-hig-scope .timeline-event-pill:hover {
+              background: rgba(255, 255, 255, 0.15);
+            }
+            .apple-hig-scope .timeline-event-pill:active {
+              transform: scale(0.96);
+            }
+            .apple-hig-scope .timeline-event-pill.active {
+              background: var(--pink);
+              border-color: var(--pink);
+              color: #FFFFFF;
+            }
+
+            /* === APPLE FORME (FITNESS) — TEMPS FORTS === */
+            .apple-hig-scope {
+              --af-pink: #FA114F;
+              --af-pink-soft: #F6B8C8;
+              --af-lime: #5CC800;
+              --af-cyan: #00A8D6;
+              --af-purple: #AF52DE;
+              --af-amber: #FF9500;
+              --af-coral: #FF375F;
+              --af-indigo: #5856D6;
+              --af-teal: #00B8D4;
+              --af-tick: rgba(60, 60, 67, 0.10);
+              --af-chevron-bg: rgba(120, 120, 128, 0.14);
+              --af-chevron-fg: rgba(60, 60, 67, 0.65);
+            }
+            .dark .apple-hig-scope {
+              --af-pink: #FA114F;
+              --af-pink-soft: #5C1C2E;
+              --af-lime: #92E82A;
+              --af-cyan: #00D4FF;
+              --af-purple: #BF5AF2;
+              --af-amber: #FF9F0A;
+              --af-coral: #FF375F;
+              --af-indigo: #5E5CE6;
+              --af-teal: #40C8E0;
+              --af-tick: rgba(255, 255, 255, 0.09);
+              --af-chevron-bg: rgba(255, 255, 255, 0.12);
+              --af-chevron-fg: rgba(235, 235, 245, 0.72);
+            }
+            .apple-hig-scope .af-grid {
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              gap: 12px;
+              max-width: 760px;
+              margin: 0 auto;
+            }
+            .apple-hig-scope .af-card {
+              background: var(--card);
+              border-radius: 24px;
+              corner-shape: squircle;
+              padding: 15px 15px 14px;
+              border: 1px solid var(--separator);
+              box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+              display: flex;
+              flex-direction: column;
+              justify-content: space-between;
+              min-height: 186px;
+              position: relative;
+              overflow: hidden;
+              transition: transform 0.18s cubic-bezier(0.25, 0.46, 0.45, 0.94), background 0.18s ease;
+            }
+            .dark .apple-hig-scope .af-card {
+              box-shadow: none;
+              border-color: rgba(255, 255, 255, 0.06);
+            }
+            .apple-hig-scope .af-card.af-clickable {
+              cursor: pointer;
+            }
+            .apple-hig-scope .af-card.af-clickable:active {
+              transform: scale(0.975);
+            }
+            .apple-hig-scope .af-card.af-hero {
+              grid-column: 1 / -1;
+              min-height: 176px;
+              padding: 16px 18px 18px;
+            }
+            .apple-hig-scope .af-card-head {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 6px;
+            }
+            .apple-hig-scope .af-title {
+              font-size: 15.5px;
+              font-weight: 600;
+              letter-spacing: -0.02em;
+              line-height: 1.2;
+              color: var(--text-primary);
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .apple-hig-scope .af-chevron {
+              width: 22px;
+              height: 22px;
+              border-radius: 9999px;
+              background: var(--af-chevron-bg);
+              color: var(--af-chevron-fg);
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              flex-shrink: 0;
+            }
+            .apple-hig-scope .af-sub {
+              font-size: 12.5px;
+              font-weight: 500;
+              color: var(--text-secondary);
+              margin-top: 4px;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .apple-hig-scope .af-value {
+              font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
+              font-size: 27px;
+              font-weight: 700;
+              letter-spacing: -0.025em;
+              line-height: 1.08;
+              margin-top: 2px;
+            }
+            .apple-hig-scope .af-unit {
+              font-size: 15px;
+              font-weight: 700;
+              letter-spacing: 0.01em;
+              margin-left: 2px;
+              text-transform: uppercase;
+            }
+            .apple-hig-scope .af-ring-row {
+              display: flex;
+              align-items: center;
+              gap: 18px;
+              margin-top: 12px;
+            }
+            @media (min-width: 520px) {
+              .apple-hig-scope .af-ring-row {
+                gap: 28px;
+              }
+            }
+            .apple-hig-scope .af-ring-kpis {
+              display: flex;
+              flex-direction: column;
+              gap: 6px;
+              min-width: 0;
+              flex: 1;
+            }
+            .apple-hig-scope .af-ring-kpi-label {
+              font-size: 13px;
+              font-weight: 500;
+              color: var(--text-primary);
+              line-height: 1.15;
+            }
+            .apple-hig-scope .af-ring-kpi-val {
+              font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
+              font-variant-numeric: tabular-nums;
+              font-size: 21px;
+              font-weight: 700;
+              letter-spacing: -0.02em;
+              line-height: 1.15;
+            }
+            .apple-hig-scope .af-spark {
+              margin-top: 10px;
+              width: 100%;
+              height: 58px;
+            }
+            .apple-hig-scope .af-session-badge {
+              width: 40px;
+              height: 40px;
+              border-radius: 9999px;
+              display: inline-flex;
+              align-items: center;
+              justify-content: center;
+              margin-top: 8px;
+              font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif;
+              font-size: 14px;
+              font-weight: 700;
+              letter-spacing: -0.02em;
+            }
+            .apple-hig-scope .af-session-subject {
+              font-size: 13.5px;
+              font-weight: 600;
+              color: var(--text-primary);
+              margin-top: 10px;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .apple-hig-scope .af-footnote {
+              font-size: 11.5px;
+              font-weight: 500;
+              color: var(--text-secondary);
+              margin-top: 3px;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .apple-hig-scope .af-award-wrap {
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              justify-content: center;
+              text-align: center;
+              flex: 1;
+              padding-top: 6px;
+            }
+            .apple-hig-scope .af-award-caption {
+              font-size: 13px;
+              font-weight: 600;
+              color: var(--text-primary);
+              margin-top: 8px;
+              line-height: 1.2;
+              max-width: 100%;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
+            }
+            .apple-hig-scope .af-award-sub {
+              font-size: 11.5px;
+              font-weight: 500;
+              color: var(--text-secondary);
+              margin-top: 2px;
+              max-width: 100%;
+              white-space: nowrap;
+              overflow: hidden;
+              text-overflow: ellipsis;
             }
 
           </style>
@@ -2289,6 +2562,18 @@
                   <div class="mini-canvas" id="miniCatTerritories"></div>
                 </div>
 
+                <!-- Catégorie 8: Temps forts (Records & Extrêmes) -->
+                <div class="platter" onclick="switchAnalysisSubView('highlights')">
+                  <div>
+                    <div class="platter-header">
+                      <span class="platter-tag" style="color: var(--red);">Temps forts</span>
+                      <span style="color: var(--text-tertiary);">›</span>
+                    </div>
+                    <p class="platter-headline" id="hlCatHighlights">Records et faits marquants calculés en direct sur votre arbre.</p>
+                  </div>
+                  <div class="mini-canvas" id="miniCatHighlights"></div>
+                </div>
+
               </div>
             </div>
 
@@ -2298,12 +2583,11 @@
             <div id="analysis-push-backdrop" class="analysis-push-backdrop" onclick="goBackAnalysisPushPage()"></div>
             <div id="analysis-push-page" class="analysis-push-page" role="dialog" aria-modal="true" aria-hidden="true">
               <div class="analysis-push-header">
-                <button type="button" id="analysis-push-back-btn" onclick="goBackAnalysisPushPage()" class="analysis-push-back-btn">
-                  <span style="font-size:18px;line-height:1;margin-top:-1px;">‹</span>
-                  <span id="analysis-push-back-label" class="truncate">Analyse</span>
+                <button type="button" id="analysis-push-back-btn" onclick="goBackAnalysisPushPage()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Retour">
+                  <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
                 </button>
-                <span id="analysis-push-title" class="analysis-push-title">Analyse</span>
-                <div></div>
+                <h2 id="analysis-push-title" class="settings-sheet-title truncate">Analyse</h2>
+                <div class="w-10 shrink-0" aria-hidden="true"></div>
               </div>
               <div id="analysis-push-body" class="analysis-push-body">
                 <div id="analysis-push-inner" class="analysis-push-inner max-w-6xl">
@@ -2575,7 +2859,7 @@
             <!-- VUE TERRITOIRES : CARTE INTERACTIVE LEAFLET (APPLE PLANS STYLE) -->
             <div id="ana-view-territories-map" class="ana-subview hidden space-y-4">
               <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div class="lg:col-span-7 bg-white dark:bg-[#2C2C2E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3">
+                <div class="lg:col-span-7 bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3">
                   <div class="flex items-center justify-between">
                     <div>
                       <h2 class="font-semibold text-[15px] text-[var(--text-primary)]">Carte des Foyers & Migrations</h2>
@@ -2615,61 +2899,35 @@
             </div>
 
             <!-- VUE CHRONOLOGIE -->
-            <div id="ana-view-timeline" class="ana-subview hidden flex-1 min-h-0 flex flex-col gap-2.5">
+            <div id="ana-view-timeline" class="ana-subview hidden flex-1 min-h-0 flex flex-col gap-2">
 
-              <!-- BARRE D'ÉVÉNEMENTS MARQUANTS DE L'HISTOIRE + TOGGLE SOSA / ARBRE -->
-              <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
-                <div class="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar text-[12px] flex-1 min-w-0" id="timelineEventsBar">
-                  <span class="text-[11.5px] font-bold uppercase tracking-wider text-[var(--text-tertiary)] shrink-0 mr-1">Événements :</span>
-                  <button onclick="jumpTimelineToEvent(1859, 'Théorie de l\'Évolution (Darwin, 1859)')" id="btn-evt-1859" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>🧬</span><span>Évolution (1859)</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1870, 'Guerre Franco-Prussienne (1870)')" id="btn-evt-1870" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>⚔️</span><span>1870</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1889, 'Tour Eiffel • Expo Universelle (1889)')" id="btn-evt-1889" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>🗼</span><span>Tour Eiffel (1889)</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1914, 'Première Guerre Mondiale (1914-1918)')" id="btn-evt-1914" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>💣</span><span>1914</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1939, 'Seconde Guerre Mondiale (1939-1945)')" id="btn-evt-1939" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>🛡️</span><span>1939</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1969, 'Premiers pas sur la Lune (Apollo 11, 1969)')" id="btn-evt-1969" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>🚀</span><span>Lune (1969)</span>
-                  </button>
-                  <button onclick="jumpTimelineToEvent(1989, 'Chute du Mur de Berlin (1989)')" id="btn-evt-1989" class="pill-btn shrink-0 flex items-center gap-1.5 cursor-pointer">
-                    <span>🧱</span><span>Mur (1989)</span>
-                  </button>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <div class="segmented-nav" role="tablist" aria-label="Filtre Chronologie">
-                    <button type="button" id="btn-timeline-scope-all" class="active" onclick="setTimelineScope('all')">Ensemble de l'arbre</button>
-                    <button type="button" id="btn-timeline-scope-sosa" onclick="setTimelineScope('sosa')">Sosa</button>
-                  </div>
-                  <button type="button" id="timelineZoomResetBtn" onclick="resetTimelineZoom()" class="pill-btn cursor-pointer" title="Réinitialiser le zoom (molette pour zoomer)">100%</button>
+              <!-- CARROUSEL DE PILLS TRANSPARENTES D'ÉVÉNEMENTS HISTORIQUES SOUS LE HEADER -->
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="timeline-events-carousel flex-1 min-w-0" id="timelineEventsBar">
+                  <button type="button" onclick="jumpTimelineToEvent(1789, 'Révolution française (1789)')" id="btn-evt-1789" class="timeline-event-pill">1789 · Révolution</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1804, 'Premier Empire (1804)')" id="btn-evt-1804" class="timeline-event-pill">1804 · Empire</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1848, 'IIᵉ République & Abolition (1848)')" id="btn-evt-1848" class="timeline-event-pill">1848 · IIᵉ République</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1859, 'Origine des espèces — Darwin (1859)')" id="btn-evt-1859" class="timeline-event-pill">1859 · Darwin</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1870, 'Guerre franco-prussienne (1870)')" id="btn-evt-1870" class="timeline-event-pill">1870 · Guerre de 1870</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1889, 'Tour Eiffel & Expo Universelle (1889)')" id="btn-evt-1889" class="timeline-event-pill">1889 · Tour Eiffel</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1905, 'Loi de séparation Églises-État (1905)')" id="btn-evt-1905" class="timeline-event-pill">1905 · Laïcité</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1914, 'Première Guerre mondiale (1914–1918)')" id="btn-evt-1914" class="timeline-event-pill">1914 · 1ʳᵉ Guerre</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1936, 'Front populaire & congés payés (1936)')" id="btn-evt-1936" class="timeline-event-pill">1936 · Congés payés</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1939, 'Seconde Guerre mondiale (1939–1945)')" id="btn-evt-1939" class="timeline-event-pill">1939 · 2ⁿᵈᵉ Guerre</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1945, 'Libération & fin de la guerre (1945)')" id="btn-evt-1945" class="timeline-event-pill">1945 · Libération</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1968, 'Mai 68 (1968)')" id="btn-evt-1968" class="timeline-event-pill">1968 · Mai 68</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1969, 'Premiers pas sur la Lune — Apollo 11 (1969)')" id="btn-evt-1969" class="timeline-event-pill">1969 · Apollo 11</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1989, 'Chute du Mur de Berlin (1989)')" id="btn-evt-1989" class="timeline-event-pill">1989 · Mur de Berlin</button>
+                  <button type="button" onclick="jumpTimelineToEvent(2002, 'Passage à l\'Euro (2002)')" id="btn-evt-2002" class="timeline-event-pill">2002 · Euro</button>
                 </div>
               </div>
 
-              <div class="stage-card flex-1 min-h-0 flex flex-col !p-4">
-                <div class="timeline-slider-row shrink-0 !mb-2.5">
-                  <strong style="font-size: 13px; color: var(--text-primary);">Année inspectée : <span id="yearDisplay" style="color: var(--blue);">1880</span></strong>
-                  <input type="range" id="yearSlider" min="1700" max="2026" value="1880" oninput="updateTimelineYear(this.value)" />
-                  <span id="aliveCountBadge" class="crumb-btn">0 vivant</span>
-                </div>
-                <div id="timelineEventBanner" class="hidden shrink-0 mb-2 px-3.5 py-2 rounded-[10px] bg-[var(--card-secondary)] border border-[var(--separator)] text-[12.5px] font-semibold text-[var(--pink)] flex items-center justify-between gap-2">
-                  <div class="flex items-center gap-2">
-                    <span id="timelineEventBannerIcon">🌟</span>
-                    <span id="timelineEventBannerText"></span>
-                  </div>
-                  <span id="timelineEventBannerSub" class="text-[11.5px] font-normal text-[var(--text-secondary)]"></span>
-                </div>
-                <div id="timelineViewport" class="svg-viewport flex-1 min-h-0" style="height: auto; border-radius: 14px 14px 0 0; cursor: grab; touch-action: none;">
+              <div class="flex-1 min-h-0 flex flex-col w-full">
+                <div id="timelineViewport" class="flex-1 min-h-0 w-full relative overflow-hidden" style="cursor: grab; touch-action: none;">
                   <svg id="timelineSvg" width="100%" height="100%" preserveAspectRatio="xMidYMid meet"></svg>
                 </div>
-                <div class="shrink-0 w-full h-[26px] rounded-b-[14px] overflow-hidden border-t border-[var(--separator)]" style="background: var(--card-secondary);">
-                  <svg id="timelineAxisSvg" width="100%" height="26" preserveAspectRatio="none"></svg>
+                <div class="shrink-0 w-full h-[28px] overflow-hidden border-t border-[var(--separator)]">
+                  <svg id="timelineAxisSvg" width="100%" height="28" preserveAspectRatio="none"></svg>
                 </div>
               </div>
             </div>
@@ -2718,60 +2976,106 @@
             </div>
 
             <!-- VUE SAISONS & CONCEPTIONS (PLEINE LARGEUR, SANS SCROLL, SANS EMOJI) -->
-            <div id="ana-view-seasons" class="ana-subview hidden flex-1 min-h-0 flex flex-col gap-2.5 w-full">
+            <div id="ana-view-seasons" class="ana-subview hidden flex-1 min-h-0 flex flex-col gap-3 w-full">
 
-              <!-- BARRE DE COMMUTATION SIMPLIFIÉE -->
-              <div class="flex items-center justify-between flex-wrap gap-2 shrink-0">
-                <div class="segmented-nav" role="tablist" aria-label="Type d'événement">
-                  <button type="button" id="btn-season-type-conception" class="active" onclick="setSeasonType('conception')">Conceptions</button>
-                  <button type="button" id="btn-season-type-birth" onclick="setSeasonType('birth')">Naissances</button>
-                </div>
+              <!-- AFFICHAGE 1 : GRAPHE MENSUEL APPLE FORME (12 MOIS, SANS CONTENEUR) -->
+              <div id="seasonMonthContainer" class="hidden flex-1 min-h-0 flex flex-col justify-center">
+                <div id="fullHeatGrid" class="flex-1 min-h-0 flex flex-col justify-center w-full max-w-3xl mx-auto"></div>
+              </div>
 
-                <div class="segmented-nav" role="tablist" aria-label="Échelle">
-                  <button type="button" id="btn-season-scale-month" class="active" onclick="setSeasonScale('month')">Mois</button>
-                  <button type="button" id="btn-season-scale-day" onclick="setSeasonScale('day')">Jours</button>
+              <!-- AFFICHAGE 2 : HEATMAP 365 JOURS PLEINE LARGEUR (PAR DÉFAUT, SANS CONTENEUR) -->
+              <div id="seasonDayContainer" class="flex-1 min-h-0 flex flex-col gap-2">
+                <div id="season365Matrix" class="flex-1 min-h-0 flex flex-col justify-between w-full"></div>
+                <!-- INSPECTEUR DU JOUR SÉLECTIONNÉ -->
+                <div class="inspector-bar shrink-0 !mt-0 !py-2 !px-3" id="seasonDayInspector">
+                  <div class="min-w-0">
+                    <strong id="seasonDayInspectorTitle" class="text-[13px] text-[var(--text-primary)]">—</strong>
+                    <div id="seasonDayInspectorDesc" class="text-[11.5px] text-[var(--text-secondary)] truncate">—</div>
+                  </div>
                 </div>
               </div>
 
-              <!-- CARTE PRINCIPALE DU CALENDRIER SAISONNIER -->
-              <div class="stage-card flex-1 min-h-0 flex flex-col !p-4">
-                <div class="flex items-center justify-between mb-2 flex-wrap gap-2 shrink-0">
-                  <div class="flex items-center gap-2">
-                    <span id="seasonTypeBadge" class="text-[11px] font-bold uppercase tracking-wider text-[var(--green)]">Conceptions</span>
-                    <span id="seasonScaleBadge" class="crumb-btn">12 mois</span>
-                  </div>
-                  <span class="text-[12px] font-medium text-[var(--text-secondary)]" id="seasonDetailHeadline">—</span>
+              <!-- BARRE DE COMMUTATION LIQUID GLASS IOS 27 EN BAS DE PAGE (ICÔNES SF SYMBOLS) -->
+              <div class="flex items-center justify-center flex-wrap gap-3 shrink-0 pt-1" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
+                <div class="liquid-glass-toggle is-icon-only" role="tablist" aria-label="Type d'événement">
+                  <button type="button" id="btn-season-type-birth" class="active" onclick="setSeasonType('birth')" title="Naissances" aria-label="Naissances">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <!-- SF Symbol: birthday.cake (outline) -->
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 3.2c.9 1.1 1.2 1.8 1.2 2.4a1.2 1.2 0 1 1-2.4 0c0-.6.3-1.3 1.2-2.4Z"/>
+                        <path d="M10 6.8v2.2"/>
+                        <rect x="3.5" y="9" width="13" height="7.5" rx="2.2"/>
+                        <path d="M3.5 12.6c1.1.8 2.2.8 3.25 0s2.15-.8 3.25 0 2.2.8 3.25 0 2.15-.8 3.25 0"/>
+                      </svg>
+                      <!-- SF Symbol: birthday.cake.fill -->
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 2.7c1.05 1.25 1.45 2.05 1.45 2.8a1.45 1.45 0 1 1-2.9 0c0-.75.4-1.55 1.45-2.8Z"/>
+                        <rect x="9.25" y="6.6" width="1.5" height="2.4" rx="0.75"/>
+                        <path d="M5.6 8.8h8.8A2.4 2.4 0 0 1 16.8 11.2v.65c-.9-.5-1.85-.45-2.75.15-.95.62-1.85.62-2.8 0-.82-.54-1.68-.54-2.5 0-.95.62-1.85.62-2.8 0-.9-.6-1.85-.65-2.75-.15v-.65A2.4 2.4 0 0 1 5.6 8.8Zm-2.4 4.35c.95.6 2 .62 2.95 0 .75-.5 1.45-.5 2.2 0 1.05.68 2.25.68 3.3 0 .75-.5 1.45-.5 2.2 0 .95.62 2 .6 2.95 0v1.65A2.4 2.4 0 0 1 14.4 17.2H5.6a2.4 2.4 0 0 1-2.4-2.4v-1.65Z"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button type="button" id="btn-season-type-conception" onclick="setSeasonType('conception')" title="Conceptions" aria-label="Conceptions">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <!-- SF Symbol: heart (outline) -->
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 16.7S3.2 12.6 3.2 7.65A3.75 3.75 0 0 1 6.95 3.9c1.38 0 2.52.72 3.05 1.82.53-1.1 1.67-1.82 3.05-1.82a3.75 3.75 0 0 1 3.75 3.75c0 4.95-6.8 9.05-6.8 9.05Z"/>
+                      </svg>
+                      <!-- SF Symbol: heart.fill -->
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 17.1c-.28 0-.56-.09-.82-.25C7.9 16.05 2.7 12.5 2.7 7.6a4.25 4.25 0 0 1 4.25-4.25c1.27 0 2.38.57 3.05 1.48.67-.91 1.78-1.48 3.05-1.48a4.25 4.25 0 0 1 4.25 4.25c0 4.9-5.2 8.45-6.48 9.25-.26.16-.54.25-.82.25Z"/>
+                      </svg>
+                    </span>
+                  </button>
                 </div>
 
-                <!-- AFFICHAGE 1 : GRILLE 12 MOIS PLEINE LARGEUR -->
-                <div id="seasonMonthContainer" class="flex-1 min-h-0 flex flex-col gap-2.5">
-                  <div class="full-heat-grid flex-1 min-h-0 !mt-0" style="grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px;" id="fullHeatGrid"></div>
-                  <!-- RÉPARTITION PAR SAISONS -->
-                  <div class="pt-2 border-t border-[var(--separator)] grid grid-cols-4 gap-2.5 text-center shrink-0" id="seasonSummaryQuarters"></div>
-                </div>
-
-                <!-- AFFICHAGE 2 : HEATMAP 365 JOURS PLEINE LARGEUR -->
-                <div id="seasonDayContainer" class="hidden flex-1 min-h-0 flex flex-col gap-2">
-                  <div id="season365Matrix" class="flex-1 min-h-0 flex flex-col justify-between w-full"></div>
-                  <!-- INSPECTEUR DU JOUR SÉLECTIONNÉ -->
-                  <div class="inspector-bar shrink-0 !mt-0 !py-2 !px-3" id="seasonDayInspector">
-                    <div class="min-w-0">
-                      <strong id="seasonDayInspectorTitle" class="text-[13px] text-[var(--text-primary)]">—</strong>
-                      <div id="seasonDayInspectorDesc" class="text-[11.5px] text-[var(--text-secondary)] truncate">—</div>
-                    </div>
-                  </div>
-                </div>
-
-              </div>
-
-              <!-- ÉTAGE 2 : ESPÉRANCE DE VIE MOYENNE PAR GÉNÉRATION -->
-              <div class="stage-card shrink-0 !p-3.5" style="height: 28%;">
-                <div class="flex items-center justify-between mb-1.5">
-                  <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--teal)]">Espérance de vie moyenne par génération</span>
-                  <span class="text-[11.5px] font-medium text-[var(--text-secondary)]" id="lifespanGenDelta">—</span>
-                </div>
-                <div class="svg-viewport" style="height: calc(100% - 24px); cursor: default;">
-                  <svg id="lifespanGenSvg" width="100%" height="100%"></svg>
+                <div class="liquid-glass-toggle is-icon-only" role="tablist" aria-label="Échelle">
+                  <button type="button" id="btn-season-scale-day" class="active" onclick="setSeasonScale('day')" title="Jours" aria-label="Jours">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <!-- SF Symbol: square.grid.3x3 (outline) -->
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round">
+                        <rect x="2.8" y="2.8" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="8.2" y="2.8" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="13.6" y="2.8" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="2.8" y="8.2" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="8.2" y="8.2" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="13.6" y="8.2" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="2.8" y="13.6" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="8.2" y="13.6" width="3.6" height="3.6" rx="0.9"/>
+                        <rect x="13.6" y="13.6" width="3.6" height="3.6" rx="0.9"/>
+                      </svg>
+                      <!-- SF Symbol: square.grid.3x3.fill -->
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <rect x="2.4" y="2.4" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="7.9" y="2.4" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="13.4" y="2.4" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="2.4" y="7.9" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="7.9" y="7.9" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="13.4" y="7.9" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="2.4" y="13.4" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="7.9" y="13.4" width="4.2" height="4.2" rx="1.15"/>
+                        <rect x="13.4" y="13.4" width="4.2" height="4.2" rx="1.15"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button type="button" id="btn-season-scale-month" onclick="setSeasonScale('month')" title="Mois" aria-label="Mois">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <!-- SF Symbol: square.grid.2x2 (outline) -->
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+                        <rect x="3" y="3" width="5.8" height="5.8" rx="1.5"/>
+                        <rect x="11.2" y="3" width="5.8" height="5.8" rx="1.5"/>
+                        <rect x="3" y="11.2" width="5.8" height="5.8" rx="1.5"/>
+                        <rect x="11.2" y="11.2" width="5.8" height="5.8" rx="1.5"/>
+                      </svg>
+                      <!-- SF Symbol: square.grid.2x2.fill -->
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <rect x="2.6" y="2.6" width="6.5" height="6.5" rx="1.8"/>
+                        <rect x="10.9" y="2.6" width="6.5" height="6.5" rx="1.8"/>
+                        <rect x="2.6" y="10.9" width="6.5" height="6.5" rx="1.8"/>
+                        <rect x="10.9" y="10.9" width="6.5" height="6.5" rx="1.8"/>
+                      </svg>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -3076,6 +3380,13 @@
               </div>
             </div>
 
+            <!-- VUE 17 : TEMPS FORTS (STYLE APPLE FORME / FITNESS) -->
+            <div id="ana-view-highlights" class="ana-subview hidden">
+              <div id="highlightsGrid" class="af-grid">
+                <!-- Peuplé dynamiquement par renderAnalysisHighlights() -->
+              </div>
+            </div>
+
                 </div><!-- /#analysis-push-inner -->
               </div><!-- /#analysis-push-body -->
             </div><!-- /#analysis-push-page -->
@@ -3103,6 +3414,25 @@
 
       <!-- Contenu défilant de l'inspecteur -->
       <div id="inspector-content" class="p-4 space-y-5 overflow-y-auto flex-1"></div>
+    </aside>
+
+    <!-- =================================================================== -->
+    <!-- PAGE FICHE INDIVIDUELLE PLEIN ÉCRAN (APPLE HEALTH PROFILE iOS 27)   -->
+    <!-- =================================================================== -->
+    <aside id="person-fiche-sheet" class="flex flex-col no-print overflow-hidden" aria-hidden="true">
+      <div class="fiche-floating-header shrink-0">
+        <button type="button" id="fiche-back-btn" onclick="handleFicheBack()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0 hidden" aria-label="Retour">
+          <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+        </button>
+        <div id="fiche-back-spacer" class="w-8 shrink-0" aria-hidden="true"></div>
+        <button type="button" onclick="closePersonFiche()" title="Fermer" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Fermer">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+        </button>
+      </div>
+
+      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none">
+        <!-- Peuplé dynamiquement par renderPersonFiche() -->
+      </div>
     </aside>
 
     <!-- =================================================================== -->
@@ -3274,7 +3604,7 @@
               </div>
               
               <div class="flex items-center justify-center gap-2">
-                <button type="button" onclick="document.getElementById('ocr-file-input').click()" class="px-3.5 py-1.5 rounded-[9px] bg-white dark:bg-[#2C2C2E] hairline-all text-[12px] font-medium shadow-2xs">Choisir un scan local</button>
+                <button type="button" onclick="document.getElementById('ocr-file-input').click()" class="px-3.5 py-1.5 rounded-[9px] bg-white dark:bg-[#1C1C1E] hairline-all text-[12px] font-medium shadow-2xs">Choisir un scan local</button>
               </div>
 
               <!-- Bouton Copier Principal Zéro-Clé -->
@@ -3598,20 +3928,25 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.6"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.60"></script>
+  <script src="app.js?v=2026.81"></script>
   <script>
+    var _launchShownAt = Date.now();
+    var _launchDismissScheduled = false;
     window.dismissAppLaunchScreen = function() {
       var el = document.getElementById('app-launch-screen');
-      if (!el || el.classList.contains('is-hidden')) return;
+      if (!el || el.classList.contains('is-hidden') || _launchDismissScheduled) return;
+      _launchDismissScheduled = true;
+      var elapsed = Date.now() - _launchShownAt;
+      var waitMs = Math.max(0, 1000 - elapsed);
       setTimeout(function() {
         if (!el || el.classList.contains('is-hidden')) return;
         el.classList.add('is-hidden');
         setTimeout(function() {
           if (el && el.parentNode) el.parentNode.removeChild(el);
         }, 900);
-      }, 180);
+      }, waitMs);
     };
-    setTimeout(window.dismissAppLaunchScreen, 2800);
+    setTimeout(window.dismissAppLaunchScreen, 3200);
 
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}

@@ -67,7 +67,7 @@ html.dark {
     --apple-gray-4: #3A3A3C;
     --apple-gray-5: #2C2C2E;
     --apple-gray-6: #1C1C1E;
-    --bg-app: #18181A;
+    --bg-app: #000000;
     --border-hairline: rgba(255, 255, 255, 0.08);
     --text-primary: #F5F5F7;
     --text-secondary: #98989D;
@@ -81,7 +81,7 @@ html.dark {
    ========================================================================== */
 
 :root {
-  --bg-app: #F8F8F6;          /* Blanc cassé uni doux et reposant */
+  --bg-app: #F2F2F7;          /* Apple HIG systemGroupedBackground (Clair) */
   --border-hairline: rgba(0, 0, 0, 0.08);
   --text-primary: #1D1D1F;
   --text-secondary: #86868B;
@@ -98,7 +98,7 @@ html.dark {
 }
 
 html.dark {
-  --bg-app: #18181A;          /* Sombre uni doux */
+  --bg-app: #000000;          /* Apple HIG systemGroupedBackground (OLED Sombre) */
   --border-hairline: rgba(255, 255, 255, 0.08);
   --text-primary: #F5F5F7;
   --text-secondary: #98989D;
@@ -1481,7 +1481,7 @@ html.dark .settings-section-header {
 }
 
 html.dark .settings-group-card {
-  background: #2C2C2E;
+  background: #1C1C1E;
 }
 
 .settings-group-divider {
@@ -3828,6 +3828,746 @@ html.dark .mobile-search-bar-close {
 }
 
 /* ==========================================================================
+   Vue Cockpit (#view-dashboard) — Apple HIG iOS 26/27 (Santé / Résumé)
+   - Canvas : systemGroupedBackground (#F2F2F7 / #000000)
+   - Cartes : secondarySystemGroupedBackground (#FFFFFF / #1C1C1E), sans ombre
+   - Typo   : Dynamic Type iOS (22px Title 2, 17px Body, 15px Subheadline, 13px Footnote, 12px Caption 1)
+   - Icônes : Badges squircle vibrants 32x32px (icône blanche) + séparateurs 0.5px alignés sous le texte
+   ========================================================================== */
+.cockpit-container {
+  max-width: 680px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+
+.cockpit-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cockpit-section-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+
+/* iOS Title 2 (22px Bold, 28px line-height) — titres de section Apple Santé */
+.cockpit-section-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  color: #000000;
+}
+
+html.dark .cockpit-section-title {
+  color: #FFFFFF;
+}
+
+/* iOS Body (17px Regular) — bouton d'action bleu Apple Santé */
+.cockpit-action-link {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: -0.024em;
+  color: var(--apple-blue);
+  background: transparent;
+  border: none;
+  padding: 0;
+  transition: opacity 0.15s ease;
+}
+
+.cockpit-action-link:active {
+  opacity: 0.45;
+}
+
+.cockpit-action-muted {
+  font-size: 15px;
+  line-height: 20px;
+  color: rgba(60, 60, 67, 0.60);
+}
+
+html.dark .cockpit-action-muted {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* iOS Subheadline (15px Regular) — secondaryLabel */
+.cockpit-section-meta {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: -0.016em;
+  color: rgba(60, 60, 67, 0.60);
+  font-variant-numeric: tabular-nums;
+}
+
+html.dark .cockpit-section-meta {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* Carte groupée iOS 26/27 : mate, squircle 26px, zéro ombre portée */
+.cockpit-card {
+  background: #FFFFFF;
+  border-radius: 26px;
+  corner-shape: squircle;
+  overflow: hidden;
+  box-shadow: none;
+}
+
+html.dark .cockpit-card {
+  background: #1C1C1E;
+}
+
+/* Ligne interactive >= 60px (confort tactile Apple HIG >= 44pt) */
+.cockpit-row {
+  position: relative;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+button.cockpit-row:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+html.dark button.cockpit-row:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Séparateur iOS natif 0.5px aligné sous le texte (16px + 32px icône + 12px gap = 60px) */
+.cockpit-row + .cockpit-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 60px;
+  right: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.22);
+  pointer-events: none;
+}
+
+html.dark .cockpit-row + .cockpit-row::before {
+  background: rgba(84, 84, 88, 0.65);
+}
+
+/* Badge icône iOS 26/27 : squircle plein vibrant 32x32px + icône blanche */
+.cockpit-row-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  corner-shape: squircle;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+}
+
+.cockpit-row-icon svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.1;
+}
+
+.cockpit-icon-blue   { background: var(--apple-blue); }
+.cockpit-icon-orange { background: var(--apple-orange); }
+.cockpit-icon-green  { background: var(--apple-green); }
+.cockpit-icon-red    { background: var(--apple-red); }
+.cockpit-icon-purple { background: var(--apple-purple); }
+.cockpit-icon-gray   { background: var(--apple-gray); }
+
+/* Typographie des lignes : Body 17px + Subheadline 15px / Footnote 13px */
+.cockpit-row-title {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: -0.024em;
+  color: #000000;
+}
+
+html.dark .cockpit-row-title {
+  color: #FFFFFF;
+}
+
+.cockpit-row-subtitle {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: -0.016em;
+  color: rgba(60, 60, 67, 0.60);
+  margin-top: 1px;
+}
+
+html.dark .cockpit-row-subtitle {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+.cockpit-row-time {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: rgba(60, 60, 67, 0.60);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+html.dark .cockpit-row-time {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* Capsule Sosa : iOS Caption 1 (12px Semibold) en vraie capsule */
+.cockpit-pill-sosa {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-orange);
+  background: rgba(255, 149, 0, 0.14);
+  flex-shrink: 0;
+}
+
+html.dark .cockpit-pill-sosa {
+  background: rgba(255, 159, 10, 0.18);
+}
+
+/* Chevron de divulgation SF Symbol (tertiaryLabel iOS) */
+.cockpit-chevron {
+  width: 14px;
+  height: 14px;
+  color: rgba(60, 60, 67, 0.30);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html.dark .cockpit-chevron {
+  color: rgba(235, 235, 245, 0.30);
+}
+
+/* Anneau Apple Santé (Avancement) */
+.cockpit-ring-wrap {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cockpit-ring-pct {
+  position: absolute;
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #000000;
+}
+
+html.dark .cockpit-ring-pct {
+  color: #FFFFFF;
+}
+
+.cockpit-ring-track {
+  stroke: rgba(120, 120, 128, 0.18);
+}
+
+html.dark .cockpit-ring-track {
+  stroke: rgba(120, 120, 128, 0.32);
+}
+
+.cockpit-ring-fill {
+  stroke: var(--apple-green);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not(.light) .cockpit-card {
+    background: #1C1C1E;
+  }
+  html:not(.light) .cockpit-section-title,
+  html:not(.light) .cockpit-row-title,
+  html:not(.light) .cockpit-ring-pct {
+    color: #FFFFFF;
+  }
+}
+
+/* ==========================================================================
+   Page Fiche Individuelle (#person-fiche-sheet) — Apple Health Profile iOS 27 LG
+   - Full Page Push droite -> gauche (#F2F2F7 / #000000)
+   - En-tête flottant minimaliste (Liquid Glass) + Avatar 86px Apple Santé
+   - Pilules d'action Liquid Glass + Groupes Inset (titres 13px uppercase)
+   - Cartes mates squircle 26px (#FFFFFF / #1C1C1E), séparateurs 0.5px, 0 ombre
+   ========================================================================== */
+#person-fiche-sheet {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 90 !important;
+  padding: 0 !important;
+  background: #F2F2F7 !important;
+  box-shadow: -18px 0 42px rgba(0, 0, 0, 0.14) !important;
+  transform: translate3d(100%, 0, 0) !important;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+              visibility 0s linear 0.42s !important;
+}
+
+html.dark #person-fiche-sheet {
+  background: #000000 !important;
+  box-shadow: -20px 0 54px rgba(0, 0, 0, 0.65) !important;
+}
+
+#person-fiche-sheet.is-open {
+  transform: translate3d(0, 0, 0) !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transition: transform 0.42s cubic-bezier(0.32, 0.72, 0, 1),
+              visibility 0s linear 0s !important;
+}
+
+.fiche-floating-header {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  left: 16px;
+  right: 16px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.fiche-floating-header button {
+  pointer-events: auto;
+}
+
+.fiche-sheet-body {
+  padding: calc(env(safe-area-inset-top, 0px) + 20px) 16px calc(env(safe-area-inset-bottom, 0px) + 52px) 16px;
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* En-tête Apple Health Profile : Avatar 86px + Nom Large Title + Pilules Liquid Glass */
+.fiche-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 4px 0 6px 0;
+}
+
+.fiche-avatar {
+  width: 86px;
+  height: 86px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  background: linear-gradient(180deg, #98989D 0%, #636366 100%);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.35);
+}
+
+.fiche-avatar-m { background: linear-gradient(180deg, #5AC8FA 0%, var(--apple-blue) 100%); }
+.fiche-avatar-f { background: linear-gradient(180deg, #DA8FFF 0%, var(--apple-purple) 100%); }
+
+.fiche-hero-name {
+  margin: 4px 0 0 0;
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: #000000;
+}
+
+html.dark .fiche-hero-name {
+  color: #FFFFFF;
+}
+
+.fiche-hero-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 15px;
+  line-height: 20px;
+  color: rgba(60, 60, 67, 0.60);
+  font-variant-numeric: tabular-nums;
+}
+
+html.dark .fiche-hero-meta {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* Pilules d'action Liquid Glass iOS 27 (fines, translucides, capsules) */
+.fiche-lg-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fiche-lg-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(0, 0, 0, 0.05);
+  color: var(--apple-blue);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: -0.016em;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+html.dark .fiche-lg-pill {
+  background: rgba(44, 44, 46, 0.68);
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.fiche-lg-pill:active {
+  transform: scale(0.96);
+}
+
+.fiche-lg-pill svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2;
+}
+
+/* Sections Inset Grouped façon Apple Health Profile (titres 13px uppercase Footnote) */
+.fiche-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fiche-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.fiche-group-title {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  text-transform: uppercase;
+  color: rgba(60, 60, 67, 0.60);
+}
+
+html.dark .fiche-group-title {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+.fiche-group-action {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--apple-blue);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.fiche-group-action:active {
+  opacity: 0.45;
+}
+
+/* Lignes Apple Health Profile : 52px min, icône 30px squircle, filet 0.5px aligné sous le texte */
+.fiche-row {
+  position: relative;
+  width: 100%;
+  min-height: 52px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+button.fiche-row:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+html.dark button.fiche-row:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.fiche-row + .fiche-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 58px;
+  right: 0;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.22);
+  pointer-events: none;
+}
+
+html.dark .fiche-row + .fiche-row::before {
+  background: rgba(84, 84, 88, 0.65);
+}
+
+.fiche-row.fiche-row-plain + .fiche-row.fiche-row-plain::before {
+  left: 16px;
+}
+
+.fiche-row-plain .cockpit-row-title {
+  font-weight: 400;
+}
+
+.fiche-row-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  corner-shape: squircle;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+}
+
+.fiche-row-icon svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.1;
+}
+
+.fiche-row-value {
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 400;
+  color: rgba(60, 60, 67, 0.60);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
+html.dark .fiche-row-value {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* Segmented Control Liquid Glass iOS 27 (vraie capsule ronde) */
+.fiche-segmented {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 9999px;
+  background: rgba(118, 118, 128, 0.12);
+  gap: 2px;
+}
+
+html.dark .fiche-segmented {
+  background: rgba(118, 118, 128, 0.26);
+}
+
+.fiche-seg-btn {
+  border: none;
+  background: transparent;
+  border-radius: 9999px;
+  padding: 6px 4px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: #000000;
+  cursor: pointer;
+  transition: background-color 0.18s ease, box-shadow 0.18s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.dark .fiche-seg-btn {
+  color: #FFFFFF;
+}
+
+.fiche-seg-btn.is-active {
+  background: #FFFFFF;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+html.dark .fiche-seg-btn.is-active {
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Pastilles de statut document / preuve */
+.fiche-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.fiche-dot-green  { background: var(--apple-green); }
+.fiche-dot-orange { background: var(--apple-orange); }
+.fiche-dot-red    { background: var(--apple-red); }
+.fiche-dot-gray   { background: var(--apple-gray); }
+
+.fiche-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.fiche-pill-green  { color: var(--apple-green);  background: rgba(52, 199, 89, 0.14); }
+.fiche-pill-orange { color: var(--apple-orange); background: rgba(255, 149, 0, 0.14); }
+.fiche-pill-red    { color: var(--apple-red);    background: rgba(255, 59, 48, 0.14); }
+
+html.dark .fiche-pill-green  { background: rgba(48, 209, 88, 0.18); }
+html.dark .fiche-pill-orange { background: rgba(255, 159, 10, 0.18); }
+html.dark .fiche-pill-red    { background: rgba(255, 69, 58, 0.18); }
+
+.fiche-delete-btn {
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--apple-gray);
+  cursor: pointer;
+  transition: color 0.14s ease;
+}
+
+.fiche-delete-btn:hover,
+.fiche-delete-btn:active {
+  color: var(--apple-red);
+}
+
+/* Formulaire inline dans une carte Fiche */
+.fiche-inline-form {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.22);
+}
+
+html.dark .fiche-inline-form {
+  border-bottom-color: rgba(84, 84, 88, 0.65);
+}
+
+.fiche-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  corner-shape: squircle;
+  border: none;
+  background: #F2F2F7;
+  color: #000000;
+  font-size: 15px;
+  line-height: 20px;
+  outline: none;
+}
+
+html.dark .fiche-input {
+  background: #2C2C2E;
+  color: #FFFFFF;
+}
+
+.fiche-notes-area {
+  width: 100%;
+  min-height: 96px;
+  padding: 14px 16px;
+  border: none;
+  background: transparent;
+  color: #000000;
+  font-size: 15px;
+  line-height: 22px;
+  resize: vertical;
+  outline: none;
+}
+
+html.dark .fiche-notes-area {
+  color: #FFFFFF;
+}
+
+.fiche-primary-btn {
+  padding: 8px 16px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-blue);
+  color: #FFFFFF;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fiche-cancel-btn {
+  padding: 8px 14px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: rgba(60, 60, 67, 0.60);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+html.dark .fiche-cancel-btn {
+  color: rgba(235, 235, 245, 0.60);
+}
+
+/* ==========================================================================
    Listes Groupées Apple Santé : Enquête (#enquete-pills-container) +
    Recherche / « Que veux tu chercher ? » / « A partir de qui? » (#search-pills-container)
    Fond OLED noir (#000000) + carte mate (#1C1C1E) sans bordure + filets en retrait (18px)
@@ -3864,6 +4604,156 @@ html.dark .mobile-search-bar-close {
   background: rgba(0, 0, 0, 0.08);
   pointer-events: none;
   z-index: 2;
+}
+
+/* ==========================================================================
+   Popovers Apple HIG iOS / macOS 27 Liquid Glass (.enquete-hig-popover)
+   ========================================================================== */
+.enquete-hig-info-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  text-align: left;
+  user-select: none;
+}
+
+.enquete-hig-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.07);
+  color: #86868B;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  outline: none;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Popovers désactivés sur les points colorés (uniquement sur les boutons i) */
+.enquete-dot-bubble {
+  display: none !important;
+}
+
+.enquete-hig-info-wrap.is-open .enquete-hig-info-btn {
+  background: #007AFF;
+  color: #FFFFFF;
+  transform: scale(1.06);
+}
+
+html.dark .enquete-hig-info-btn {
+  background: rgba(255, 255, 255, 0.14);
+  color: #AEAEB2;
+}
+
+html.dark .enquete-hig-info-wrap.is-open .enquete-hig-info-btn {
+  background: #0A84FF;
+  color: #FFFFFF;
+}
+
+.enquete-hig-popover {
+  pointer-events: none;
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  width: min(320px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 20px;
+  corner-shape: squircle;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.86) 0%, rgba(255, 255, 255, 0.68) 100%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%));
+  backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%));
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.96),
+              inset 0 -1px 1px rgba(0, 0, 0, 0.04),
+              0 18px 44px rgba(0, 0, 0, 0.14),
+              0 4px 12px rgba(0, 0, 0, 0.06);
+  color: #1D1D1F;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  opacity: 0;
+  transform: translate3d(-50%, 6px, 0) scale(0.96);
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1.06, 0.36, 1);
+}
+
+.enquete-hig-info-wrap.is-open .enquete-hig-popover {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
+.enquete-hig-popover-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.enquete-hig-popover-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.enquete-hig-popover-title {
+  display: block;
+  font-weight: 600;
+  color: #1D1D1F;
+  letter-spacing: -0.01em;
+}
+
+.enquete-hig-popover-desc {
+  display: block;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #6E6E73;
+  margin-top: 1px;
+}
+
+html.dark .enquete-hig-popover {
+  background: linear-gradient(145deg, rgba(44, 44, 48, 0.84) 0%, rgba(24, 24, 28, 0.74) 100%);
+  border-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.22),
+              inset 0 -1px 1px rgba(0, 0, 0, 0.45),
+              0 20px 50px rgba(0, 0, 0, 0.58),
+              0 4px 12px rgba(0, 0, 0, 0.32);
+  color: #F5F5F7;
+}
+
+html.dark .enquete-hig-popover-title {
+  color: #F5F5F7;
+}
+
+html.dark .enquete-hig-popover-desc {
+  color: #AEAEB2;
+}
+
+@media (max-width: 768px) {
+  .enquete-hig-info-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+  }
+
+  .enquete-hig-popover {
+    font-size: 14px;
+    padding: 16px 18px;
+  }
+
+  .enquete-hig-popover-desc {
+    font-size: 13px;
+  }
 }
 
 /* ==========================================================================
