@@ -16432,6 +16432,85 @@ function renderAnalysisOverviewMinis() {
   const ruralPct = ruTotal ? Math.round((ruralCnt / ruTotal) * 100) : 0;
   const urbanPct = ruTotal ? (100 - ruralPct) : 0;
 
+  // Carte synthèse Session / Arbre actif (tout en haut de la page Analyse)
+  const sessionCard = document.getElementById('analysisSessionCard');
+  if (sessionCard) {
+    const meta = (typeof getActiveTreeMeta === 'function') ? getActiveTreeMeta() : { id: 'default', name: 'Arbre principal' };
+    const treeName = meta.name || 'Arbre principal';
+    const allInds = (typeof db !== 'undefined' && Array.isArray(db.people) && db.people.length)
+      ? db.people
+      : ((typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length) ? db.individuals : A.nodes);
+    const totalPeopleCount = allInds.length;
+    const sosaNodesAll = A.nodes.filter(n => n.sosa !== null);
+    const sosaCount = sosaNodesAll.length;
+    const sosa1 = A.nodes.find(n => n.sosa === 1) || A.nodes[0];
+    const sosa1Name = sosa1 ? `${sosa1.firstName || ''} ${sosa1.lastName || ''}`.trim() : 'Non défini';
+
+    let totalEventsCount = 0;
+    if (typeof db !== 'undefined' && Array.isArray(db.events) && db.events.length) {
+      totalEventsCount = db.events.length;
+    } else {
+      allInds.forEach(p => { if (Array.isArray(p.events)) totalEventsCount += p.events.length; });
+    }
+    const totalSourcesCount = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources.length : 0;
+    const allYears = A.nodes.flatMap(n => [n.birthYear, n.deathYear]).filter(y => Number.isFinite(y) && y >= 1000 && y <= new Date().getFullYear());
+    const periodStr = allYears.length ? `${Math.min(...allYears)} – ${Math.max(...allYears)}` : 'Non daté';
+
+    // Métadonnées d'import / format de session
+    let importMeta = null;
+    try {
+      const key = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
+      const raw = localStorage.getItem(key) || localStorage.getItem('lignee_last_import_meta');
+      if (raw) importMeta = JSON.parse(raw);
+    } catch (_) {}
+    const expSettings = (typeof getExportSettings === 'function') ? getExportSettings() : { format: 'gedcom', version: '5.5.1' };
+    const defaultFormatLabel = expSettings.format === 'gedcom'
+      ? `GEDCOM ${expSettings.version}`
+      : (expSettings.version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${expSettings.version}`);
+    const fileTypeLabel = (importMeta && importMeta.type) ? importMeta.type : defaultFormatLabel;
+    const fileNameLabel = (importMeta && importMeta.fileName) ? importMeta.fileName : `${treeName} (Base locale SQLite)`;
+    const treeCount = (typeof availableTrees !== 'undefined' && Array.isArray(availableTrees)) ? availableTrees.length : 1;
+    const femaleCount = allInds.filter(p => p.sex === 'F').length;
+    const maleCount = allInds.filter(p => p.sex === 'M').length;
+
+    const kpis = [
+      { label: 'Personnes', value: totalPeopleCount.toLocaleString('fr-FR'), color: 'var(--blue)' },
+      { label: 'Ancêtres Sosa', value: sosaCount.toLocaleString('fr-FR'), color: 'var(--teal)' },
+      { label: 'Générations', value: `${A.maxGen}`, color: 'var(--indigo)' },
+      { label: 'Événements', value: totalEventsCount.toLocaleString('fr-FR'), color: 'var(--green)' },
+      { label: 'Communes', value: A.placesAgg.size.toLocaleString('fr-FR'), color: 'var(--amber)' },
+      { label: 'Sources', value: totalSourcesCount.toLocaleString('fr-FR'), color: 'var(--purple)' }
+    ];
+
+    sessionCard.innerHTML = `
+      <div class="flex items-center justify-between gap-2 mb-1.5">
+        <span class="platter-tag" style="color: var(--blue);">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;flex-shrink:0;"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+          Session active
+        </span>
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11.5px; font-weight: 600; color: var(--blue); background: var(--blue-soft); padding: 2px 9px; border-radius: 9999px; white-space: nowrap;">${fileTypeLabel}</span>
+      </div>
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; font-size: 16.5px; font-weight: 600; line-height: 1.26; letter-spacing: -0.02em; color: var(--text-primary); margin-bottom: 10px;">
+        ${treeName}${sosa1Name && sosa1Name !== 'Non défini' ? ` · Sosa 1 : ${sosa1Name}` : ''}
+      </div>
+      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-2.5" style="border-top: 0.5px solid var(--separator);">
+        ${kpis.map(k => `
+          <div class="flex flex-col min-w-0">
+            <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; color: ${k.color};">${k.value}</span>
+            <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11px; font-weight: 500; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${k.label}</span>
+          </div>
+        `).join('')}
+      </div>
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2.5 mt-2.5" style="border-top: 0.5px solid var(--separator); font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-secondary);">
+        <span><strong style="color: var(--text-primary); font-weight: 600;">Source :</strong> ${fileNameLabel}</span>
+        <span><strong style="color: var(--text-primary); font-weight: 600;">Période :</strong> ${periodStr}</span>
+        <span><strong style="color: var(--text-primary); font-weight: 600;">Répartition :</strong> ${maleCount} H · ${femaleCount} F</span>
+        <span><strong style="color: var(--text-primary); font-weight: 600;">Complétude :</strong> ${A.completenessPct} %</span>
+        ${treeCount > 1 ? `<span><strong style="color: var(--text-primary); font-weight: 600;">Sessions :</strong> ${treeCount} arbres</span>` : ''}
+      </div>
+    `;
+  }
+
   // Dynamic headlines for the 5 analytical overview categories + sub-cards
   setText('hlCatOrigins', `${totalPeople} individu${totalPeople > 1 ? 's' : ''} sur ${maxGenFound} génération${maxGenFound > 1 ? 's' : ''}${topPlace ? ` • Foyer principal : ${topPlace.short}` : ''}.`);
   setText('hlCatDemo', `${A.avgSiblings !== null ? `${String(A.avgSiblings).replace('.', ',')} enfant(s)/couple` : `${A.couples.length} couple(s)`}${cTotal > 0 ? ` • Pic de conceptions en ${fullMonths[cPeakIdx]}` : ''}.`);
@@ -17945,12 +18024,17 @@ function renderAnalysisTimelineStream() {
   const span = Math.max(20, maxYear - minYear);
   const stepYr = span > 260 ? 100 : 50;
   const xEnd = padL + chartW;
-  let gridHtml = `<line x1="${padL}" y1="${baseY}" x2="${xEnd}" y2="${baseY}" stroke="var(--separator)" stroke-width="1"/>`;
+  let gridHtml = `<line x1="${padL}" y1="${baseY}" x2="${xEnd}" y2="${baseY}" stroke="var(--chart-grid, rgba(142, 142, 147, 0.14))" stroke-width="1"/>`;
+  // Fines lignes horizontales discrètes façon Apple Santé (Heart Rate)
+  [0.5, 1].forEach(frac => {
+    const gy = baseY - frac * (chartH * 0.96);
+    gridHtml += `<line x1="${padL}" y1="${gy.toFixed(1)}" x2="${xEnd}" y2="${gy.toFixed(1)}" stroke="var(--chart-grid, rgba(142, 142, 147, 0.14))" stroke-width="1" stroke-dasharray="3 3"/>`;
+  });
   let lastLabelX = -999;
   for (let yr = minYear; yr <= 2000; yr += stepYr) {
     const x = padL + ((yr - minYear) / span) * chartW;
     const anchor = yr === minYear ? 'start' : 'middle';
-    gridHtml += `<line x1="${x.toFixed(1)}" y1="${padT - 10}" x2="${x.toFixed(1)}" y2="${baseY}" stroke="var(--separator)" stroke-opacity="0.55" stroke-width="1"/>`;
+    gridHtml += `<line x1="${x.toFixed(1)}" y1="${padT - 10}" x2="${x.toFixed(1)}" y2="${baseY}" stroke="var(--chart-grid, rgba(142, 142, 147, 0.14))" stroke-width="1"/>`;
     // Évite toute collision avec le label précédent ET avec "2026" à droite
     if (x <= xEnd - 48 && (x - lastLabelX >= 44 || yr === minYear)) {
       gridHtml += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" font-weight="500" fill="var(--text-tertiary)">${yr}</text>`;
@@ -17959,7 +18043,7 @@ function renderAnalysisTimelineStream() {
   }
   // 2026 en gras à l'extrême droite
   gridHtml += `
-    <line x1="${xEnd.toFixed(1)}" y1="${padT - 10}" x2="${xEnd.toFixed(1)}" y2="${baseY}" stroke="var(--separator)" stroke-opacity="0.55" stroke-width="1"/>
+    <line x1="${xEnd.toFixed(1)}" y1="${padT - 10}" x2="${xEnd.toFixed(1)}" y2="${baseY}" stroke="var(--chart-grid, rgba(142, 142, 147, 0.14))" stroke-width="1"/>
     <text x="${xEnd.toFixed(1)}" y="${H - 7}" text-anchor="end" font-size="11" font-weight="700" fill="var(--text-primary)">${maxYear}</text>
   `;
 
@@ -18942,6 +19026,12 @@ function renderAnalysisMap() {
 // 3. COMPLÉTUDE DE L'ARBRE (100 % LIVE)
 // -----------------------------------------------------------------------------
 let currentCompletenessBranch = 'all';
+let currentCompletenessGen = 'all'; // 'all' ou numéro de génération (1..maxGen)
+
+function selectCompletenessGen(genVal) {
+  currentCompletenessGen = genVal === 'all' ? 'all' : parseInt(genVal, 10);
+  renderAnalysisCompleteness();
+}
 
 function setCompletenessBranch(branch) {
   currentCompletenessBranch = (branch === 'paternal' || branch === 'maternal') ? branch : 'all';
@@ -18959,35 +19049,21 @@ function setCompletenessBranch(branch) {
   renderAnalysisCompleteness();
 }
 
-function computeCompletenessRingStats(A) {
-  const allPersons = (typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length)
-    ? db.individuals
-    : A.nodes;
-  const totalCount = allPersons.length;
-  const allEventsByPerson = new Map();
-  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
-    db.events.forEach(ev => {
-      if (!ev || !ev.person_id) return;
-      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
-      allEventsByPerson.get(ev.person_id).push(ev);
-    });
-  }
-
-  let identityCount = 0;
-  let datesCount = 0;
-  let placesCount = 0;
-
+function computeCompletenessStatsForList(list, allEventsByPerson, denominatorOverride = null) {
   const isCleanToken = (s) => {
     const t = String(s || '').trim();
     return t.length > 0 && !/^(\?+|inconnu[e]?|n\.?\s*n\.?|unknown)$/i.test(t);
   };
+  let identityCount = 0;
+  let datesCount = 0;
+  let placesCount = 0;
 
-  allPersons.forEach(p => {
+  list.forEach(p => {
     const fn = p.first_name !== undefined ? p.first_name : p.firstName;
     const ln = p.last_name !== undefined ? p.last_name : p.lastName;
     if (isCleanToken(fn) && isCleanToken(ln)) identityCount++;
 
-    const evs = allEventsByPerson.get(p.id) || p.events || [];
+    const evs = (allEventsByPerson && allEventsByPerson.get(p.id)) || p.events || [];
     const hasDate = !!(p.birthYear || p.deathYear) || evs.some(ev => {
       const t = (ev.type || '').toLowerCase();
       if (!/naiss|birth|bapt|dec|death|inhum|burial/.test(t)) return false;
@@ -19001,49 +19077,171 @@ function computeCompletenessRingStats(A) {
     if (hasPlace) placesCount++;
   });
 
+  const denom = denominatorOverride !== null ? denominatorOverride : list.length;
   return {
-    totalCount,
+    totalCount: denom,
     identityCount,
     datesCount,
     placesCount,
-    identityPct: totalCount ? Math.round((identityCount / totalCount) * 100) : 0,
-    datesPct: totalCount ? Math.round((datesCount / totalCount) * 100) : 0,
-    placesPct: totalCount ? Math.round((placesCount / totalCount) * 100) : 0,
+    identityPct: denom ? Math.min(100, Math.round((identityCount / denom) * 100)) : 0,
+    datesPct: denom ? Math.min(100, Math.round((datesCount / denom) * 100)) : 0,
+    placesPct: denom ? Math.min(100, Math.round((placesCount / denom) * 100)) : 0,
     isCleanToken
   };
 }
 
+function computeCompletenessRingStats(A) {
+  const allPersons = (typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length)
+    ? db.individuals
+    : A.nodes;
+  const allEventsByPerson = new Map();
+  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
+    db.events.forEach(ev => {
+      if (!ev || !ev.person_id) return;
+      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
+      allEventsByPerson.get(ev.person_id).push(ev);
+    });
+  }
+  return computeCompletenessStatsForList(allPersons, allEventsByPerson, null);
+}
+
+function renderMiniThreeRingsSvg(idPct, dtPct, plPct) {
+  const rings = [
+    { r: 15,   pct: idPct, col: '#FA114F', track: 'rgba(250, 17, 79, 0.22)' },
+    { r: 10.6, pct: dtPct, col: '#78E800', track: 'rgba(116, 232, 0, 0.22)' },
+    { r: 6.2,  pct: plPct, col: '#00D4F0', track: 'rgba(0, 212, 240, 0.22)' }
+  ];
+  const sw = 3.6;
+  const parts = rings.map(rg => {
+    const circ = 2 * Math.PI * rg.r;
+    const filled = rg.pct > 0 ? Math.max(1.2, (rg.pct / 100) * circ) : 0;
+    return `
+      <circle cx="19" cy="19" r="${rg.r}" fill="none" stroke="${rg.track}" stroke-width="${sw}"/>
+      ${filled > 0 ? `<circle cx="19" cy="19" r="${rg.r}" fill="none" stroke="${rg.col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${filled.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(-90 19 19)"/>` : ''}
+    `;
+  }).join('');
+  return `<svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">${parts}</svg>`;
+}
+
 function renderAnalysisCompleteness() {
   const A = computeTreeAnalytics();
+  const allEventsByPerson = new Map();
+  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
+    db.events.forEach(ev => {
+      if (!ev || !ev.person_id) return;
+      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
+      allEventsByPerson.get(ev.person_id).push(ev);
+    });
+  }
+
+  const globalStats = computeCompletenessRingStats(A);
+
+  // Calcule les 3 anneaux pour chaque génération G1..G(maxGen)
+  const sosaByNum = new Map();
+  A.nodes.forEach(n => {
+    if (n.sosa !== null && !sosaByNum.has(n.sosa)) sosaByNum.set(n.sosa, n);
+  });
+  const genRingItems = [];
+  for (let g = 1; g <= A.maxGen; g++) {
+    const start = Math.pow(2, g - 1);
+    const maxSlots = Math.pow(2, g - 1);
+    const genNodes = [];
+    for (let s = start; s < start + maxSlots; s++) {
+      const node = sosaByNum.get(s);
+      if (node) genNodes.push(node);
+    }
+    const st = computeCompletenessStatsForList(genNodes, allEventsByPerson, maxSlots);
+    genRingItems.push({ gen: g, label: `G${g}`, stats: st });
+  }
+
+  // Carrousel scrollable au-dessus des 3 grands anneaux (style Apple Forme)
+  const carouselEl = document.getElementById("completenessGenCarousel");
+  if (carouselEl) {
+    const allItems = [
+      { key: 'all', label: 'Tout', stats: globalStats },
+      ...genRingItems.map(item => ({ key: item.gen, label: item.label, stats: item.stats }))
+    ];
+    carouselEl.innerHTML = allItems.map(it => {
+      const isActive = (currentCompletenessGen === it.key);
+      return `
+        <button type="button" class="comp-gen-item${isActive ? ' active' : ''}" role="tab" aria-selected="${isActive ? 'true' : 'false'}"
+                onclick="selectCompletenessGen('${it.key}')">
+          <span class="comp-gen-lbl">${it.label}</span>
+          ${renderMiniThreeRingsSvg(it.stats.identityPct, it.stats.datesPct, it.stats.placesPct)}
+        </button>
+      `;
+    }).join('');
+  }
+
+  const activeGenItem = currentCompletenessGen === 'all'
+    ? null
+    : genRingItems.find(it => it.gen === currentCompletenessGen);
+  const activeStats = activeGenItem ? activeGenItem.stats : globalStats;
   const {
     totalCount, identityCount, datesCount, placesCount,
     identityPct, datesPct, placesPct, isCleanToken
-  } = computeCompletenessRingStats(A);
+  } = activeStats;
 
   const ringsSvg = document.getElementById("completenessActivityRings");
   if (ringsSvg) {
-    // Couleurs exactes demandées + piste vide à 20 % d'opacité de la même teinte
+    // Couleurs et dégradés angulaires exacts d'Apple Forme (Move Rouge->Rose, Exercise Vert->Lime, Stand Cyan->Aqua)
     const rings = [
-      { id: 'id', r: 86,   pct: identityPct, color: '#E5003A', track: 'rgba(229, 0, 58, 0.20)', delay: 0.08 },
-      { id: 'dt', r: 61.5, pct: datesPct,    color: '#58B800', track: 'rgba(88, 184, 0, 0.20)', delay: 0.18 },
-      { id: 'pl', r: 37,   pct: placesPct,   color: '#00A3C4', track: 'rgba(0, 163, 196, 0.20)', delay: 0.28 }
+      { id: 'id', r: 86,   pct: identityPct, startRgb: [250, 17, 79],  endRgb: [255, 46, 134], track: 'rgba(250, 17, 79, 0.22)',  delay: 0.08 },
+      { id: 'dt', r: 61.5, pct: datesPct,    startRgb: [96, 224, 0],   endRgb: [172, 255, 0],  track: 'rgba(116, 232, 0, 0.20)', delay: 0.18 },
+      { id: 'pl', r: 37,   pct: placesPct,   startRgb: [0, 184, 255],  endRgb: [0, 240, 216],  track: 'rgba(0, 212, 240, 0.20)', delay: 0.28 }
     ];
     const sw = 22;
-    const paths = rings.map(rg => {
-      const circ = 2 * Math.PI * rg.r;
-      const filled = Math.max(rg.pct > 0 ? 4 : 0, (rg.pct / 100) * circ);
-      const targetOffset = Math.max(0, circ - filled);
-      return `
-        <circle cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.track}" stroke-width="${sw}"/>
-        <circle class="comp-ring-progress" cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.color}" stroke-width="${sw}"
-                stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)} ${circ.toFixed(1)}"
-                stroke-dashoffset="${circ.toFixed(1)}" data-target-offset="${targetOffset.toFixed(1)}"
-                style="transition: stroke-dashoffset 1.05s cubic-bezier(0.22, 1, 0.36, 1) ${rg.delay}s;"
-                transform="rotate(-90 100 100)"/>
-      `;
-    }).join('');
+    const startRad = -Math.PI / 2;
 
-    ringsSvg.innerHTML = paths;
+    let defsHtml = '';
+    let ringsHtml = '';
+    rings.forEach(rg => {
+      const circ = 2 * Math.PI * rg.r;
+      const pct = Math.max(0, Math.min(100, rg.pct));
+      const filled = Math.max(pct > 0 ? 4 : 0, (pct / 100) * circ);
+      const targetOffset = Math.max(0, circ - filled);
+
+      // Masque animé qui révèle l'anneau dégradé dans le sens horaire à l'ouverture
+      defsHtml += `
+        <mask id="compAnimMask-${rg.id}">
+          <rect x="0" y="0" width="200" height="200" fill="#000000"/>
+          <circle class="comp-ring-progress" cx="100" cy="100" r="${rg.r}" fill="none" stroke="#FFFFFF" stroke-width="${sw + 2}"
+                  stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)} ${circ.toFixed(1)}"
+                  stroke-dashoffset="${circ.toFixed(1)}" data-target-offset="${targetOffset.toFixed(1)}"
+                  style="transition: stroke-dashoffset 1.05s cubic-bezier(0.22, 1, 0.36, 1) ${rg.delay}s;"
+                  transform="rotate(-90 100 100)"/>
+        </mask>
+      `;
+
+      // Segments angulaires pour le vrai dégradé conique Apple Forme le long du cercle
+      let segs = '';
+      if (pct > 0) {
+        const totalRad = (pct / 100) * Math.PI * 2;
+        const steps = Math.max(16, Math.round((pct / 100) * 36));
+        for (let i = 0; i < steps; i++) {
+          const t0 = i / steps;
+          const t1 = Math.min(1, (i + 1.15) / steps);
+          const a0 = startRad + t0 * totalRad;
+          const a1 = startRad + t1 * totalRad;
+          const x0 = (100 + rg.r * Math.cos(a0)).toFixed(2);
+          const y0 = (100 + rg.r * Math.sin(a0)).toFixed(2);
+          const x1 = (100 + rg.r * Math.cos(a1)).toFixed(2);
+          const y1 = (100 + rg.r * Math.sin(a1)).toFixed(2);
+          const rC = Math.round(rg.startRgb[0] + (rg.endRgb[0] - rg.startRgb[0]) * t0);
+          const gC = Math.round(rg.startRgb[1] + (rg.endRgb[1] - rg.startRgb[1]) * t0);
+          const bC = Math.round(rg.startRgb[2] + (rg.endRgb[2] - rg.startRgb[2]) * t0);
+          const cap = (i === 0 || i === steps - 1) ? 'round' : 'butt';
+          segs += `<path d="M ${x0} ${y0} A ${rg.r} ${rg.r} 0 0 1 ${x1} ${y1}" fill="none" stroke="rgb(${rC},${gC},${bC})" stroke-width="${sw}" stroke-linecap="${cap}"/>`;
+        }
+      }
+
+      ringsHtml += `
+        <circle cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.track}" stroke-width="${sw}"/>
+        <g mask="url(#compAnimMask-${rg.id})">${segs}</g>
+      `;
+    });
+
+    ringsSvg.innerHTML = `<defs>${defsHtml}</defs>${ringsHtml}`;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         ringsSvg.querySelectorAll('.comp-ring-progress').forEach(circle => {
@@ -19056,9 +19254,9 @@ function renderAnalysisCompleteness() {
   const kpisEl = document.getElementById("completenessRingsKpis");
   if (kpisEl) {
     const rows = [
-      { label: 'Identité trouvée', sub: 'Nom & Prénom', pct: identityPct, count: identityCount, color: '#E5003A' },
-      { label: 'Dates renseignées', sub: 'Naissance & Décès', pct: datesPct, count: datesCount, color: '#58B800' },
-      { label: 'Lieux renseignés', sub: 'Communes', pct: placesPct, count: placesCount, color: '#00A3C4' }
+      { label: 'Identité trouvée', sub: 'Nom & Prénom', pct: identityPct, count: identityCount, color: '#FA114F' },
+      { label: 'Dates renseignées', sub: 'Naissance & Décès', pct: datesPct, count: datesCount, color: '#78E800' },
+      { label: 'Lieux renseignés', sub: 'Communes', pct: placesPct, count: placesCount, color: '#00D4F0' }
     ];
     kpisEl.innerHTML = rows.map((row, idx) => `
       <div class="flex items-center justify-between gap-3 py-2.5" style="${idx > 0 ? 'border-top: 0.5px solid var(--separator);' : ''}">
@@ -21750,6 +21948,7 @@ window.jumpMapYear = jumpMapYear;
 window.setMapCityFilter = setMapCityFilter;
 window.renderAnalysisCompleteness = renderAnalysisCompleteness;
 window.setCompletenessBranch = setCompletenessBranch;
+window.selectCompletenessGen = selectCompletenessGen;
 window.renderAnalysisSeasons = renderAnalysisSeasons;
 window.setSeasonType = setSeasonType;
 window.setSeasonScale = setSeasonScale;

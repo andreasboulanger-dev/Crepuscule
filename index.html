@@ -1298,7 +1298,7 @@
               --text-secondary: #6E6E73;
               --text-tertiary: #8E8E93;
               --separator: #E5E5EA;
-              --chart-grid: rgba(142, 142, 147, 0.20);
+              --chart-grid: rgba(142, 142, 147, 0.14);
               /* Tokens système SwiftUI iOS 26/27 (Light Mode sRGB fallback) */
               --red: #FF383C;
               --amber: #FF8D28;
@@ -1337,7 +1337,7 @@
               --text-secondary: #8E8E93;
               --text-tertiary: #636366;
               --separator: #38383A;
-              --chart-grid: rgba(142, 142, 147, 0.22);
+              --chart-grid: rgba(142, 142, 147, 0.16);
               /* Tokens système SwiftUI iOS 26/27 (Dark OLED sRGB fallback) */
               --red: #FF4245;
               --amber: #FF9230;
@@ -1521,10 +1521,11 @@
             }
             .apple-hig-scope #ana-view-overview .platter-headline,
             .apple-hig-scope [id^="ana-view-cat-"] .platter-headline {
-              font-size: 14.5px;
-              font-weight: 500;
-              line-height: 1.34;
-              letter-spacing: -0.015em;
+              font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+              font-size: 16.5px;
+              font-weight: 600;
+              line-height: 1.26;
+              letter-spacing: -0.02em;
               color: var(--text-primary);
               margin: 0;
               display: -webkit-box;
@@ -1543,23 +1544,33 @@
               flex: 1 1 0%;
               min-height: 0;
               height: auto;
+              border-top: 0.5px solid var(--separator);
+              padding-top: 8px;
+            }
+            .apple-hig-scope .stage-card > .ah-card-head + .svg-viewport,
+            .apple-hig-scope .stage-card > .ah-card-head + .w-full {
+              border-top: 0.5px solid var(--separator);
+              padding-top: 10px;
             }
             .apple-hig-scope .platter {
               background: var(--card);
-              border-radius: 26px;
+              border-radius: 20px;
               corner-shape: squircle;
               padding: 16px;
-              box-shadow: var(--shadow);
+              box-shadow: none;
               cursor: pointer;
-              transition: transform 0.2s ease, box-shadow 0.2s ease;
+              transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
               display: flex;
               flex-direction: column;
               justify-content: space-between;
-              border: 1px solid var(--separator);
+              border: none;
             }
             .apple-hig-scope .platter:hover {
-              transform: translateY(-2px);
-              box-shadow: 0 10px 28px rgba(0,0,0,0.08);
+              transform: none;
+              box-shadow: none;
+            }
+            .apple-hig-scope .platter:active {
+              transform: scale(0.98);
             }
             .apple-hig-scope .platter-header {
               display: flex;
@@ -1567,28 +1578,47 @@
               align-items: center;
               margin-bottom: 5px;
             }
+            .apple-hig-scope .platter-header > span:last-child,
+            .apple-hig-scope .af-card-chevron {
+              font-size: 21px;
+              font-weight: 600;
+              line-height: 1;
+              color: var(--text-tertiary);
+              flex-shrink: 0;
+              margin-left: 8px;
+              transform: translateY(-0.5px);
+            }
             .apple-hig-scope .platter-tag {
-              font-size: 15px;
+              display: inline-flex;
+              align-items: center;
+              gap: 6px;
+              font-size: 14px;
               font-weight: 600;
               text-transform: none;
-              letter-spacing: -0.015em;
+              letter-spacing: -0.01em;
               line-height: 1.25;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
               min-width: 0;
             }
+            .apple-hig-scope .platter-tag svg {
+              width: 14px;
+              height: 14px;
+              stroke-width: 2.35;
+              flex-shrink: 0;
+            }
             .apple-hig-scope .ah-card-head {
               display: flex;
               flex-direction: column;
-              gap: 2px;
+              gap: 3px;
               margin-bottom: 12px;
               min-width: 0;
             }
             .apple-hig-scope .ah-card-title {
-              font-size: 15px;
+              font-size: 14px;
               font-weight: 600;
-              letter-spacing: -0.015em;
+              letter-spacing: -0.01em;
               line-height: 1.25;
               white-space: nowrap;
               overflow: hidden;
@@ -1596,11 +1626,12 @@
               margin: 0;
             }
             .apple-hig-scope .ah-card-desc {
-              font-size: 13.5px;
-              font-weight: 400;
-              line-height: 1.35;
-              letter-spacing: -0.01em;
-              color: var(--text-secondary);
+              font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+              font-size: 15.5px;
+              font-weight: 600;
+              line-height: 1.28;
+              letter-spacing: -0.02em;
+              color: var(--text-primary);
               margin: 0;
             }
             .apple-hig-scope .platter-headline {
@@ -1644,13 +1675,13 @@
             }
             .apple-hig-scope .stage-card {
               background: var(--card);
-              border-radius: 26px;
+              border-radius: 20px;
               corner-shape: squircle;
               padding: 16px;
-              box-shadow: var(--shadow);
+              box-shadow: none;
               position: relative;
               overflow: hidden;
-              border: 1px solid var(--separator);
+              border: none;
             }
             .apple-hig-scope .svg-viewport {
               width: 100%;
@@ -2369,7 +2400,10 @@
               border-bottom-color: rgba(60, 60, 67, 0.16);
             }
             .dark .apple-hig-scope .analysis-push-page.is-chart-hero-page {
-              background: #0D0D0F;
+              background: #161618;
+            }
+            .dark .apple-hig-scope .analysis-push-page.is-chart-hero-page .stage-card {
+              background: #242426;
             }
             .dark .apple-hig-scope .analysis-push-page.is-chart-hero-page.is-scrolled .analysis-push-header {
               background: rgba(0, 0, 0, 0.72);
@@ -2531,6 +2565,56 @@
                 rgba(56, 189, 248, 0.42) 3px,
                 rgba(56, 189, 248, 0.42) 6px
               );
+            }
+            /* Carrousel Apple Forme des mini 3-anneaux par génération (au-dessus des grands anneaux) */
+            .apple-hig-scope .comp-gen-carousel {
+              display: flex;
+              align-items: center;
+              gap: 10px;
+              overflow-x: auto;
+              overflow-y: hidden;
+              -webkit-overflow-scrolling: touch;
+              scrollbar-width: none;
+              padding: 2px 4px 8px;
+              margin-bottom: 6px;
+            }
+            .apple-hig-scope .comp-gen-carousel::-webkit-scrollbar { display: none; }
+            .apple-hig-scope .comp-gen-item {
+              flex: 0 0 auto;
+              display: flex;
+              flex-direction: column;
+              align-items: center;
+              gap: 4px;
+              padding: 5px 7px 6px;
+              border-radius: 14px;
+              border: none;
+              background: transparent;
+              cursor: pointer;
+              transition: background 0.18s ease, transform 0.16s ease;
+            }
+            .apple-hig-scope .comp-gen-item:active {
+              transform: scale(0.94);
+            }
+            .apple-hig-scope .comp-gen-item.active {
+              background: rgba(120, 120, 128, 0.14);
+            }
+            .dark .apple-hig-scope .comp-gen-item.active {
+              background: rgba(255, 255, 255, 0.12);
+            }
+            .apple-hig-scope .comp-gen-lbl {
+              font-family: 'SF Pro Text', -apple-system, sans-serif;
+              font-variant-numeric: tabular-nums;
+              font-size: 11px;
+              font-weight: 600;
+              line-height: 1;
+              padding: 2px 6px;
+              border-radius: 9999px;
+              color: var(--text-secondary);
+            }
+            .apple-hig-scope .comp-gen-item.active .comp-gen-lbl {
+              background: #FA114F;
+              color: #FFFFFF;
+              font-weight: 700;
             }
             .apple-hig-scope .analysis-push-inner {
               width: 100%;
@@ -2719,11 +2803,11 @@
             }
             .apple-hig-scope .af-card {
               background: var(--card);
-              border-radius: 24px;
+              border-radius: 20px;
               corner-shape: squircle;
               padding: 15px 15px 14px;
-              border: 1px solid var(--separator);
-              box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+              border: none;
+              box-shadow: none;
               display: flex;
               flex-direction: column;
               justify-content: space-between;
@@ -2735,7 +2819,7 @@
             }
             .dark .apple-hig-scope .af-card {
               box-shadow: none;
-              border-color: rgba(255, 255, 255, 0.06);
+              border: none;
             }
             .apple-hig-scope .af-card.af-clickable {
               cursor: pointer;
@@ -2903,17 +2987,22 @@
           </style>
 
           <div id="analysis-hig-container" class="apple-hig-scope max-w-6xl mx-auto space-y-5 pb-20">
-            <!-- VUE D'ENSEMBLE PRINCIPALE (LES 5 CATÉGORIES APPLE HEALTH) -->
-            <div id="ana-view-overview" class="ana-subview space-y-6">
+            <!-- VUE D'ENSEMBLE PRINCIPALE (LES CATÉGORIES APPLE HEALTH) -->
+            <div id="ana-view-overview" class="ana-subview space-y-4">
 
-              <!-- GRILLE DES 5 CARTES DE CATÉGORIES -->
+              <!-- CARTE SYNTHÈSE SESSION / ARBRE ACTIF (TOUT EN HAUT) -->
+              <div id="analysisSessionCard" class="stage-card">
+                <!-- Peuplé dynamiquement par renderAnalysisOverviewMinis() -->
+              </div>
+
+              <!-- GRILLE DES 8 CARTES DE CATÉGORIES -->
               <div class="overview-grid">
 
                 <!-- Catégorie 1: Origines & Mobilité -->
                 <div class="platter" onclick="switchAnalysisSubView('cat-origins')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--teal);">Origines & Mobilité</span>
+                      <span class="platter-tag" style="color: var(--teal);"><i data-lucide="compass"></i>Origines & Mobilité</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatOrigins">Trajectoires géographiques et chronologiques de votre arbre.</p>
@@ -2925,7 +3014,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-demo')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--green);">Démographie & Famille</span>
+                      <span class="platter-tag" style="color: var(--green);"><i data-lucide="users"></i>Démographie & Famille</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatDemo">Cycles de fécondité, taille des fratries et saisonnalité des naissances.</p>
@@ -2937,7 +3026,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-society')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--purple);">Société & Culture</span>
+                      <span class="platter-tag" style="color: var(--purple);"><i data-lucide="briefcase"></i>Société & Culture</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatSociety">Professions recensées, signatures d'actes et prénoms transmis.</p>
@@ -2949,7 +3038,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-health')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--pink);">Santé & Épreuves</span>
+                      <span class="platter-tag" style="color: var(--pink);"><i data-lucide="heart"></i>Santé & Épreuves</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatHealth">Longévité constatée et passage des grands conflits historiques.</p>
@@ -2961,7 +3050,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-compare')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--amber);">Comparaisons & Preuves</span>
+                      <span class="platter-tag" style="color: var(--amber);"><i data-lucide="scale"></i>Comparaisons & Preuves</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatCompare">Duel des lignées, comparatif national et fiabilité des sources.</p>
@@ -2973,7 +3062,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-constellation')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--indigo);">Constellation</span>
+                      <span class="platter-tag" style="color: var(--indigo);"><i data-lucide="sparkles"></i>Constellation</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Cartographie radiale des liens familiaux s'étendant dans toutes les directions vers l'inconnu.</p>
@@ -2985,7 +3074,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('cat-territories')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--blue);">Territoires & Cartes</span>
+                      <span class="platter-tag" style="color: var(--blue);"><i data-lucide="map"></i>Territoires & Cartes</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Carte interactive des foyers familiaux, répertoire des communes et trajets migratoires.</p>
@@ -2997,7 +3086,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('highlights')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--red);">Temps forts</span>
+                      <span class="platter-tag" style="color: var(--red);"><i data-lucide="flame"></i>Temps forts</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlCatHighlights">Records et faits marquants calculés en direct sur votre arbre.</p>
@@ -3030,7 +3119,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('timeline')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-orig-1);">Chronologie des Vies</span>
+                      <span class="platter-tag" style="color: var(--c-orig-1);"><i data-lucide="clock"></i>Chronologie des Vies</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlTimeline">Frise des contemporains et durée de vie dans votre arbre.</p>
@@ -3041,7 +3130,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('timeline-stream')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-orig-2);">Ancêtres en vie</span>
+                      <span class="platter-tag" style="color: var(--c-orig-2);"><i data-lucide="activity"></i>Ancêtres en vie</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlTimeline2">Aires empilées montrant l'apogée de votre arbre par époque.</p>
@@ -3052,7 +3141,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('map')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-orig-2);">Carte des Migrations</span>
+                      <span class="platter-tag" style="color: var(--c-orig-2);"><i data-lucide="route"></i>Carte des Migrations</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlMap">Foyers régionaux et flux migratoires issus de vos actes.</p>
@@ -3063,7 +3152,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('completeness')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-orig-3);">Complétude de l'Arbre</span>
+                      <span class="platter-tag" style="color: var(--c-orig-3);"><i data-lucide="target"></i>Complétude de l'Arbre</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlComplete">Ancêtres Sosa identifiés par génération avec anneaux d'activité.</p>
@@ -3080,7 +3169,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('seasons')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-demo-1);">Calendrier Saisonnier</span>
+                      <span class="platter-tag" style="color: var(--c-demo-1);"><i data-lucide="calendar"></i>Calendrier Saisonnier</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlSeasons">Saisonnalité des conceptions & naissances par mois et par jour.</p>
@@ -3091,7 +3180,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('parenthood')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-demo-2);">Âge au Premier Enfant</span>
+                      <span class="platter-tag" style="color: var(--c-demo-2);"><i data-lucide="baby"></i>Âge au Premier Enfant</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlParenthood">Évolution de l'âge des parents à la naissance du premier enfant.</p>
@@ -3102,7 +3191,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('siblings')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-demo-3);">Pyramide des Fratries</span>
+                      <span class="platter-tag" style="color: var(--c-demo-3);"><i data-lucide="bar-chart-3"></i>Pyramide des Fratries</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlSiblings">Taille moyenne des fratries par époque dans votre arbre.</p>
@@ -3113,7 +3202,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('demo')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-demo-4);">Démographie & Unions</span>
+                      <span class="platter-tag" style="color: var(--c-demo-4);"><i data-lucide="heart-handshake"></i>Démographie & Unions</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlDemo">Saisonnalité des mariages, écarts d'âge et mobilité sociale.</p>
@@ -3130,7 +3219,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('occupations')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-soc-1);">Métiers & Activités</span>
+                      <span class="platter-tag" style="color: var(--c-soc-1);"><i data-lucide="hammer"></i>Métiers & Activités</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlOcc">Répartition des professions renseignées dans votre arbre.</p>
@@ -3141,7 +3230,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('literacy')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-soc-2);">Signatures & Époque</span>
+                      <span class="platter-tag" style="color: var(--c-soc-2);"><i data-lucide="pen-tool"></i>Signatures & Époque</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlLit">Progression des signatures relevées dans les actes.</p>
@@ -3152,7 +3241,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('names')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-soc-3);">Prénoms & Patronymes</span>
+                      <span class="platter-tag" style="color: var(--c-soc-3);"><i data-lucide="tag"></i>Prénoms & Patronymes</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlNames">Fréquence et transmission des prénoms et patronymes.</p>
@@ -3169,7 +3258,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('longevity')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-hlth-1);">Longévité & Décès</span>
+                      <span class="platter-tag" style="color: var(--c-hlth-1);"><i data-lucide="heart-pulse"></i>Longévité & Décès</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlLong">Répartition des âges au décès et espérance adulte.</p>
@@ -3180,7 +3269,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('history')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-hlth-2);">Conflits & Crises</span>
+                      <span class="platter-tag" style="color: var(--c-hlth-2);"><i data-lucide="shield"></i>Conflits & Crises</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlHist">Ancêtres mobilisables (1870, 14–18, 39–45) et ruralité.</p>
@@ -3197,7 +3286,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('lineages')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-cmp-1);">Duel des Lignées</span>
+                      <span class="platter-tag" style="color: var(--c-cmp-1);"><i data-lucide="arrow-left-right"></i>Duel des Lignées</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlLineages">Comparaison des branches paternelle et maternelle.</p>
@@ -3208,7 +3297,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('benchmark')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-cmp-2);">Famille vs Moyenne France</span>
+                      <span class="platter-tag" style="color: var(--c-cmp-2);"><i data-lucide="trending-up"></i>Famille vs Moyenne France</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlBench">Votre arbre comparé aux moyennes nationales INED/INSEE.</p>
@@ -3219,7 +3308,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('sources')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-cmp-3);">Fiabilité des Sources</span>
+                      <span class="platter-tag" style="color: var(--c-cmp-3);"><i data-lucide="shield-check"></i>Fiabilité des Sources</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline" id="hlSources">Niveau de preuve documentaire de vos événements.</p>
@@ -3236,7 +3325,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('palette')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-const-1);">Palette</span>
+                      <span class="platter-tag" style="color: var(--c-const-1);"><i data-lucide="layout-grid"></i>Palette</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Une vue large de votre famille étendue.</p>
@@ -3253,7 +3342,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('territories-map')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-1);">Carte Interactive & Foyers</span>
+                      <span class="platter-tag" style="color: var(--c-terr-1);"><i data-lucide="map-pin"></i>Carte Interactive & Foyers</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Carte géographique réelle (style Apple Plans) avec repères d'actes et trajets.</p>
@@ -3265,7 +3354,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('territories-places')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-2);">Répertoire des Communes</span>
+                      <span class="platter-tag" style="color: var(--c-terr-2);"><i data-lucide="building-2"></i>Répertoire des Communes</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Inventaire détaillé des communes, périodes couvertes et répartition des actes.</p>
@@ -3277,7 +3366,7 @@
                 <div class="platter" onclick="switchAnalysisSubView('map')">
                   <div>
                     <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-3);">Flux Migratoires (France)</span>
+                      <span class="platter-tag" style="color: var(--c-terr-3);"><i data-lucide="map"></i>Flux Migratoires (France)</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
                     <p class="platter-headline">Évolution des implantations régionales avec curseur temporel et époques.</p>
@@ -3459,14 +3548,19 @@
             <!-- VUE COMPLÉTUDE (APPLE FITNESS ANNEAUX D'ACTIVITÉ EN HAUT + GRAPHES DÉTAILLÉS EN DESSOUS) -->
             <div id="ana-view-completeness" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
 
-              <!-- BANDE HÉROÏQUE BLANCHE : ANNEAUX D'ACTIVITÉ APPLE HEALTH / FORME -->
+              <!-- BANDE HÉROÏQUE BLANCHE : CARROUSEL GÉNÉRATIONS + ANNEAUX D'ACTIVITÉ APPLE FORME -->
               <div class="ah-chart-hero-band">
-                <div class="max-w-4xl mx-auto flex flex-col md:flex-row items-center justify-center gap-6 md:gap-10 py-1">
-                  <div class="shrink-0 flex items-center justify-center">
-                    <svg id="completenessActivityRings" width="184" height="184" viewBox="0 0 200 200" aria-label="Anneaux de complétude de l'arbre"></svg>
-                  </div>
-                  <div id="completenessRingsKpis" class="w-full max-w-sm flex flex-col">
-                    <!-- Peuplé dynamiquement par renderAnalysisCompleteness() -->
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <!-- CARROUSEL HORIZONTAL SCROLLABLE DE MINI 3-ANNEAUX PAR GÉNÉRATION -->
+                  <div id="completenessGenCarousel" class="comp-gen-carousel" role="tablist" aria-label="Complétude par génération"></div>
+
+                  <div class="flex flex-col md:flex-row items-center justify-center gap-6 md:gap-10 py-1">
+                    <div class="shrink-0 flex items-center justify-center">
+                      <svg id="completenessActivityRings" width="184" height="184" viewBox="0 0 200 200" aria-label="Anneaux de complétude de l'arbre"></svg>
+                    </div>
+                    <div id="completenessRingsKpis" class="w-full max-w-sm flex flex-col">
+                      <!-- Peuplé dynamiquement par renderAnalysisCompleteness() -->
+                    </div>
                   </div>
                 </div>
               </div>
@@ -4630,7 +4724,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.9"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.157"></script>
+  <script src="app.js?v=2026.161"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
