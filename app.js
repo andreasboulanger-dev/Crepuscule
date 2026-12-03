@@ -791,6 +791,7 @@ function getNavStateLabel(state) {
     'cat-territories': "Territoires & Cartes",
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
+    session: "Session active",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -5559,9 +5560,17 @@ function handleGedcomFileSelect(e) {
     const trimmed = typeof content === 'string' ? content.replace(/^\uFEFF/, '').trim() : '';
     if (isJson || trimmed.startsWith('{') || trimmed.startsWith('[')) {
       await handleJsonImportText(content);
+      try {
+        const metaKey = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
+        localStorage.setItem(metaKey, JSON.stringify({ fileName: file.name || 'import.json', type: 'JSON', importedAt: new Date().toISOString() }));
+      } catch (_) {}
     } else {
       const imported = GedcomEngine.importFromGedcom(content);
       if (imported.people && imported.people.length > 0) {
+        try {
+          const metaKey = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
+          localStorage.setItem(metaKey, JSON.stringify({ fileName: file.name || 'import.ged', type: `GEDCOM ${imported.detectedVersion || '5.5.1'}`.trim(), importedAt: new Date().toISOString() }));
+        } catch (_) {}
         db.people = imported.people;
         if (Array.isArray(imported.sources) && imported.sources.length > 0) {
           db.sources = imported.sources;
@@ -15906,7 +15915,7 @@ const ALL_ANALYSIS_VIEWS = [
   'timeline', 'timeline-stream', 'map', 'completeness', 'seasons', 'names',
   'parenthood', 'occupations', 'literacy', 'longevity', 'sedentarity',
   'siblings', 'sources', 'lineages', 'demo', 'history', 'benchmark', 'palette', 'highlights',
-  'territories-map', 'territories-places'
+  'territories-map', 'territories-places', 'session'
 ];
 
 const SUBVIEW_TO_CATEGORY = {
@@ -15948,6 +15957,7 @@ function updateAnalysisToolbarTitle(subView) {
     'cat-territories': "Territoires & Cartes",
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
+    session: "Session active",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -15994,6 +16004,7 @@ function getAnalysisViewTitle(sv) {
     'cat-territories': "Territoires & Cartes",
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
+    session: "Session active",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -16205,9 +16216,10 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
     const isCompleteness = subView === 'completeness';
     const isSeasons = subView === 'seasons';
     const isMap = subView === 'map';
+    const isSession = subView === 'session';
     const isNoScrollFit = isPalette || isParenthood;
-    const isFullWidth = isPalette || isTimeline || isTimelineStream || isSeasons || isMap || isCompleteness;
-    const isChartHeroPage = isTimeline || isTimelineStream || isSeasons || isPalette || isMap || isCompleteness;
+    const isFullWidth = isPalette || isTimeline || isTimelineStream || isSeasons || isMap || isCompleteness || isSession;
+    const isChartHeroPage = isTimeline || isTimelineStream || isSeasons || isPalette || isMap || isCompleteness || isSession;
     const isFullChartBg = isPalette;
 
     if (isMap && prevSubView !== 'map') {
@@ -16303,6 +16315,8 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
     requestAnimationFrame(() => renderAnalysisPalette());
   } else if (subView === 'highlights') {
     renderAnalysisHighlights();
+  } else if (subView === 'session') {
+    renderAnalysisSessionDetail();
   } else if (subView === 'territories-map') {
     if (typeof MapEngine !== 'undefined') {
       MapEngine.init('leaflet-map-container');
@@ -16373,6 +16387,192 @@ function updateTimelineYear(val) {
   renderAnalysisTimeline();
 }
 
+function computeAnalysisSessionStats(A) {
+  const meta = (typeof getActiveTreeMeta === 'function') ? getActiveTreeMeta() : { id: 'default', name: 'Arbre principal' };
+  const treeName = meta.name || 'Arbre principal';
+  const allInds = (typeof db !== 'undefined' && Array.isArray(db.people) && db.people.length)
+    ? db.people
+    : ((typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length) ? db.individuals : A.nodes);
+  const totalPeopleCount = allInds.length;
+  const sosaCount = A.nodes.filter(n => n.sosa !== null).length;
+  const collateralsCount = Math.max(0, totalPeopleCount - sosaCount);
+  const sosa1 = A.nodes.find(n => n.sosa === 1) || A.nodes[0];
+  const sosa1Name = sosa1 ? `${sosa1.firstName || ''} ${sosa1.lastName || ''}`.trim() : 'Non défini';
+
+  let totalEventsCount = 0;
+  if (typeof db !== 'undefined' && Array.isArray(db.events) && db.events.length) {
+    totalEventsCount = db.events.length;
+  } else {
+    allInds.forEach(p => { if (Array.isArray(p.events)) totalEventsCount += p.events.length; });
+  }
+  const totalSourcesCount = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources.length : 0;
+  const totalEdgesCount = (typeof db !== 'undefined' && Array.isArray(db.edges)) ? db.edges.length : A.couples.length;
+  const totalPlacesCount = A.placesAgg.size;
+  const geocodedPlacesCount = Array.from(A.placesAgg.values()).filter(h => h.x !== null && h.y !== null).length;
+  const notesCount = allInds.filter(p => (p.notes || p.bio || p.biography || '').trim().length > 0).length;
+
+  const allYears = A.nodes.flatMap(n => [n.birthYear, n.deathYear]).filter(y => Number.isFinite(y) && y >= 1000 && y <= new Date().getFullYear());
+  const minYr = allYears.length ? Math.min(...allYears) : null;
+  const maxYr = allYears.length ? Math.max(...allYears) : null;
+  const periodStr = (minYr && maxYr) ? `${minYr} – ${maxYr}` : 'Non daté';
+
+  let importMeta = null;
+  try {
+    const key = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
+    const raw = localStorage.getItem(key) || localStorage.getItem('lignee_last_import_meta');
+    if (raw) importMeta = JSON.parse(raw);
+  } catch (_) {}
+
+  const expSettings = (typeof getExportSettings === 'function') ? getExportSettings() : { format: 'gedcom', version: '5.5.1' };
+  const defaultFormatLabel = expSettings.format === 'gedcom'
+    ? `GEDCOM ${expSettings.version}`
+    : (expSettings.version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${expSettings.version}`);
+  const fileTypeLabel = (importMeta && importMeta.type) ? importMeta.type : defaultFormatLabel;
+  const fileNameLabel = (importMeta && importMeta.fileName) ? importMeta.fileName : `${treeName} (Base locale SQLite)`;
+  const importedAtStr = (importMeta && importMeta.importedAt)
+    ? new Date(importMeta.importedAt).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : 'Session locale synchronisée';
+
+  const treeCount = (typeof availableTrees !== 'undefined' && Array.isArray(availableTrees)) ? availableTrees.length : 1;
+  const femaleCount = allInds.filter(p => p.sex === 'F').length;
+  const maleCount = allInds.filter(p => p.sex === 'M').length;
+
+  const estBytes = totalPeopleCount * 220 + totalEventsCount * 95 + totalEdgesCount * 65 + totalSourcesCount * 140 + notesCount * 180;
+  const estSizeLabel = estBytes >= 1048576
+    ? `${(estBytes / 1048576).toFixed(2).replace('.', ',')} Mo`
+    : `${Math.max(1, Math.round(estBytes / 1024))} Ko`;
+
+  const segments = [
+    { key: 'people',  tag: 'INDI', label: 'Individus',  shortLabel: 'Indiv.',  count: totalPeopleCount, color: 'var(--red)' },
+    { key: 'events',  tag: 'EVEN', label: 'Événements', shortLabel: 'Actes',   count: totalEventsCount, color: 'var(--amber)' },
+    { key: 'places',  tag: 'PLAC', label: 'Lieux',      shortLabel: 'Lieux',   count: totalPlacesCount, color: 'var(--blue)' },
+    { key: 'edges',   tag: 'FAM',  label: 'Liens',      shortLabel: 'Liens',   count: totalEdgesCount,  color: 'var(--green)' },
+    { key: 'sources', tag: 'SOUR', label: 'Sources',    shortLabel: 'Sources', count: totalSourcesCount, color: 'var(--purple)' }
+  ];
+  const totalRecords = Math.max(1, segments.reduce((s, x) => s + x.count, 0));
+
+  return {
+    treeName, sosa1Name, totalPeopleCount, sosaCount, collateralsCount,
+    totalEventsCount, totalSourcesCount, totalEdgesCount, totalPlacesCount,
+    geocodedPlacesCount, notesCount, periodStr, fileTypeLabel, fileNameLabel,
+    importedAtStr, treeCount, femaleCount, maleCount, estSizeLabel, segments, totalRecords
+  };
+}
+
+function buildIosStorageBarHtml(segments, totalRecords, rightLabel, barHeight = 24) {
+  const nonZero = segments.filter(s => s.count > 0);
+  const hasRightLabel = Boolean(rightLabel);
+  const usedShare = hasRightLabel ? 76 : 100;
+  const segHtml = nonZero.map((s, idx) => {
+    const pct = Math.max(2.5, (s.count / totalRecords) * usedShare);
+    const isLastFull = !hasRightLabel && idx === nonZero.length - 1;
+    const flexStyle = isLastFull ? 'flex: 1 1 auto;' : `width: ${pct.toFixed(2)}%; flex-shrink: 0;`;
+    const borderRight = isLastFull ? '' : 'border-right: 1.5px solid var(--card);';
+    return `<div title="${s.label} (${s.tag}) : ${s.count.toLocaleString('fr-FR')}" style="${flexStyle} height: 100%; background: ${s.color}; ${borderRight}"></div>`;
+  }).join('');
+
+  const legendHtml = segments.map(s => `
+    <span style="display: inline-flex; align-items: center; gap: 4px; font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11px; font-weight: 500; color: var(--text-secondary); white-space: nowrap; flex-shrink: 0;">
+      <span style="width: 7px; height: 7px; border-radius: 9999px; background: ${s.color}; flex-shrink: 0;"></span>
+      <span>${s.shortLabel || s.label}</span>
+    </span>
+  `).join('');
+
+  return `
+    <div style="width: 100%; height: ${barHeight}px; border-radius: 7px; overflow: hidden; display: flex; align-items: center; background: rgba(120, 120, 128, 0.16);">
+      <div style="display: flex; height: 100%; flex: 1 1 auto; min-width: 0;">
+        ${segHtml}
+      </div>
+      ${hasRightLabel ? `<div style="padding: 0 10px; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--text-primary); white-space: nowrap; flex-shrink: 0;">${rightLabel}</div>` : ''}
+    </div>
+    <div style="display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px; margin-top: 9px; overflow: hidden;">${legendHtml}</div>
+  `;
+}
+
+function renderAnalysisSessionDetail() {
+  const A = computeTreeAnalytics();
+  const S = computeAnalysisSessionStats(A);
+  const heroEl = document.getElementById('sessionHeroContent');
+  const cardsEl = document.getElementById('sessionDetailCards');
+
+  if (heroEl) {
+    heroEl.innerHTML = `
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-size: 24px; font-weight: 700; letter-spacing: -0.025em; color: var(--text-primary); line-height: 1.15;">${S.treeName}</div>
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; color: var(--blue); background: var(--blue-soft); padding: 3px 10px; border-radius: 9999px;">${S.fileTypeLabel}</span>
+      </div>
+      <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 500; color: var(--text-secondary); margin: 0;">
+        ${S.sosa1Name && S.sosa1Name !== 'Non défini' ? `Sosa 1 : ${S.sosa1Name} · ` : ''}${S.totalPeopleCount.toLocaleString('fr-FR')} personnes · ${S.sosaCount.toLocaleString('fr-FR')} ancêtres Sosa · ${S.periodStr}
+      </p>
+      <div class="pt-1">
+        ${buildIosStorageBarHtml(S.segments, S.totalRecords, `${S.estSizeLabel}`, 28)}
+      </div>
+    `;
+  }
+
+  if (cardsEl) {
+    const compRows = [
+      { label: 'Individus', tag: 'INDI', color: 'var(--red)', val: `${S.totalPeopleCount.toLocaleString('fr-FR')}`, sub: `${S.sosaCount} Sosa · ${S.collateralsCount} collatéraux · ${S.maleCount} H / ${S.femaleCount} F` },
+      { label: 'Événements', tag: 'EVEN', color: 'var(--amber)', val: `${S.totalEventsCount.toLocaleString('fr-FR')}`, sub: `Naissances, mariages, décès et professions` },
+      { label: 'Lieux & Communes', tag: 'PLAC', color: 'var(--blue)', val: `${S.totalPlacesCount.toLocaleString('fr-FR')}`, sub: `${S.geocodedPlacesCount} commune${S.geocodedPlacesCount > 1 ? 's' : ''} géolocalisée${S.geocodedPlacesCount > 1 ? 's' : ''} en France` },
+      { label: 'Liens familiaux', tag: 'FAM', color: 'var(--green)', val: `${S.totalEdgesCount.toLocaleString('fr-FR')}`, sub: `Relations parent–enfant et unions` },
+      { label: 'Sources documentaires', tag: 'SOUR', color: 'var(--purple)', val: `${S.totalSourcesCount.toLocaleString('fr-FR')}`, sub: A.totalEvProof ? `${A.directPct} % d’actes en preuve directe` : `Sources rattachées aux actes` },
+      { label: 'Notes & Biographies', tag: 'NOTE', color: 'var(--text-tertiary)', val: `${S.notesCount.toLocaleString('fr-FR')}`, sub: `Fiches contenant une note ou biographie` }
+    ];
+
+    const fileRows = [
+      { k: 'Nom de la session', v: S.treeName },
+      { k: 'Fichier / Source', v: S.fileNameLabel },
+      { k: 'Format de données', v: S.fileTypeLabel },
+      { k: 'Dernière synchronisation', v: S.importedAtStr },
+      { k: 'Poids GEDCOM estimé', v: `${S.estSizeLabel} (${S.totalRecords.toLocaleString('fr-FR')} entrées)` },
+      { k: 'Sosa 1 (De Cujus)', v: S.sosa1Name },
+      { k: 'Période couverte', v: S.periodStr },
+      { k: 'Profondeur généalogique', v: `G1 à G${A.maxGen} (${A.completenessPct} % Sosa)` },
+      { k: 'Arbres en session', v: `${S.treeCount} arbre${S.treeCount > 1 ? 's' : ''}` }
+    ];
+
+    cardsEl.innerHTML = `
+      <div class="stage-card">
+        <div class="ah-card-head !mb-2">
+          <span class="ah-card-title" style="color: var(--blue);">Composition du fichier GEDCOM</span>
+        </div>
+        <div class="flex flex-col">
+          ${compRows.map((r, i) => `
+            <div class="flex items-center justify-between gap-3 py-2.5" style="${i > 0 ? 'border-top: 0.5px solid var(--separator);' : ''}">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span style="width: 10px; height: 10px; border-radius: 3px; background: ${r.color}; flex-shrink: 0;"></span>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 600; color: var(--text-primary);">${r.label}</span>
+                    <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11px; font-weight: 600; color: var(--text-tertiary);">${r.tag}</span>
+                  </div>
+                  <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; color: var(--text-secondary);" class="truncate">${r.sub}</div>
+                </div>
+              </div>
+              <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 16px; font-weight: 700; color: var(--text-primary); flex-shrink: 0;">${r.val}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="stage-card">
+        <div class="ah-card-head !mb-2">
+          <span class="ah-card-title" style="color: var(--text-primary);">Détails du fichier & de la session</span>
+        </div>
+        <div class="flex flex-col">
+          ${fileRows.map((r, i) => `
+            <div class="flex items-center justify-between gap-3 py-2.5" style="${i > 0 ? 'border-top: 0.5px solid var(--separator);' : ''}">
+              <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13.5px; color: var(--text-secondary);">${r.k}</span>
+              <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 600; color: var(--text-primary); text-align: right;">${r.v}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+}
+
 function renderAnalysisOverviewMinis() {
   const A = computeTreeAnalytics();
   const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
@@ -16432,81 +16632,23 @@ function renderAnalysisOverviewMinis() {
   const ruralPct = ruTotal ? Math.round((ruralCnt / ruTotal) * 100) : 0;
   const urbanPct = ruTotal ? (100 - ruralPct) : 0;
 
-  // Carte synthèse Session / Arbre actif (tout en haut de la page Analyse)
+  // Carte synthèse Session / Arbre actif (tout en haut de la page Analyse — barre de stockage iOS)
   const sessionCard = document.getElementById('analysisSessionCard');
   if (sessionCard) {
-    const meta = (typeof getActiveTreeMeta === 'function') ? getActiveTreeMeta() : { id: 'default', name: 'Arbre principal' };
-    const treeName = meta.name || 'Arbre principal';
-    const allInds = (typeof db !== 'undefined' && Array.isArray(db.people) && db.people.length)
-      ? db.people
-      : ((typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length) ? db.individuals : A.nodes);
-    const totalPeopleCount = allInds.length;
-    const sosaNodesAll = A.nodes.filter(n => n.sosa !== null);
-    const sosaCount = sosaNodesAll.length;
-    const sosa1 = A.nodes.find(n => n.sosa === 1) || A.nodes[0];
-    const sosa1Name = sosa1 ? `${sosa1.firstName || ''} ${sosa1.lastName || ''}`.trim() : 'Non défini';
-
-    let totalEventsCount = 0;
-    if (typeof db !== 'undefined' && Array.isArray(db.events) && db.events.length) {
-      totalEventsCount = db.events.length;
-    } else {
-      allInds.forEach(p => { if (Array.isArray(p.events)) totalEventsCount += p.events.length; });
-    }
-    const totalSourcesCount = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources.length : 0;
-    const allYears = A.nodes.flatMap(n => [n.birthYear, n.deathYear]).filter(y => Number.isFinite(y) && y >= 1000 && y <= new Date().getFullYear());
-    const periodStr = allYears.length ? `${Math.min(...allYears)} – ${Math.max(...allYears)}` : 'Non daté';
-
-    // Métadonnées d'import / format de session
-    let importMeta = null;
-    try {
-      const key = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
-      const raw = localStorage.getItem(key) || localStorage.getItem('lignee_last_import_meta');
-      if (raw) importMeta = JSON.parse(raw);
-    } catch (_) {}
-    const expSettings = (typeof getExportSettings === 'function') ? getExportSettings() : { format: 'gedcom', version: '5.5.1' };
-    const defaultFormatLabel = expSettings.format === 'gedcom'
-      ? `GEDCOM ${expSettings.version}`
-      : (expSettings.version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${expSettings.version}`);
-    const fileTypeLabel = (importMeta && importMeta.type) ? importMeta.type : defaultFormatLabel;
-    const fileNameLabel = (importMeta && importMeta.fileName) ? importMeta.fileName : `${treeName} (Base locale SQLite)`;
-    const treeCount = (typeof availableTrees !== 'undefined' && Array.isArray(availableTrees)) ? availableTrees.length : 1;
-    const femaleCount = allInds.filter(p => p.sex === 'F').length;
-    const maleCount = allInds.filter(p => p.sex === 'M').length;
-
-    const kpis = [
-      { label: 'Personnes', value: totalPeopleCount.toLocaleString('fr-FR'), color: 'var(--blue)' },
-      { label: 'Ancêtres Sosa', value: sosaCount.toLocaleString('fr-FR'), color: 'var(--teal)' },
-      { label: 'Générations', value: `${A.maxGen}`, color: 'var(--indigo)' },
-      { label: 'Événements', value: totalEventsCount.toLocaleString('fr-FR'), color: 'var(--green)' },
-      { label: 'Communes', value: A.placesAgg.size.toLocaleString('fr-FR'), color: 'var(--amber)' },
-      { label: 'Sources', value: totalSourcesCount.toLocaleString('fr-FR'), color: 'var(--purple)' }
-    ];
-
+    const S = computeAnalysisSessionStats(A);
     sessionCard.innerHTML = `
-      <div class="flex items-center justify-between gap-2 mb-1.5">
+      <div class="platter-header">
         <span class="platter-tag" style="color: var(--blue);">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;flex-shrink:0;"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
           Session active
         </span>
-        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11.5px; font-weight: 600; color: var(--blue); background: var(--blue-soft); padding: 2px 9px; border-radius: 9999px; white-space: nowrap;">${fileTypeLabel}</span>
+        <span style="color: var(--text-tertiary);">›</span>
       </div>
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; font-size: 16.5px; font-weight: 600; line-height: 1.26; letter-spacing: -0.02em; color: var(--text-primary); margin-bottom: 10px;">
-        ${treeName}${sosa1Name && sosa1Name !== 'Non défini' ? ` · Sosa 1 : ${sosa1Name}` : ''}
+        ${S.treeName}${S.sosa1Name && S.sosa1Name !== 'Non défini' ? ` · Sosa 1 : ${S.sosa1Name}` : ''}
       </div>
-      <div class="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-2.5" style="border-top: 0.5px solid var(--separator);">
-        ${kpis.map(k => `
-          <div class="flex flex-col min-w-0">
-            <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; color: ${k.color};">${k.value}</span>
-            <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11px; font-weight: 500; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${k.label}</span>
-          </div>
-        `).join('')}
-      </div>
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-2.5 mt-2.5" style="border-top: 0.5px solid var(--separator); font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text-secondary);">
-        <span><strong style="color: var(--text-primary); font-weight: 600;">Source :</strong> ${fileNameLabel}</span>
-        <span><strong style="color: var(--text-primary); font-weight: 600;">Période :</strong> ${periodStr}</span>
-        <span><strong style="color: var(--text-primary); font-weight: 600;">Répartition :</strong> ${maleCount} H · ${femaleCount} F</span>
-        <span><strong style="color: var(--text-primary); font-weight: 600;">Complétude :</strong> ${A.completenessPct} %</span>
-        ${treeCount > 1 ? `<span><strong style="color: var(--text-primary); font-weight: 600;">Sessions :</strong> ${treeCount} arbres</span>` : ''}
+      <div class="pt-2.5" style="border-top: 0.5px solid var(--separator);">
+        ${buildIosStorageBarHtml(S.segments, S.totalRecords, '', 24)}
       </div>
     `;
   }
@@ -19202,9 +19344,10 @@ function renderAnalysisCompleteness() {
       const targetOffset = Math.max(0, circ - filled);
 
       // Masque animé qui révèle l'anneau dégradé dans le sens horaire à l'ouverture
+      // maskUnits="userSpaceOnUse" obligatoire : sinon le masque SVG se cale sur la bbox des petits arcs (ex. G10 à 5-7 %) et les coupe en rectangles plats
       defsHtml += `
-        <mask id="compAnimMask-${rg.id}">
-          <rect x="0" y="0" width="200" height="200" fill="#000000"/>
+        <mask id="compAnimMask-${rg.id}" maskUnits="userSpaceOnUse" x="-10" y="-10" width="220" height="220">
+          <rect x="-10" y="-10" width="220" height="220" fill="#000000"/>
           <circle class="comp-ring-progress" cx="100" cy="100" r="${rg.r}" fill="none" stroke="#FFFFFF" stroke-width="${sw + 2}"
                   stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)} ${circ.toFixed(1)}"
                   stroke-dashoffset="${circ.toFixed(1)}" data-target-offset="${targetOffset.toFixed(1)}"
