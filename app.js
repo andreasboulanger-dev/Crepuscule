@@ -360,6 +360,7 @@ async function createNewTreeSession() {
     return;
   }
   if (input) input.value = '';
+  if (typeof hideSettingsNewTreeRow === 'function') hideSettingsNewTreeRow();
   if (res.data && Array.isArray(res.data.trees)) availableTrees = res.data.trees;
   if (res.data && res.data.activeTreeId) activeTreeId = res.data.activeTreeId;
   try { localStorage.setItem(treeStorageKey('lignee_asked_de_cujus'), 'true'); } catch (_) {}
@@ -791,6 +792,7 @@ function getNavStateLabel(state) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     timeline: "Chronologie des Vies",
+    'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
     completeness: "Complétude de l'Arbre",
     seasons: "Calendrier Saisonnier",
@@ -1362,10 +1364,201 @@ function handleToolbarMenuAction(action) {
   }
 }
 
+let activeSettingsSubpage = null;
+
+const SETTINGS_SUBPAGE_TITLES = {
+  trees: 'Arbres & Sessions',
+  appearance: 'Liquid Glass',
+  gemini: 'Clé API Gemini',
+  export: 'Export'
+};
+
+function updateSettingsCategorySummaries() {
+  const treesEl = document.getElementById('settings-cat-val-trees');
+  if (treesEl && typeof availableTrees !== 'undefined') {
+    treesEl.textContent = String(availableTrees.length || 1);
+  }
+  const appEl = document.getElementById('settings-cat-val-appearance');
+  if (appEl) {
+    const val = Math.round(parseFloat(localStorage.getItem('lignee_liquid_unified') || '50'));
+    appEl.textContent = `${isNaN(val) ? 50 : val}%`;
+  }
+  const gemEl = document.getElementById('settings-cat-val-gemini');
+  if (gemEl) {
+    const hasKey = !!(localStorage.getItem('gemini_api_key') || '').trim();
+    gemEl.textContent = hasKey ? 'Configurée' : 'Non définie';
+  }
+  const expEl = document.getElementById('settings-cat-val-export');
+  if (expEl && typeof getExportSettings === 'function') {
+    const { format, version } = getExportSettings();
+    expEl.textContent = format === 'gedcom'
+      ? `GEDCOM ${version}`
+      : (version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${version}`);
+  }
+}
+
+let isCreatingNewTreeSession = false;
+
+async function commitPendingNewTreeIfAny() {
+  const wrap = document.getElementById('settings-new-tree-wrap');
+  const inp = document.getElementById('settings-new-tree-name');
+  if (!wrap || !wrap.classList.contains('is-open') || !inp || isCreatingNewTreeSession) return false;
+  const val = inp.value.trim();
+  if (!val) {
+    hideSettingsNewTreeRow(true);
+    return false;
+  }
+  isCreatingNewTreeSession = true;
+  try {
+    await createNewTreeSession();
+  } finally {
+    isCreatingNewTreeSession = false;
+  }
+  return true;
+}
+
+function handleSettingsNewTreeBlur() {
+  setTimeout(() => {
+    const wrap = document.getElementById('settings-new-tree-wrap');
+    const inp = document.getElementById('settings-new-tree-name');
+    if (!wrap || !wrap.classList.contains('is-open') || !inp) return;
+    if (document.activeElement === inp) return;
+    commitPendingNewTreeIfAny();
+  }, 40);
+}
+
+async function toggleSettingsNewTreeRow() {
+  const wrap = document.getElementById('settings-new-tree-wrap');
+  const inp = document.getElementById('settings-new-tree-name');
+  if (!wrap) return;
+  const isVisible = wrap.classList.contains('is-open');
+  if (isVisible) {
+    if (inp && inp.value.trim()) {
+      await commitPendingNewTreeIfAny();
+    } else {
+      hideSettingsNewTreeRow(true);
+    }
+    return;
+  }
+  if (inp) inp.value = '';
+  wrap.classList.add('is-open');
+  wrap.setAttribute('aria-hidden', 'false');
+  if (inp) {
+    try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+  }
+}
+
+function hideSettingsNewTreeRow(discard = true) {
+  const wrap = document.getElementById('settings-new-tree-wrap');
+  const inp = document.getElementById('settings-new-tree-name');
+  if (wrap) {
+    wrap.classList.remove('is-open');
+    wrap.setAttribute('aria-hidden', 'true');
+  }
+  if (inp) {
+    inp.blur();
+    if (discard) {
+      setTimeout(() => {
+        if (!wrap || !wrap.classList.contains('is-open')) {
+          inp.value = '';
+        }
+      }, 240);
+    }
+  }
+}
+
+window.commitPendingNewTreeIfAny = commitPendingNewTreeIfAny;
+window.handleSettingsNewTreeBlur = handleSettingsNewTreeBlur;
+window.toggleSettingsNewTreeRow = toggleSettingsNewTreeRow;
+window.hideSettingsNewTreeRow = hideSettingsNewTreeRow;
+
+function toggleExportFormatsInfo(forceClose = false) {
+  const wrap = document.getElementById('settings-export-guide-wrap');
+  const btn = document.getElementById('btn-settings-export-info');
+  if (!wrap) return;
+  const shouldOpen = forceClose ? false : !wrap.classList.contains('is-open');
+  wrap.classList.toggle('is-open', shouldOpen);
+  wrap.setAttribute('aria-hidden', shouldOpen ? 'false' : 'true');
+  if (btn) {
+    btn.classList.toggle('is-active', shouldOpen);
+    btn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+  }
+}
+
+window.toggleExportFormatsInfo = toggleExportFormatsInfo;
+
+function openSettingsSubpage(catId) {
+  const viewport = document.getElementById('settings-nav-viewport');
+  const titleEl = document.getElementById('settings-nav-title');
+  const addTreeBtn = document.getElementById('btn-settings-add-tree');
+  const exportBtn = document.getElementById('btn-settings-export-action');
+  if (!viewport) return;
+
+  activeSettingsSubpage = catId;
+  viewport.querySelectorAll('.settings-nav-subpage').forEach(el => {
+    el.classList.toggle('is-active', el.id === `settings-subpage-${catId}`);
+  });
+  viewport.classList.add('has-subpage');
+
+  if (titleEl) {
+    titleEl.textContent = SETTINGS_SUBPAGE_TITLES[catId] || 'Paramètres';
+  }
+  if (addTreeBtn) {
+    addTreeBtn.classList.toggle('hidden', catId !== 'trees');
+  }
+  if (exportBtn) {
+    exportBtn.classList.toggle('hidden', catId !== 'export');
+  }
+  hideSettingsNewTreeRow();
+  toggleExportFormatsInfo(true);
+  if (window.lucide) lucide.createIcons();
+}
+
+function closeSettingsSubpage() {
+  const viewport = document.getElementById('settings-nav-viewport');
+  const titleEl = document.getElementById('settings-nav-title');
+  const addTreeBtn = document.getElementById('btn-settings-add-tree');
+  const exportBtn = document.getElementById('btn-settings-export-action');
+  activeSettingsSubpage = null;
+  if (viewport) {
+    viewport.classList.remove('has-subpage');
+    viewport.querySelectorAll('.settings-nav-subpage').forEach(el => el.classList.remove('is-active'));
+  }
+  if (titleEl) {
+    titleEl.textContent = 'Paramètres';
+  }
+  if (addTreeBtn) {
+    addTreeBtn.classList.add('hidden');
+  }
+  if (exportBtn) {
+    exportBtn.classList.add('hidden');
+  }
+  hideSettingsNewTreeRow();
+  toggleExportFormatsInfo(true);
+  updateSettingsCategorySummaries();
+}
+
+async function handleSettingsBackClick() {
+  if (activeSettingsSubpage === 'trees') {
+    await commitPendingNewTreeIfAny();
+  }
+  if (activeSettingsSubpage) {
+    closeSettingsSubpage();
+  } else {
+    closeSettingsSidebar();
+  }
+}
+
+window.openSettingsSubpage = openSettingsSubpage;
+window.closeSettingsSubpage = closeSettingsSubpage;
+window.handleSettingsBackClick = handleSettingsBackClick;
+window.updateSettingsCategorySummaries = updateSettingsCategorySummaries;
+
 function openSettingsSidebar() {
   closeToolbarMoreMenu();
   const sidebar = document.getElementById('right-settings-sidebar');
   if (sidebar) {
+    closeSettingsSubpage();
     renderSettingsTreesList();
 
     // Synchroniser la clé Gemini
@@ -1380,6 +1573,11 @@ function openSettingsSidebar() {
     if (slider) slider.value = savedVal;
     handleUnifiedLiquidGlassChange(savedVal);
 
+    // Synchroniser les paramètres de format d'export
+    if (typeof syncExportSettingsUI === 'function') syncExportSettingsUI();
+
+    updateSettingsCategorySummaries();
+
     sidebar.classList.add('is-open');
     if (window.lucide) lucide.createIcons();
   }
@@ -1388,6 +1586,11 @@ function openSettingsSidebar() {
 function closeSettingsSidebar() {
   const sidebar = document.getElementById('right-settings-sidebar');
   if (sidebar) sidebar.classList.remove('is-open');
+  setTimeout(() => {
+    if (!sidebar || !sidebar.classList.contains('is-open')) {
+      closeSettingsSubpage();
+    }
+  }, 420);
 }
 
 let isMagnetActive = false;
@@ -1455,9 +1658,13 @@ function handleUnifiedLiquidGlassChange(val, isRelease = false) {
   if (tick) tick.classList.toggle('is-snapped', isMagnetActive);
   if (container) container.classList.toggle('is-magnet-snapped', isMagnetActive);
 
-  // Mise à jour visuelle immédiate du rail (synchrone, zéro lag derrière le doigt)
+  // Mise à jour visuelle immédiate du rail et du pourcentage (synchrone, zéro lag derrière le doigt)
   if (slider) {
     slider.style.setProperty('--slider-fill', num.toFixed(2) + '%');
+  }
+  const pctLabel = document.getElementById('settings-liquid-pct');
+  if (pctLabel) {
+    pctLabel.textContent = `${Math.round(num)}%`;
   }
 
   // Cadencement 60/120fps via requestAnimationFrame pour éviter toute surcharge GPU
@@ -5172,46 +5379,120 @@ async function commitOcrEntitiesToDatabase() {
 }
 
 // =============================================================================
-// 12. IMPORT / EXPORT GEDCOM & JSON
+// 12. IMPORT / EXPORT UNIVERSEL GEDCOM (5.5 / 5.5.1 / 7.0) & JSON (v1 / v2 / GEDCOM-JSON)
 // =============================================================================
-function handleGedcomExport() {
-  const content = GedcomEngine.exportToGedcom(db);
+const EXPORT_FORMAT_VERSIONS = {
+  gedcom: [
+    { value: '5.5.1', label: 'GEDCOM 5.5.1 (Universel)', hint: 'Standard universel compatible Geneanet, Heredis, Filae, MyHeritage et FamilySearch.' },
+    { value: '7.0',   label: 'GEDCOM 7.0 (Moderne)',     hint: 'Norme FamilySearch GEDCOM 7.0 : UTF-8 strict, sans tags obsolètes.' },
+    { value: '5.5',   label: 'GEDCOM 5.5 (Ancien)',      hint: 'Compatibilité maximale avec les logiciels de généalogie plus anciens.' }
+  ],
+  json: [
+    { value: 'v2',          label: 'JSON Lignée Pro v2 (Complet)', hint: 'Archive complète : arbre, sources, enquêtes, verdicts GPS et brouillons.' },
+    { value: 'v1',          label: 'JSON v1 (Léger)',              hint: 'Export léger contenant uniquement les fiches individus et les sources.' },
+    { value: 'gedcom-json', label: 'GEDCOM-JSON (Interopérable)',  hint: 'Structure standard individuals + families pour scripts et outils externes.' }
+  ]
+};
+
+function getExportSettings() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('lignee_export_settings_v1') || 'null');
+    if (raw && (raw.format === 'gedcom' || raw.format === 'json')) {
+      const valid = EXPORT_FORMAT_VERSIONS[raw.format].some(v => v.value === raw.version);
+      return { format: raw.format, version: valid ? raw.version : EXPORT_FORMAT_VERSIONS[raw.format][0].value };
+    }
+  } catch (_) {}
+  return { format: 'gedcom', version: '5.5.1' };
+}
+
+function saveExportSettings(format, version) {
+  try {
+    localStorage.setItem('lignee_export_settings_v1', JSON.stringify({ format, version }));
+  } catch (_) {}
+}
+
+function syncExportSettingsUI() {
+  const { format, version } = getExportSettings();
+  const fmtSel = document.getElementById('settings-export-format');
+  const verSel = document.getElementById('settings-export-version');
+  const sumEl = document.getElementById('settings-export-summary');
+  const hintEl = document.getElementById('settings-export-hint');
+
+  if (fmtSel) fmtSel.value = format;
+  const opts = EXPORT_FORMAT_VERSIONS[format] || EXPORT_FORMAT_VERSIONS.gedcom;
+  if (verSel) {
+    verSel.innerHTML = opts.map(o => `<option value="${o.value}">${o.label}</option>`).join('');
+    verSel.value = version;
+  }
+  const activeOpt = opts.find(o => o.value === version) || opts[0];
+  if (sumEl) {
+    sumEl.textContent = format === 'gedcom'
+      ? `GEDCOM ${version}`
+      : (version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${version}`);
+  }
+  if (hintEl && activeOpt) hintEl.textContent = activeOpt.hint;
+}
+
+function handleExportSettingsChange(formatChanged) {
+  const fmtSel = document.getElementById('settings-export-format');
+  const verSel = document.getElementById('settings-export-version');
+  const format = (fmtSel && fmtSel.value === 'json') ? 'json' : 'gedcom';
+  const opts = EXPORT_FORMAT_VERSIONS[format];
+  let version = verSel ? verSel.value : opts[0].value;
+  if (formatChanged || !opts.some(o => o.value === version)) {
+    version = opts[0].value;
+  }
+  saveExportSettings(format, version);
+  syncExportSettingsUI();
+}
+
+function handleConfiguredExport() {
+  const { format, version } = getExportSettings();
+  if (format === 'json') {
+    handleJsonExport(version);
+  } else {
+    handleGedcomExport(version);
+  }
+}
+
+function handleGedcomExport(explicitVersion) {
+  const settings = getExportSettings();
+  const version = explicitVersion || (settings.format === 'gedcom' ? settings.version : '5.5.1');
+  const content = GedcomEngine.exportToGedcom(db, { version });
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'lignee_export.ged';
+  a.href = url;
+  a.download = `lignee_export_gedcom_${version.replace(/\./g, '_')}.ged`;
   a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (typeof showToast === 'function') showToast(`Export GEDCOM ${version} téléchargé`);
 }
 
 async function handleJsonImportText(rawText) {
   let parsed;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(String(rawText || '').replace(/^\uFEFF/, ''));
   } catch (err) {
     showToast('Fichier JSON invalide ou corrompu');
     return;
   }
 
-  // Compatible à la fois avec la sauvegarde complète v2 ({ db, researchMissions, ... }) et l'ancien format v1 ({ people, ... })
-  const importedDb = (parsed && parsed._format === 'lignee-pro-backup' && parsed.db) ? parsed.db : parsed;
-  if (!importedDb || !Array.isArray(importedDb.people) || importedDb.people.length === 0) {
+  const normalized = (typeof GedcomEngine !== 'undefined' && typeof GedcomEngine.normalizeJsonImport === 'function')
+    ? GedcomEngine.normalizeJsonImport(parsed)
+    : null;
+
+  if (!normalized || !normalized.db || !Array.isArray(normalized.db.people) || normalized.db.people.length === 0) {
     showToast('Aucune fiche généalogique trouvée dans ce fichier JSON');
     return;
   }
 
-  db = {
-    rootPersonId: importedDb.rootPersonId || importedDb.people[0].id,
-    selectedPersonId: importedDb.selectedPersonId || importedDb.rootPersonId || importedDb.people[0].id,
-    people: importedDb.people,
-    sources: Array.isArray(importedDb.sources) ? importedDb.sources : [],
-    genealogicalEdges: Array.isArray(importedDb.genealogicalEdges) ? importedDb.genealogicalEdges : [],
-    eventRoles: Array.isArray(importedDb.eventRoles) ? importedDb.eventRoles : []
-  };
+  db = normalized.db;
   if (db.genealogicalEdges.length === 0) {
     rebuildGenealogicalEdgesFromPeople();
   }
 
-  // Restauration complète des Enquêtes, recherches négatives, verdicts GPS, Bac à Sable, brouillons & historique
+  // Restauration complète des Enquêtes, recherches négatives, verdicts GPS, Bac à Sable, brouillons & historique (si présents)
   if (Array.isArray(parsed.researchMissions)) {
     researchMissions = parsed.researchMissions;
     for (const m of researchMissions) {
@@ -5265,7 +5546,7 @@ async function handleJsonImportText(rawText) {
   await syncDataToBackend(true);
   renderAll();
   recenterOnRoot();
-  showToast(`Sauvegarde restaurée (${db.people.length} fiches)`);
+  showToast(`${normalized.detectedFormat} restauré (${db.people.length} fiches)`);
 }
 
 function handleGedcomFileSelect(e) {
@@ -5275,18 +5556,27 @@ function handleGedcomFileSelect(e) {
   const reader = new FileReader();
   reader.onload = async (evt) => {
     const content = evt.target.result;
-    if (isJson || (typeof content === 'string' && content.trim().startsWith('{'))) {
+    const trimmed = typeof content === 'string' ? content.replace(/^\uFEFF/, '').trim() : '';
+    if (isJson || trimmed.startsWith('{') || trimmed.startsWith('[')) {
       await handleJsonImportText(content);
     } else {
       const imported = GedcomEngine.importFromGedcom(content);
       if (imported.people && imported.people.length > 0) {
         db.people = imported.people;
+        if (Array.isArray(imported.sources) && imported.sources.length > 0) {
+          db.sources = imported.sources;
+        }
         db.rootPersonId = imported.rootPersonId;
         db.selectedPersonId = imported.rootPersonId;
         rebuildGenealogicalEdgesFromPeople();
         syncDataToBackend(true);
         renderAll();
         recenterOnRoot();
+        if (typeof showToast === 'function') {
+          showToast(`GEDCOM ${imported.detectedVersion || ''} importé (${imported.people.length} fiches)`.replace(/\s+/g, ' '));
+        }
+      } else if (typeof showToast === 'function') {
+        showToast('Aucune fiche trouvée dans ce fichier GEDCOM');
       }
     }
     if (e.target) e.target.value = '';
@@ -5294,35 +5584,55 @@ function handleGedcomFileSelect(e) {
   reader.readAsText(file);
 }
 
-function handleJsonExport() {
-  let savedEnqueteDrafts = {};
-  let savedHistory = [];
-  let savedLastSession = null;
-  try { savedEnqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}'); } catch (_) {}
-  try { savedHistory = JSON.parse(localStorage.getItem(treeStorageKey('lignee_activity_history')) || '[]'); } catch (_) {}
-  try { savedLastSession = JSON.parse(localStorage.getItem(treeStorageKey('lignee_last_search_session')) || 'null'); } catch (_) {}
+function handleJsonExport(explicitVersion) {
+  const settings = getExportSettings();
+  const version = explicitVersion || (settings.format === 'json' ? settings.version : 'v2');
 
-  const fullBackup = {
-    _format: 'lignee-pro-backup',
-    _version: 2,
-    exportedAt: new Date().toISOString(),
-    db: db,
-    researchMissions: Array.isArray(researchMissions) ? researchMissions : [],
-    negativeSearches: Array.isArray(negativeSearches) ? negativeSearches : [],
-    proofVerdicts: Array.isArray(proofVerdicts) ? proofVerdicts : [],
-    stagedRecords: Array.isArray(stagedRecords) ? stagedRecords : [],
-    enqueteDrafts: savedEnqueteDrafts,
-    activityHistory: savedHistory,
-    lastSearchSession: savedLastSession
-  };
+  let payload;
+  let filename;
+  if (version === 'v1') {
+    payload = {
+      rootPersonId: db.rootPersonId,
+      selectedPersonId: db.selectedPersonId,
+      people: db.people,
+      sources: db.sources
+    };
+    filename = 'lignee_export_v1.json';
+  } else if (version === 'gedcom-json' && typeof GedcomEngine !== 'undefined' && typeof GedcomEngine.exportToGedcomJson === 'function') {
+    payload = GedcomEngine.exportToGedcomJson(db);
+    filename = 'lignee_export_gedcom_json.json';
+  } else {
+    let savedEnqueteDrafts = {};
+    let savedHistory = [];
+    let savedLastSession = null;
+    try { savedEnqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}'); } catch (_) {}
+    try { savedHistory = JSON.parse(localStorage.getItem(treeStorageKey('lignee_activity_history')) || '[]'); } catch (_) {}
+    try { savedLastSession = JSON.parse(localStorage.getItem(treeStorageKey('lignee_last_search_session')) || 'null'); } catch (_) {}
 
-  const blob = new Blob([JSON.stringify(fullBackup, null, 2)], { type: 'application/json' });
+    payload = {
+      _format: 'lignee-pro-backup',
+      _version: 2,
+      exportedAt: new Date().toISOString(),
+      db: db,
+      researchMissions: Array.isArray(researchMissions) ? researchMissions : [],
+      negativeSearches: Array.isArray(negativeSearches) ? negativeSearches : [],
+      proofVerdicts: Array.isArray(proofVerdicts) ? proofVerdicts : [],
+      stagedRecords: Array.isArray(stagedRecords) ? stagedRecords : [],
+      enqueteDrafts: savedEnqueteDrafts,
+      activityHistory: savedHistory,
+      lastSearchSession: savedLastSession
+    };
+    filename = 'lignee_sauvegarde_v2.json';
+  }
+
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'lignee_sauvegarde.json';
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (typeof showToast === 'function') showToast(`Export ${version === 'gedcom-json' ? 'GEDCOM-JSON' : 'JSON ' + version} téléchargé`);
 }
 
 // =============================================================================
@@ -14797,7 +15107,7 @@ let currentBenchMode = 'life';
 const FRANCE_OUTLINE_PATH = "M 385.5 46.5 L 366.9 50.2 L 346.2 56.6 L 344.5 75.2 L 344.9 91.2 L 338.2 96.5 L 333.1 107.1 L 284.5 120.4 L 282.4 132.1 L 267.6 141.7 L 229.6 135.3 L 225.4 119.4 L 200.0 120.4 L 201.3 141.7 L 212.7 176.3 L 195.8 176.3 L 172.5 178.9 L 147.2 165.6 L 123.9 172.6 L 94.4 174.7 L 77.5 189.6 L 76.2 197.6 L 88.0 210.9 L 102.8 221.5 L 132.4 224.1 L 153.5 237.4 L 172.5 248.1 L 187.3 261.4 L 189.4 272.0 L 225.4 303.9 L 229.6 325.2 L 231.7 341.2 L 228.3 373.1 L 226.6 402.3 L 219.0 442.2 L 204.2 457.1 L 214.8 474.1 L 246.5 479.5 L 259.2 487.4 L 282.4 490.1 L 309.9 487.4 L 339.4 498.1 L 366.9 506.1 L 398.6 508.7 L 410.0 506.1 L 407.0 482.1 L 430.3 455.5 L 459.9 450.2 L 478.9 458.2 L 504.2 463.5 L 527.5 472.6 L 557.0 463.5 L 573.9 447.6 L 593.0 436.9 L 596.3 435.3 L 576.1 413.0 L 580.3 367.8 L 571.8 325.2 L 565.5 298.6 L 548.6 296.0 L 535.9 290.6 L 565.5 248.1 L 578.2 237.4 L 597.2 232.1 L 599.3 200.2 L 607.7 178.9 L 625.5 157.7 L 599.3 155.0 L 567.6 147.0 L 538.0 131.1 L 523.2 128.4 L 489.4 107.1 L 468.3 105.5 L 453.5 104.5 L 430.3 85.9 L 411.3 75.2 L 398.6 59.3 L 385.5 46.5 Z";
 const CORSE_OUTLINE_PATH = "M 645 478 Q 652 462 658 474 Q 664 505 656 532 Q 646 536 642 515 Z";
 
-let mapCurrentYear = 1914;
+let mapCurrentYear = new Date().getFullYear();
 let mapSelectedCity = 'all';
 let currentSeasonType = 'birth';       // 'birth' | 'conception'
 let currentSeasonScale = 'day';        // 'day' | 'month'
@@ -14872,23 +15182,346 @@ function normAnalysisStr(str) {
   return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
 
+// Cache persistant de géocodage automatique des communes (v3 : enrichissement parent/enfant + vérification stricte département)
+const analysisGeocodeCache = (() => {
+  try {
+    localStorage.removeItem('lignee_analysis_geocode_v1');
+    localStorage.removeItem('lignee_analysis_geocode_v2');
+    const raw = localStorage.getItem('lignee_analysis_geocode_v3');
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+})();
+const analysisGeocodePending = new Set();
+let analysisGeocodeQueue = [];
+let analysisGeocodeRunning = false;
+let analysisTreeDeptHints = new Set(); // Départements déjà présents dans l'arbre pour lever les homonymies
+
+function persistAnalysisGeocodeCache() {
+  try {
+    localStorage.setItem('lignee_analysis_geocode_v3', JSON.stringify(analysisGeocodeCache));
+  } catch (_) {}
+}
+
+const ANALYSIS_FR_DEPT_NAMES = [
+  "ain", "aisne", "allier", "alpes-de-haute-provence", "hautes-alpes", "alpes-maritimes", "ardeche", "ardennes",
+  "ariege", "aube", "aude", "aveyron", "bouches-du-rhone", "calvados", "cantal", "charente", "charente-maritime",
+  "cher", "correze", "corse-du-sud", "haute-corse", "cote-d'or", "cotes-d'armor", "creuse", "dordogne", "doubs",
+  "drome", "eure", "eure-et-loir", "finistere", "gard", "haute-garonne", "gers", "gironde", "herault",
+  "ille-et-vilaine", "indre", "indre-et-loire", "isere", "jura", "landes", "loir-et-cher", "loire", "haute-loire",
+  "loire-atlantique", "loiret", "lot", "lot-et-garonne", "lozere", "maine-et-loire", "manche", "marne", "haute-marne",
+  "mayenne", "meurthe-et-moselle", "meuse", "morbihan", "moselle", "nievre", "nord", "oise", "orne", "pas-de-calais",
+  "puy-de-dome", "pyrenees-atlantiques", "hautes-pyrenees", "pyrenees-orientales", "bas-rhin", "haut-rhin", "rhone",
+  "haute-saone", "saone-et-loire", "sarthe", "savoie", "haute-savoie", "paris", "seine-maritime", "seine-et-marne",
+  "yvelines", "deux-sevres", "somme", "tarn", "tarn-et-garonne", "var", "vaucluse", "vendee", "vienne", "haute-vienne",
+  "vosges", "yonne", "territoire de belfort", "essonne", "hauts-de-seine", "seine-saint-denis", "val-de-marne", "val-d'oise"
+];
+const ANALYSIS_FR_REGION_OR_COUNTRY = new Set([
+  "france", "algeria", "algerie", "bretagne", "normandie", "aquitaine", "nouvelle-aquitaine",
+  "poitou-charentes", "ile-de-france", "pays de la loire", "hauts-de-france", "nord-pas-de-calais",
+  "grand est", "auvergne-rhone-alpes", "occitanie", "provence-alpes-cote d'azur", "bourgogne-franche-comte",
+  "centre-val de loire", "corse"
+]);
+const ANALYSIS_FR_DEPT_SET = new Set(ANALYSIS_FR_DEPT_NAMES.map(d => d.replace(/[-']/g, ' ')));
+
+function fixGedcomPlaceTypos(str) {
+  return String(str || '')
+    .replace(/c[àa]otes[\s-]*d['’]?\s*armor/gi, "Côtes-d'Armor")
+    .replace(/ploun[âa]evez[-\s]*mo[èe]edec/gi, "Plounévez-Moëdec")
+    .replace(/\bbrittany\b/gi, 'Bretagne')
+    .replace(/\bnormandy\b/gi, 'Normandie')
+    .replace(/\bfrance\b/gi, '');
+}
+
+function isInvalidAnalysisPlace(rawPlace) {
+  if (!rawPlace) return true;
+  const s = String(rawPlace).trim();
+  if (!s || s.includes('?') || /m[ée]tier\s*:/i.test(s)) return true;
+  const cleaned = fixGedcomPlaceTypos(s);
+  const parts = cleaned.split(',').map(p => p.trim()).filter(Boolean);
+  if (!parts.length) return true;
+  if (parts.length === 1) {
+    const n = normAnalysisStr(parts[0]).replace(/[-']/g, ' ');
+    if (ANALYSIS_FR_REGION_OR_COUNTRY.has(n)) return true;
+    // Un nom de département seul (ex: "Morbihan, France") n'est pas une commune (sauf Paris)
+    if (n !== 'paris' && ANALYSIS_FR_DEPT_SET.has(n)) return true;
+  }
+  return false;
+}
+
+function extractPlacePartsForGeocode(rawPlace) {
+  const cleaned = fixGedcomPlaceTypos(rawPlace);
+  const parts = cleaned.split(',').map(p => p.trim()).filter(Boolean);
+
+  // 1. Code postal 5 chiffres (ex: 22420, 62801)
+  const cpMatch = cleaned.match(/\b((?:0[1-9]|[1-8]\d|9[0-5])\d{3})\b/);
+  const postcode = cpMatch ? cpMatch[1] : null;
+  let deptCode = postcode ? postcode.slice(0, 2) : null;
+
+  // 2. Code département 2 chiffres entre parenthèses (ex: "(53)", "(61)") ou en préfixe après virgule (ex: "17 Charente-Maritime")
+  if (!deptCode) {
+    const parenMatch = cleaned.match(/\(\s*(0[1-9]|[1-8]\d|9[0-5]|2A|2B)\s*\)/i);
+    if (parenMatch) deptCode = parenMatch[1].toUpperCase();
+  }
+  if (!deptCode) {
+    for (let i = 1; i < parts.length; i++) {
+      const prefixMatch = parts[i].match(/^(0[1-9]|[1-8]\d|9[0-5])\b/);
+      if (prefixMatch) { deptCode = prefixMatch[1]; break; }
+    }
+  }
+
+  // 3. Recherche du nom de département sur TOUS les segments séparés par virgule
+  let deptName = '';
+  for (let i = 1; i < parts.length; i++) {
+    const segNorm = normAnalysisStr(parts[i]).replace(/\b\d{2,5}\b/g, '').replace(/[-']/g, ' ').replace(/\s+/g, ' ').trim();
+    for (const dn of ANALYSIS_FR_DEPT_NAMES) {
+      const dnSpace = dn.replace(/[-']/g, ' ');
+      if (segNorm === dnSpace || segNorm.includes(dnSpace)) {
+        deptName = dn;
+        break;
+      }
+    }
+    if (deptName) break;
+  }
+
+  // 4. Nom de commune nettoyé des parenthèses "(53)" et codes postaux
+  const commune = (parts[0] || '')
+    .replace(/\(\s*(?:0[1-9]|[1-8]\d|9[0-5]|2A|2B)\s*\)/gi, '')
+    .replace(/\b\d{5}\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const secondToken = (parts[1] || '').replace(/\b\d{2,5}\b/g, '').trim();
+  const query = [commune, postcode || deptName || deptCode || ''].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  return { commune, secondToken, deptName, deptCode, postcode, query };
+}
+
+function getAnalysisPlaceCacheKey(placeName) {
+  const p = extractPlacePartsForGeocode(placeName);
+  return normAnalysisStr(p.query || placeName);
+}
+
+// Enrichit les lieux imprécis ("RIEUX", "Plufur", "Berdeux, Rieux") en cherchant la commune plus précise chez les parents/enfants puis dans l'arbre
+function enrichAnalysisPlacesFromFamily(nodes, byId) {
+  const childrenByParent = new Map();
+  const globalPreciseByCommune = new Map();
+  const deptHints = new Set();
+
+  const registerPrecise = (raw) => {
+    if (!raw || isInvalidAnalysisPlace(raw)) return;
+    const p = extractPlacePartsForGeocode(raw);
+    if (!p.commune) return;
+    const hasPrecision = !!(p.deptCode || p.deptName);
+    if (!hasPrecision) return;
+    if (p.deptName) deptHints.add(normAnalysisStr(p.deptName).replace(/[-']/g, ' '));
+    if (p.deptCode) deptHints.add(p.deptCode);
+    const cKey = normAnalysisStr(p.commune).replace(/[-']/g, ' ');
+    if (!globalPreciseByCommune.has(cKey)) globalPreciseByCommune.set(cKey, new Map());
+    const counts = globalPreciseByCommune.get(cKey);
+    counts.set(raw, (counts.get(raw) || 0) + 1);
+  };
+
+  nodes.forEach(n => {
+    if (n.fatherId) {
+      if (!childrenByParent.has(n.fatherId)) childrenByParent.set(n.fatherId, []);
+      childrenByParent.get(n.fatherId).push(n);
+    }
+    if (n.motherId) {
+      if (!childrenByParent.has(n.motherId)) childrenByParent.set(n.motherId, []);
+      childrenByParent.get(n.motherId).push(n);
+    }
+    registerPrecise(n.birthPlace);
+    registerPrecise(n.deathPlace);
+    (n.events || []).forEach(ev => registerPrecise(ev.place));
+  });
+
+  analysisTreeDeptHints = deptHints;
+
+  const findPreciseMatch = (raw, person) => {
+    if (!raw || isInvalidAnalysisPlace(raw)) return raw;
+    const p = extractPlacePartsForGeocode(raw);
+    if (p.deptCode || p.deptName) return raw; // Déjà précis !
+    const candidateKeys = [
+      normAnalysisStr(p.commune).replace(/[-']/g, ' '),
+      normAnalysisStr(p.secondToken).replace(/[-']/g, ' ')
+    ].filter(Boolean);
+
+    // 1. Cherche d'abord chez les parents et enfants directs de cette personne
+    const relatives = [];
+    if (person.fatherId && byId.has(person.fatherId)) relatives.push(byId.get(person.fatherId));
+    if (person.motherId && byId.has(person.motherId)) relatives.push(byId.get(person.motherId));
+    (childrenByParent.get(person.id) || []).forEach(ch => relatives.push(ch));
+
+    for (const rel of relatives) {
+      const relPlaces = [rel.birthPlace, rel.deathPlace, ...(rel.events || []).map(e => e.place)].filter(Boolean);
+      for (const rp of relPlaces) {
+        if (isInvalidAnalysisPlace(rp)) continue;
+        const rParsed = extractPlacePartsForGeocode(rp);
+        if (!rParsed.deptCode && !rParsed.deptName) continue;
+        const rCommune = normAnalysisStr(rParsed.commune).replace(/[-']/g, ' ');
+        if (candidateKeys.includes(rCommune)) return rp;
+      }
+    }
+
+    // 2. Sinon, si la commune précise existe de façon majoritaire dans l'arbre (ex: "Rieux, Morbihan")
+    for (const ck of candidateKeys) {
+      const counts = globalPreciseByCommune.get(ck);
+      if (counts && counts.size) {
+        let bestPlace = null, bestCnt = 0;
+        counts.forEach((cnt, pl) => { if (cnt > bestCnt) { bestCnt = cnt; bestPlace = pl; } });
+        if (bestPlace) return bestPlace;
+      }
+    }
+    return raw;
+  };
+
+  nodes.forEach(n => {
+    if (n.birthPlace) n.birthPlace = findPreciseMatch(n.birthPlace, n);
+    if (n.deathPlace) n.deathPlace = findPreciseMatch(n.deathPlace, n);
+    if (n.primaryPlace) n.primaryPlace = findPreciseMatch(n.primaryPlace, n);
+    (n.events || []).forEach(ev => {
+      if (ev.place) ev.place = findPreciseMatch(ev.place, n);
+    });
+  });
+}
+
+function queueAnalysisPlacesGeocoding(placeNames) {
+  if (typeof fetch !== 'function' || !Array.isArray(placeNames)) return;
+  let added = false;
+  placeNames.forEach(raw => {
+    if (isInvalidAnalysisPlace(raw)) return;
+    const p = extractPlacePartsForGeocode(raw);
+    const key = normAnalysisStr(p.query || raw);
+    if (!key || Object.prototype.hasOwnProperty.call(analysisGeocodeCache, key) || analysisGeocodePending.has(key)) return;
+    analysisGeocodePending.add(key);
+    analysisGeocodeQueue.push({ key, ...p });
+    added = true;
+  });
+  if (added && !analysisGeocodeRunning) {
+    runAnalysisGeocodeQueue();
+  }
+}
+
+async function geocodeOneAnalysisPlace(item) {
+  const expectedDeptNorm = normAnalysisStr(item.deptName).replace(/[-']/g, ' ');
+  const expectedCode = item.deptCode;
+
+  const featureMatchesDept = (feat) => {
+    const props = feat && feat.properties ? feat.properties : {};
+    const ctxNorm = normAnalysisStr(props.context || '').replace(/[-']/g, ' ');
+    const pc = String(props.postcode || props.citycode || '');
+    if (expectedCode && pc.startsWith(expectedCode)) return true;
+    if (expectedDeptNorm && expectedDeptNorm.length >= 3 && ctxNorm.includes(expectedDeptNorm)) return true;
+    return false;
+  };
+
+  const featureInTreeDepts = (feat) => {
+    const props = feat && feat.properties ? feat.properties : {};
+    const ctxNorm = normAnalysisStr(props.context || '').replace(/[-']/g, ' ');
+    const pc = String(props.postcode || props.citycode || '');
+    for (const h of analysisTreeDeptHints) {
+      if (h.length === 2 && pc.startsWith(h)) return true;
+      if (h.length >= 3 && ctxNorm.includes(h)) return true;
+    }
+    return false;
+  };
+
+  const extractMetroCoords = (feat) => {
+    if (feat && feat.geometry && Array.isArray(feat.geometry.coordinates) && feat.geometry.coordinates.length >= 2) {
+      const [lon, lat] = feat.geometry.coordinates;
+      if (Number.isFinite(lat) && Number.isFinite(lon) && lat >= 41.2 && lat <= 51.3 && lon >= -5.4 && lon <= 9.8) {
+        return [lat, lon];
+      }
+    }
+    return null;
+  };
+
+  const tryBan = async (q, requireDeptMatch) => {
+    if (!q || q.length < 3) return null;
+    const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&type=municipality&limit=5`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const feats = (data && Array.isArray(data.features)) ? data.features : [];
+    const validFeats = feats.filter(f => (f && f.properties ? f.properties.score : 0) >= 0.50 && extractMetroCoords(f));
+    if (!validFeats.length) return null;
+
+    if (requireDeptMatch) {
+      const matched = validFeats.find(featureMatchesDept);
+      return matched ? extractMetroCoords(matched) : null;
+    }
+
+    // Sans département explicite : si plusieurs homonymes dans des départements différents,
+    // privilégie un département déjà présent dans l'arbre, sinon rejette si ambigu
+    const distinctDepts = new Set(validFeats.map(f => String((f.properties && (f.properties.postcode || f.properties.citycode)) || '').slice(0, 2)).filter(Boolean));
+    if (distinctDepts.size > 1) {
+      const treeMatch = validFeats.find(featureInTreeDepts);
+      return treeMatch ? extractMetroCoords(treeMatch) : null;
+    }
+    return extractMetroCoords(validFeats[0]);
+  };
+
+  try {
+    const hasDeptConstraint = !!(expectedCode || (expectedDeptNorm && expectedDeptNorm.length >= 3));
+    let coords = await tryBan(item.query, hasDeptConstraint);
+    if (!coords && hasDeptConstraint && item.commune && item.commune !== item.query) {
+      coords = await tryBan(item.commune, true);
+    }
+    analysisGeocodeCache[item.key] = coords || false;
+  } catch (_) {
+    // Erreur réseau transitoire : ne met pas false
+  } finally {
+    analysisGeocodePending.delete(item.key);
+  }
+}
+
+async function runAnalysisGeocodeQueue() {
+  if (analysisGeocodeRunning) return;
+  analysisGeocodeRunning = true;
+  try {
+    while (analysisGeocodeQueue.length > 0) {
+      const batch = analysisGeocodeQueue.splice(0, 6);
+      await Promise.all(batch.map(geocodeOneAnalysisPlace));
+      persistAnalysisGeocodeCache();
+      if (analysisSubView === 'map') {
+        renderAnalysisMap();
+      } else if (analysisSubView === 'sedentarity') {
+        renderAnalysisSedentarity();
+      }
+    }
+    // Une fois les communes géocodées, précharge les trajets routiers OSRM en arrière-plan
+    if (typeof prefetchAnalysisMapRoadRoutes === 'function') {
+      prefetchAnalysisMapRoadRoutes();
+    }
+  } finally {
+    analysisGeocodeRunning = false;
+  }
+}
+
 function resolveAnalysisPlace(placeName) {
-  if (!placeName) return null;
+  if (isInvalidAnalysisPlace(placeName)) return null;
   const raw = String(placeName).trim();
-  if (typeof MapEngine !== 'undefined' && MapEngine.coordinatesRegistry && MapEngine.coordinatesRegistry[raw]) {
-    const [lat, lon] = MapEngine.coordinatesRegistry[raw];
-    const norm = normAnalysisStr(raw);
-    const known = ANALYSIS_FR_CITY_COORDS[norm];
-    return { lat, lon, isUrban: known ? known[2] : (norm.includes('paris') || norm.includes('lyon') || norm.includes('marseille')) };
-  }
   const norm = normAnalysisStr(raw);
-  if (ANALYSIS_FR_CITY_COORDS[norm]) {
-    const [lat, lon, isUrban] = ANALYSIS_FR_CITY_COORDS[norm];
-    return { lat, lon, isUrban };
+  const cacheKey = getAnalysisPlaceCacheKey(raw);
+
+  // 1. Priorité au géocodage exact mis en cache (api-adresse.data.gouv.fr, vérifié par département)
+  const cached = analysisGeocodeCache[cacheKey];
+  if (Array.isArray(cached) && cached.length >= 2) {
+    const [lat, lon] = cached;
+    return { lat, lon, isUrban: norm.includes('paris') || norm.includes('lyon') || norm.includes('marseille') };
   }
-  for (const key of Object.keys(ANALYSIS_FR_CITY_COORDS)) {
-    if (norm.includes(key)) {
-      const [lat, lon, isUrban] = ANALYSIS_FR_CITY_COORDS[key];
+
+  // 2. Correspondance exacte sur la commune principale dans la table intégrée (uniquement si pas de conflit de département)
+  const parsed = extractPlacePartsForGeocode(raw);
+  if (!parsed.deptCode && !parsed.deptName) {
+    if (ANALYSIS_FR_CITY_COORDS[norm]) {
+      const [lat, lon, isUrban] = ANALYSIS_FR_CITY_COORDS[norm];
+      return { lat, lon, isUrban };
+    }
+    const cityToken = normAnalysisStr(parsed.commune);
+    if (cityToken && ANALYSIS_FR_CITY_COORDS[cityToken]) {
+      const [lat, lon, isUrban] = ANALYSIS_FR_CITY_COORDS[cityToken];
       return { lat, lon, isUrban };
     }
   }
@@ -14896,12 +15529,15 @@ function resolveAnalysisPlace(placeName) {
 }
 
 function analysisLatLonToFranceSvg(lat, lon) {
-  // Projection linéaire calibrée sur FRANCE_OUTLINE_PATH (viewBox 700x560)
+  // Ignore les lieux hors France métropolitaine / Corse (évite tout point collé dans l'océan)
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  if (lat < 41.2 || lat > 51.3 || lon < -5.4 || lon > 9.8) return null;
+  // Projection linéaire calibrée sur FRANCE_OUTLINE_PATH
   const x = 378 + (lon - 2.3522) * 41.5;
   const y = 166 + (48.8566 - lat) * 53.5;
   return {
-    x: Math.max(70, Math.min(640, Math.round(x))),
-    y: Math.max(50, Math.min(520, Math.round(y)))
+    x: Math.round(x),
+    y: Math.round(y)
   };
 }
 
@@ -14935,29 +15571,35 @@ function parseAnalysisEventDate(ev, fallbackStr) {
   let day = null;
   const raw = String((ev && ev.date) || fallbackStr || '').trim();
   if (raw) {
-    const iso = raw.match(/^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?/);
+    // 1. ISO / YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
+    const iso = raw.match(/^(\d{4})(?:[\/\.-](\d{1,2})(?:[\/\.-](\d{1,2}))?)?$/);
+    // 2. Européen : DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY, DD MM YYYY (avec ou sans préfixe "le", "vers", "ABT"...)
+    const fr = raw.match(/\b(\d{1,2})[\/\.\-\s](\d{1,2})[\/\.\-\s](\d{4})\b/);
+    // 3. Mois-Année numérique : MM-YYYY, MM/YYYY, MM.YYYY
+    const my = raw.match(/(?:^|\s)(\d{1,2})[\/\.-](\d{4})\b/);
+
     if (iso) {
       if (!year) year = parseInt(iso[1], 10);
       if (iso[2]) month = parseInt(iso[2], 10) - 1;
       if (iso[3]) day = parseInt(iso[3], 10);
+    } else if (fr) {
+      day = parseInt(fr[1], 10);
+      month = parseInt(fr[2], 10) - 1;
+      if (!year) year = parseInt(fr[3], 10);
+    } else if (my) {
+      month = parseInt(my[1], 10) - 1;
+      if (!year) year = parseInt(my[2], 10);
     } else {
-      const fr = raw.match(/\b(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{4})\b/);
-      if (fr) {
-        day = parseInt(fr[1], 10);
-        month = parseInt(fr[2], 10) - 1;
-        if (!year) year = parseInt(fr[3], 10);
-      } else {
-        // GEDCOM & texte français/anglais : "17 SEP 1994", "6 AUG 1965", "14 mai 1894", "MAY 1912"
-        const norm = normAnalysisStr(raw);
-        const txtFull = norm.match(/(?:\b(\d{1,2})\s+)?\b([a-z]{3,10})\.?\s+(\d{4})\b/);
-        if (txtFull && Object.prototype.hasOwnProperty.call(ANALYSIS_MONTH_TOKENS, txtFull[2])) {
-          if (txtFull[1]) day = parseInt(txtFull[1], 10);
-          month = ANALYSIS_MONTH_TOKENS[txtFull[2]];
-          if (!year) year = parseInt(txtFull[3], 10);
-        } else if (!year) {
-          const ym = raw.match(/\b(1[4-9]\d{2}|20\d{2})\b/);
-          if (ym) year = parseInt(ym[1], 10);
-        }
+      // 4. GEDCOM & texte français/anglais : "17 SEP 1994", "6 AUG 1965", "14 mai 1894", "MAY 1912"
+      const norm = normAnalysisStr(raw);
+      const txtFull = norm.match(/(?:\b(\d{1,2})\s+)?\b([a-z]{3,10})\.?\s+(\d{4})\b/);
+      if (txtFull && Object.prototype.hasOwnProperty.call(ANALYSIS_MONTH_TOKENS, txtFull[2])) {
+        if (txtFull[1]) day = parseInt(txtFull[1], 10);
+        month = ANALYSIS_MONTH_TOKENS[txtFull[2]];
+        if (!year) year = parseInt(txtFull[3], 10);
+      } else if (!year) {
+        const ym = raw.match(/\b(1[4-9]\d{2}|20\d{2})\b/);
+        if (ym) year = parseInt(ym[1], 10);
       }
     }
   }
@@ -14989,7 +15631,7 @@ function buildAnalysisPedigree() {
     const events = Array.isArray(p.events) ? p.events : [];
     const birthEv = events.find(e => /naiss|bapt/i.test(String(e.type || '')));
     const deathEv = events.find(e => /déc|deces|inhum|sépul|sepul/i.test(String(e.type || '')));
-    const marriageEvs = events.filter(e => /mari|union/i.test(String(e.type || '')));
+    const marriageEvs = events.filter(e => /mari|union|marr|pacs|contrat/i.test(String(e.type || '')));
 
     const bInfo = parseAnalysisEventDate(birthEv, p.birthDate);
     const dInfo = parseAnalysisEventDate(deathEv, p.deathDate);
@@ -15061,6 +15703,7 @@ function computeTreeAnalytics() {
   const nodes = buildAnalysisPedigree();
   analysisPedigreeNodes = nodes;
   const byId = new Map(nodes.map(n => [n.id, n]));
+  enrichAnalysisPlacesFromFamily(nodes, byId);
   const sources = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources : [];
 
   // 1. Lifespan stats
@@ -15260,7 +15903,7 @@ function computeTreeAnalytics() {
 const ALL_ANALYSIS_VIEWS = [
   'overview',
   'cat-origins', 'cat-demo', 'cat-society', 'cat-health', 'cat-compare', 'cat-constellation', 'cat-territories',
-  'timeline', 'map', 'completeness', 'seasons', 'names',
+  'timeline', 'timeline-stream', 'map', 'completeness', 'seasons', 'names',
   'parenthood', 'occupations', 'literacy', 'longevity', 'sedentarity',
   'siblings', 'sources', 'lineages', 'demo', 'history', 'benchmark', 'palette', 'highlights',
   'territories-map', 'territories-places'
@@ -15268,6 +15911,7 @@ const ALL_ANALYSIS_VIEWS = [
 
 const SUBVIEW_TO_CATEGORY = {
   timeline: 'cat-origins',
+  'timeline-stream': 'cat-origins',
   map: 'cat-origins',
   completeness: 'cat-origins',
   sedentarity: 'cat-origins',
@@ -15305,6 +15949,7 @@ function updateAnalysisToolbarTitle(subView) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     timeline: "Chronologie des Vies",
+    'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
     completeness: "Complétude de l'Arbre",
     seasons: "Calendrier Saisonnier",
@@ -15350,6 +15995,7 @@ function getAnalysisViewTitle(sv) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     timeline: "Chronologie des Vies",
+    'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
     completeness: "Complétude de l'Arbre",
     seasons: "Calendrier Saisonnier",
@@ -15388,12 +16034,44 @@ function goBackAnalysisPushPage() {
   }
 }
 
+function getTimelineHeaderHeight() {
+  const header = document.querySelector('#analysis-push-page .analysis-push-header');
+  return (header && header.offsetHeight) ? header.offsetHeight : 56;
+}
+
+function syncAnalysisPushHeaderScrolled() {
+  const page = document.getElementById('analysis-push-page');
+  const body = document.getElementById('analysis-push-body');
+  if (!page || !body) return;
+  const bodyScrolled = body.scrollTop > 2;
+  let timelineUnderHeader = false;
+  if (analysisSubView === 'timeline' && typeof timelineZoomState !== 'undefined' && timelineZoomState.scale > 1.01) {
+    const vp = document.getElementById('timelineViewport');
+    const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 800;
+    const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 420;
+    const vbW = timelineZoomState.baseW / timelineZoomState.scale;
+    const vbH = timelineZoomState.baseH / timelineZoomState.scale;
+    const svgScale = Math.min(vpW / vbW, vpH / vbH);
+    const offsetY = (vpH - vbH * svgScale) / 2;
+    const headerH = getTimelineHeaderHeight();
+    const firstBarScreenY = offsetY + ((timelineZoomState.topPad || 0) - timelineZoomState.y) * svgScale;
+    timelineUnderHeader = firstBarScreenY < headerH - 2;
+  }
+  page.classList.toggle('is-scrolled', bodyScrolled || timelineUnderHeader);
+}
+
 function initAnalysisPushGestures() {
   if (analysisPushGesturesBound) return;
   analysisPushGesturesBound = true;
 
   const page = document.getElementById('analysis-push-page');
   const backdrop = document.getElementById('analysis-push-backdrop');
+  const body = document.getElementById('analysis-push-body');
+  if (page && body) {
+    body.addEventListener('scroll', () => {
+      syncAnalysisPushHeaderScrolled();
+    }, { passive: true });
+  }
   if (page) {
     let startX = 0, startY = 0, dragging = false, lastDx = 0;
 
@@ -15497,7 +16175,7 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
 
   if (subView === 'overview') {
     if (pushPage) {
-      pushPage.classList.remove('is-open');
+      pushPage.classList.remove('is-open', 'is-scrolled');
       pushPage.setAttribute('aria-hidden', 'true');
     }
     if (pushBackdrop) pushBackdrop.classList.remove('is-open');
@@ -15522,14 +16200,29 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
 
     const isPalette = subView === 'palette';
     const isTimeline = subView === 'timeline';
+    const isTimelineStream = subView === 'timeline-stream';
     const isParenthood = subView === 'parenthood';
     const isCompleteness = subView === 'completeness';
     const isSeasons = subView === 'seasons';
-    const isNoScrollFit = isPalette || isTimeline || isParenthood || isCompleteness || isSeasons;
-    const isFullWidth = isPalette || isTimeline || isSeasons;
+    const isMap = subView === 'map';
+    const isNoScrollFit = isPalette || isParenthood;
+    const isFullWidth = isPalette || isTimeline || isTimelineStream || isSeasons || isMap || isCompleteness;
+    const isChartHeroPage = isTimeline || isTimelineStream || isSeasons || isPalette || isMap || isCompleteness;
+    const isFullChartBg = isPalette;
+
+    if (isMap && prevSubView !== 'map') {
+      mapShouldAnimateIntro = true;
+    }
+
+    if (pushPage) {
+      pushPage.classList.toggle('is-chart-hero-page', isChartHeroPage);
+      pushPage.classList.toggle('is-full-chart-bg', isFullChartBg);
+      pushPage.classList.remove('is-scrolled');
+    }
 
     if (pushBody) {
       pushBody.classList.toggle('is-fit-viewport', isNoScrollFit);
+      pushBody.classList.toggle('is-timeline-flush', false);
       pushBody.scrollTop = 0;
     }
     if (pushInner) {
@@ -15564,7 +16257,15 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
       preloadAnalysisPalette();
     }
   } else if (subView === 'timeline') {
-    requestAnimationFrame(() => renderAnalysisTimeline());
+    requestAnimationFrame(() => {
+      renderAnalysisTimeline();
+      syncLiquidGlassToggles(document.getElementById('ana-view-timeline'), false);
+    });
+  } else if (subView === 'timeline-stream') {
+    requestAnimationFrame(() => {
+      renderAnalysisTimelineStream();
+      syncLiquidGlassToggles(document.getElementById('ana-view-timeline-stream'), false);
+    });
   } else if (subView === 'map') {
     renderAnalysisMap();
   } else if (subView === 'completeness') {
@@ -15625,6 +16326,11 @@ function jumpTimelineToEvent(year, name) {
     b.classList.remove('active');
   });
 
+  // Réinitialise le scrubber libre et les filtres de cartes pour placer la ligne pointillée directement sur l'année cliquée
+  timelineScrubYear = null;
+  activeTimelineHighlightMode = null;
+  activeTimelineHighlightId = null;
+
   const banner = document.getElementById('timelineEventBanner');
   const bannerText = document.getElementById('timelineEventBannerText');
 
@@ -15641,6 +16347,14 @@ function jumpTimelineToEvent(year, name) {
     if (banner && bannerText) {
       banner.classList.remove('hidden');
       bannerText.innerHTML = `<strong>${year} :</strong> ${name}`;
+    }
+    // Si le graphe est zoomé, centrer horizontalement sur l'année de l'événement
+    if (timelineZoomState.scale > 1.01) {
+      const { minYear, maxYear, chartLeft, chartWidth, baseW, scale } = timelineZoomState;
+      const span = Math.max(20, maxYear - minYear);
+      const targetWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, year)) - minYear) / span) * chartWidth;
+      const vbW = baseW / scale;
+      timelineZoomState.x = Math.max(0, Math.min(baseW - vbW, targetWorldX - vbW / 2));
     }
   }
 
@@ -15725,9 +16439,10 @@ function renderAnalysisOverviewMinis() {
   setText('hlCatHealth', `${A.avgLifespan !== null ? `Âge moyen constaté de ${String(A.avgLifespan).replace('.', ',')} ans` : 'Dates de décès à compléter'} • ${totalWars} mobilisable(s) recensé(s).`);
   setText('hlCatCompare', `${A.totalEvProof ? `${A.directPct} % d'actes en preuve directe` : 'Sources à documenter'} • Duel paternel vs maternel.`);
 
-  setText('hlTimeline', `${A.avgLifespan !== null ? `Durée de vie moyenne de ${String(A.avgLifespan).replace('.', ',')} ans` : `${A.nodes.filter(n => n.birthYear).length} individus datés`} avec contemporains simultanés.`);
-  setText('hlMap', `${A.placesAgg.size} commune${A.placesAgg.size > 1 ? 's' : ''} recensée${A.placesAgg.size > 1 ? 's' : ''} et flux migratoires issus de vos actes.`);
-  setText('hlComplete', `${A.completenessPct} % des ancêtres Sosa identifiés (${A.totalKnown} sur ${A.totalMax}, G1 à G${A.maxGen}).`);
+  const maxMigKm = A.distances.reduce((m, d) => Math.max(m, d.km || 0), 0);
+  setText('hlTimeline', A.avgLifespan !== null ? `Durée de vie moyenne de ${String(A.avgLifespan).replace('.', ',')} ans.` : `${A.nodes.filter(n => n.birthYear).length} individus datés.`);
+  setText('hlMap', maxMigKm > 0 ? `Plus grande migration de ${maxMigKm} km.` : `${A.placesAgg.size} commune${A.placesAgg.size > 1 ? 's' : ''} recensée${A.placesAgg.size > 1 ? 's' : ''}.`);
+  setText('hlComplete', `${A.completenessPct} % des ancêtres Sosa identifiés.`);
   setText('hlSed', A.avgDistKm !== null ? `Rayon moyen constaté de ${A.avgDistKm} km sur ${A.distances.length} trajet(s).` : `Ajoutez des lieux de naissance/décès pour mesurer la sédentarité.`);
   setText('hlSeasons', cTotal > 0 ? `${cTotal} naissance(s) datées au mois • Pic de conceptions en ${fullMonths[cPeakIdx]}.` : `Renseignez les mois de naissance pour la saisonnalité.`);
   setText('hlParenthood', A.parenthoodAges.length ? `Âge moyen au 1er enfant : ${(A.parenthoodAges.reduce((s, p) => s + p.age, 0) / A.parenthoodAges.length).toFixed(1).replace('.', ',')} ans (${A.parenthoodAges.length} parents).` : `Renseignez les années de naissance parents/enfants.`);
@@ -15759,9 +16474,9 @@ function renderAnalysisOverviewMinis() {
         <circle cx="196" cy="45" r="5" fill="var(--blue)"/>
         <circle cx="235" cy="82" r="18" fill="none" stroke="var(--separator)" stroke-width="4.5"/>
         <circle cx="235" cy="82" r="18" fill="none" stroke="var(--purple)" stroke-width="4.5" stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 235 82)"/>
-        <text x="235" y="86" text-anchor="middle" font-size="10" font-weight="800" fill="var(--text-primary)">${A.completenessPct}%</text>
-        <text x="80" y="112" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-secondary)">${A.avgDistKm !== null ? `Rayon ${A.avgDistKm} km` : `${A.placesAgg.size} lieu(x)`}</text>
-        <text x="196" y="32" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--blue)">${topPlace ? topPlace.short.slice(0, 12) : 'Arbre'}</text>
+        <text x="235" y="86" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${A.completenessPct}%</text>
+        <text x="80" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${A.avgDistKm !== null ? `Rayon ${A.avgDistKm} km` : `${A.placesAgg.size} lieu(x)`}</text>
+        <text x="196" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="var(--blue)">${topPlace ? topPlace.short.slice(0, 12) : 'Arbre'}</text>
       </svg>
     `;
   }
@@ -15778,9 +16493,9 @@ function renderAnalysisOverviewMinis() {
         ${bars}
         <path d="M 176 85 Q 208 28 238 56 T 270 74" fill="none" stroke="var(--green)" stroke-width="2.5"/>
         <circle cx="208" cy="40" r="4" fill="var(--green)"/>
-        <text x="208" y="25" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--green)">${cTotal ? `Pic ${fullMonths[cPeakIdx].slice(0, 4)}` : 'Saisons'}</text>
-        <text x="90" y="115" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-secondary)">${A.avgSiblings !== null ? `Fratrie : ${String(A.avgSiblings).replace('.', ',')} enf.` : `${A.couples.length} couples`}</text>
-        <text x="225" y="115" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-secondary)">${cTotal} datés</text>
+        <text x="208" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="var(--green)">${cTotal ? `Pic ${fullMonths[cPeakIdx].slice(0, 4)}` : 'Saisons'}</text>
+        <text x="90" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${A.avgSiblings !== null ? `Fratrie : ${String(A.avgSiblings).replace('.', ',')} enf.` : `${A.couples.length} couples`}</text>
+        <text x="225" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${cTotal} datés</text>
       </svg>
     `;
   }
@@ -15792,17 +16507,17 @@ function renderAnalysisOverviewMinis() {
     const topFn = A.topFirstNames[0];
     catSociety.innerHTML = `
       <svg width="100%" height="100%" viewBox="0 0 280 120">
-        <text x="18" y="30" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${o1.short}</text>
+        <text x="18" y="30" font-size="11.5" font-weight="700" fill="var(--text-secondary)">${o1.short}</text>
         <rect x="92" y="20" width="${Math.max(8, Math.round(o1.pct * 1.4))}" height="12" rx="6" fill="var(--purple)"/>
-        <text x="${100 + Math.max(8, Math.round(o1.pct * 1.4))}" y="30" font-size="10" font-weight="700" fill="var(--text-primary)">${o1.pct}%</text>
+        <text x="${100 + Math.max(8, Math.round(o1.pct * 1.4))}" y="30" font-size="11" font-weight="700" fill="var(--text-primary)">${o1.pct}%</text>
 
-        <text x="18" y="54" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${o2.short}</text>
+        <text x="18" y="54" font-size="11.5" font-weight="700" fill="var(--text-secondary)">${o2.short}</text>
         <rect x="92" y="44" width="${Math.max(8, Math.round(o2.pct * 1.4))}" height="12" rx="6" fill="var(--purple)" opacity="0.65"/>
-        <text x="${100 + Math.max(8, Math.round(o2.pct * 1.4))}" y="54" font-size="10" font-weight="700" fill="var(--text-primary)">${o2.pct}%</text>
+        <text x="${100 + Math.max(8, Math.round(o2.pct * 1.4))}" y="54" font-size="11" font-weight="700" fill="var(--text-primary)">${o2.pct}%</text>
 
         <line x1="20" y1="84" x2="260" y2="84" stroke="var(--separator)" stroke-width="1"/>
-        <text x="20" y="106" font-size="10" font-weight="700" fill="var(--text-secondary)">${occTotal} métier(s) renseigné(s)</text>
-        <text x="260" y="106" text-anchor="end" font-size="10" font-weight="700" fill="var(--purple)">${topFn ? `#1 ${topFn[0]} (${topFn[1]}×)` : ''}</text>
+        <text x="20" y="106" font-size="11" font-weight="700" fill="var(--text-secondary)">${occTotal} métier(s) renseigné(s)</text>
+        <text x="260" y="106" text-anchor="end" font-size="11" font-weight="700" fill="var(--purple)">${topFn ? `#1 ${topFn[0]} (${topFn[1]}×)` : ''}</text>
       </svg>
     `;
   }
@@ -15817,15 +16532,15 @@ function renderAnalysisOverviewMinis() {
         <rect x="25" y="24" width="${wInf}" height="18" rx="5" fill="var(--pink)" opacity="0.35"/>
         <rect x="${27 + wInf}" y="24" width="${wYng}" height="18" rx="5" fill="var(--pink)" opacity="0.65"/>
         <rect x="${29 + wInf + wYng}" y="24" width="${wSen}" height="18" rx="5" fill="var(--pink)"/>
-        <text x="140" y="56" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-secondary)">${lifeN ? `60+ ans : ${pctSenior}% • Moy. ${String(A.avgLifespan).replace('.', ',')} ans` : 'Aucun décès daté dans l\'arbre'}</text>
+        <text x="140" y="56" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${lifeN ? `60+ ans : ${pctSenior}% • Moy. ${String(A.avgLifespan).replace('.', ',')} ans` : 'Aucun décès daté dans l\'arbre'}</text>
 
         <line x1="25" y1="84" x2="255" y2="84" stroke="var(--separator)" stroke-width="2"/>
         <circle cx="65" cy="84" r="4.5" fill="var(--pink)"/>
         <circle cx="140" cy="84" r="5" fill="var(--pink)"/>
         <circle cx="215" cy="84" r="4.5" fill="var(--pink)"/>
-        <text x="65" y="104" text-anchor="middle" font-size="9" font-weight="600" fill="var(--text-secondary)">1870 (${A.wars['1870'].length})</text>
-        <text x="140" y="104" text-anchor="middle" font-size="9" font-weight="700" fill="var(--pink)">1914 (${A.wars['1914'].length})</text>
-        <text x="215" y="104" text-anchor="middle" font-size="9" font-weight="600" fill="var(--text-secondary)">1939 (${A.wars['1939'].length})</text>
+        <text x="65" y="104" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">1870 (${A.wars['1870'].length})</text>
+        <text x="140" y="104" text-anchor="middle" font-size="11" font-weight="700" fill="var(--pink)">1914 (${A.wars['1914'].length})</text>
+        <text x="215" y="104" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">1939 (${A.wars['1939'].length})</text>
       </svg>
     `;
   }
@@ -15837,18 +16552,18 @@ function renderAnalysisOverviewMinis() {
     const srcW = Math.round((A.directPct / 100) * 230);
     catCompare.innerHTML = `
       <svg width="100%" height="100%" viewBox="0 0 280 120">
-        <text x="25" y="32" font-size="10" font-weight="700" fill="var(--blue)">Paternel</text>
+        <text x="25" y="32" font-size="11" font-weight="700" fill="var(--blue)">Paternel</text>
         <rect x="78" y="22" width="${pW}" height="14" rx="7" fill="var(--blue)"/>
-        <text x="${84 + pW}" y="33" font-size="9.5" font-weight="600" fill="var(--text-secondary)">${patAvgLife ? `${patAvgLife} ans` : '—'}</text>
+        <text x="${84 + pW}" y="33" font-size="11" font-weight="600" fill="var(--text-secondary)">${patAvgLife ? `${patAvgLife} ans` : '—'}</text>
 
-        <text x="25" y="58" font-size="10" font-weight="700" fill="var(--amber)">Maternel</text>
+        <text x="25" y="58" font-size="11" font-weight="700" fill="var(--amber)">Maternel</text>
         <rect x="78" y="48" width="${mW}" height="14" rx="7" fill="var(--amber)"/>
-        <text x="${84 + mW}" y="59" font-size="9.5" font-weight="600" fill="var(--text-secondary)">${matAvgLife ? `${matAvgLife} ans` : '—'}</text>
+        <text x="${84 + mW}" y="59" font-size="11" font-weight="600" fill="var(--text-secondary)">${matAvgLife ? `${matAvgLife} ans` : '—'}</text>
 
         <rect x="25" y="85" width="230" height="10" rx="5" fill="var(--separator)"/>
         <rect x="25" y="85" width="${srcW}" height="10" rx="5" fill="var(--amber)"/>
-        <text x="25" y="112" font-size="10" font-weight="700" fill="var(--text-secondary)">Preuves directes : ${A.directPct}%</text>
-        <text x="255" y="112" text-anchor="end" font-size="10" font-weight="700" fill="var(--amber)">${A.totalEvProof} acte(s)</text>
+        <text x="25" y="112" font-size="11" font-weight="700" fill="var(--text-secondary)">Preuves directes : ${A.directPct}%</text>
+        <text x="255" y="112" text-anchor="end" font-size="11" font-weight="700" fill="var(--amber)">${A.totalEvProof} acte(s)</text>
       </svg>
     `;
   }
@@ -15903,11 +16618,11 @@ function renderAnalysisOverviewMinis() {
             <stop offset="100%" stop-color="var(--indigo)" stop-opacity="0"/>
           </radialGradient>
           <radialGradient id="constellationFog" cx="50%" cy="50%" r="52%">
-            <stop offset="0%" stop-color="var(--card-secondary)" stop-opacity="0"/>
-            <stop offset="46%" stop-color="var(--card-secondary)" stop-opacity="0.06"/>
-            <stop offset="74%" stop-color="var(--card-secondary)" stop-opacity="0.58"/>
-            <stop offset="92%" stop-color="var(--card-secondary)" stop-opacity="0.92"/>
-            <stop offset="100%" stop-color="var(--card-secondary)" stop-opacity="1"/>
+            <stop offset="0%" stop-color="var(--card)" stop-opacity="0"/>
+            <stop offset="46%" stop-color="var(--card)" stop-opacity="0.06"/>
+            <stop offset="74%" stop-color="var(--card)" stop-opacity="0.58"/>
+            <stop offset="92%" stop-color="var(--card)" stop-opacity="0.92"/>
+            <stop offset="100%" stop-color="var(--card)" stop-opacity="1"/>
           </radialGradient>
         </defs>
         <rect x="0" y="0" width="280" height="120" fill="url(#constellationGlow)"/>
@@ -15928,7 +16643,7 @@ function renderAnalysisOverviewMinis() {
     const size = Math.min(cellW, cellH);
     const startX = (280 - (cols * size + (cols - 1) * gap)) / 2;
     const startY = (120 - (rows * size + (rows - 1) * gap)) / 2;
-    const colors = ['#146C2E', '#1F8A3B', '#28A745', '#34C759', '#30D158', '#52D869', '#7CE38B', '#A3EBB1'];
+    const colors = ['#3634A3', '#4845C4', '#5856D6', '#5E5CE6', '#7A78F0', '#9694F7', '#B2B0FA', '#CECFFD'];
     let tiles = '';
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
@@ -15959,7 +16674,7 @@ function renderAnalysisOverviewMinis() {
         <circle cx="154" cy="50" r="6.5" fill="var(--blue)" stroke="var(--card)" stroke-width="2"/>
         <circle cx="222" cy="68" r="10" fill="var(--teal)" fill-opacity="0.2"/>
         <circle cx="222" cy="68" r="5" fill="var(--teal)"/>
-        <text x="154" y="28" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--blue)">${A.placesAgg.size} commune(s)</text>
+        <text x="154" y="28" text-anchor="middle" font-size="11" font-weight="700" fill="var(--blue)">${A.placesAgg.size} commune(s)</text>
       </svg>
     `;
   }
@@ -15996,19 +16711,19 @@ function renderAnalysisOverviewMinis() {
 
         <!-- 2e place (gauche) -->
         <text x="66" y="45" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-primary)">${v2}</text>
-        <text x="66" y="57" text-anchor="middle" font-size="8.5" font-weight="500" fill="var(--text-secondary)">${n2}</text>
+        <text x="66" y="57" text-anchor="middle" font-size="11" font-weight="500" fill="var(--text-secondary)">${n2}</text>
         <rect x="32" y="63" width="68" height="47" rx="8" fill="var(--red)" fill-opacity="0.62"/>
         <text x="66" y="93" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">2</text>
 
         <!-- 1re place (centre, la plus haute) -->
         <text x="140" y="23" text-anchor="middle" font-size="12" font-weight="800" fill="var(--red)">${v1}</text>
-        <text x="140" y="35" text-anchor="middle" font-size="9" font-weight="600" fill="var(--text-secondary)">${n1}</text>
+        <text x="140" y="35" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">${n1}</text>
         <rect x="106" y="42" width="68" height="68" rx="9" fill="var(--red)"/>
         <text x="140" y="83" text-anchor="middle" font-size="22" font-weight="800" fill="#FFFFFF">1</text>
 
         <!-- 3e place (droite) -->
-        <text x="214" y="60" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-primary)">${v3}</text>
-        <text x="214" y="72" text-anchor="middle" font-size="8.5" font-weight="500" fill="var(--text-secondary)">${n3}</text>
+        <text x="214" y="60" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-primary)">${v3}</text>
+        <text x="214" y="72" text-anchor="middle" font-size="11" font-weight="500" fill="var(--text-secondary)">${n3}</text>
         <rect x="180" y="78" width="68" height="32" rx="8" fill="var(--red)" fill-opacity="0.34"/>
         <text x="214" y="100" text-anchor="middle" font-size="15" font-weight="800" fill="var(--text-primary)">3</text>
       </svg>
@@ -16022,13 +16737,13 @@ function renderAnalysisOverviewMinis() {
     miniTerritoriesMap.innerHTML = `
       <svg width="100%" height="100%" viewBox="0 0 280 120">
         <rect x="14" y="10" width="252" height="100" rx="14" fill="var(--blue-soft)" opacity="0.45"/>
-        <path d="M 24 84 C 75 72, 110 38, 162 46 S 222 86, 256 64" stroke="var(--blue)" stroke-width="2.5" fill="none" stroke-dasharray="5 4"/>
-        <circle cx="72" cy="70" r="9" fill="var(--blue)" stroke="var(--card)" stroke-width="2"/>
-        <text x="72" y="73.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#fff">${c2}</text>
-        <circle cx="162" cy="46" r="11" fill="var(--green)" stroke="var(--card)" stroke-width="2"/>
-        <text x="162" y="49.5" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">${c1}</text>
-        <circle cx="222" cy="74" r="8" fill="var(--teal)" stroke="var(--card)" stroke-width="2"/>
-        <text x="222" y="77" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">${c3}</text>
+        <path d="M 24 84 C 75 72, 110 38, 162 46 S 222 86, 256 64" stroke="var(--c-terr-1)" stroke-width="2.5" fill="none" stroke-dasharray="5 4"/>
+        <circle cx="72" cy="70" r="9" fill="var(--c-terr-2)" stroke="var(--card)" stroke-width="2"/>
+        <text x="72" y="73.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${c2}</text>
+        <circle cx="162" cy="46" r="11" fill="var(--c-terr-1)" stroke="var(--card)" stroke-width="2"/>
+        <text x="162" y="49.5" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${c1}</text>
+        <circle cx="222" cy="74" r="8" fill="var(--c-terr-3)" stroke="var(--card)" stroke-width="2"/>
+        <text x="222" y="77" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${c3}</text>
       </svg>
     `;
   }
@@ -16041,11 +16756,11 @@ function renderAnalysisOverviewMinis() {
       ? topPlaces.map((pl, idx) => {
           const y = 26 + idx * 30;
           const w = Math.max(24, Math.round((pl.count / maxC) * 145));
-          const col = idx === 0 ? 'var(--mint)' : idx === 1 ? 'var(--blue)' : 'var(--teal)';
+          const col = idx === 0 ? 'var(--c-terr-2)' : idx === 1 ? 'var(--c-terr-1)' : 'var(--c-terr-3)';
           return `
-            <text x="18" y="${y}" font-size="10.5" font-weight="600" fill="var(--text-primary)">${pl.short.slice(0, 14)}</text>
-            <rect x="110" y="${y - 9}" width="${w}" height="10" rx="5" fill="${col}" opacity="0.85"/>
-            <text x="266" y="${y}" text-anchor="end" font-size="10" font-weight="700" fill="var(--text-secondary)">${pl.count}</text>
+            <text x="18" y="${y}" font-size="11.5" font-weight="600" fill="var(--text-primary)">${pl.short.slice(0, 14)}</text>
+            <rect x="110" y="${y - 9}" width="${w}" height="10" rx="5" fill="${col}" opacity="0.88"/>
+            <text x="266" y="${y}" text-anchor="end" font-size="11" font-weight="700" fill="var(--text-secondary)">${pl.count}</text>
           `;
         }).join('')
       : `<text x="140" y="64" text-anchor="middle" font-size="11" fill="var(--text-tertiary)">Aucun lieu renseigné</text>`;
@@ -16053,21 +16768,22 @@ function renderAnalysisOverviewMinis() {
   }
 
   const mappedHubs = Array.from(A.placesAgg.values()).filter(p => p.x !== null).sort((a, b) => b.count - a.count).slice(0, 6);
-  const miniFranceDots = mappedHubs.map((h, i) => `<circle cx="${h.x}" cy="${h.y}" r="${Math.max(8, Math.min(16, 7 + h.count))}" fill="${i === 0 ? 'var(--blue)' : 'var(--teal)'}"/>`).join('');
+  const miniFranceDotsOrig = mappedHubs.map((h, i) => `<circle cx="${h.x}" cy="${h.y}" r="${Math.max(8, Math.min(16, 7 + h.count))}" fill="${i === 0 ? 'var(--c-orig-1)' : 'var(--c-orig-2)'}"/>`).join('');
+  const miniFranceDotsTerr = mappedHubs.map((h, i) => `<circle cx="${h.x}" cy="${h.y}" r="${Math.max(8, Math.min(16, 7 + h.count))}" fill="${i === 0 ? 'var(--c-terr-1)' : 'var(--c-terr-3)'}"/>`).join('');
 
   const miniTerritoriesMigrations = document.getElementById("miniTerritoriesMigrations");
   if (miniTerritoriesMigrations) {
     miniTerritoriesMigrations.innerHTML = `
       <svg width="100%" height="120" viewBox="0 0 700 560">
-        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.08)" stroke="var(--teal)" stroke-width="2.6" stroke-opacity="0.55" stroke-linejoin="round"/>
-        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.08)" stroke="var(--teal)" stroke-width="2" stroke-opacity="0.55"/>
-        ${miniFranceDots}
+        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(0, 122, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2.6" stroke-opacity="0.55" stroke-linejoin="round"/>
+        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(0, 122, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2" stroke-opacity="0.55"/>
+        ${miniFranceDotsTerr}
       </svg>
     `;
   }
 
   // -------------------------------------------------------------
-  // LES 16 MINI CARTES INDIVIDUELLES (100 % LIVE)
+  // LES 16 MINI CARTES INDIVIDUELLES (100 % LIVE, HARMONISÉES PAR CATÉGORIE)
   // -------------------------------------------------------------
   const miniTimeline = document.getElementById("miniTimeline");
   if (miniTimeline) {
@@ -16079,36 +16795,128 @@ function renderAnalysisOverviewMinis() {
       const x = 18 + Math.round(((s.birthYear - minY) / span) * 160);
       const endY = s.deathYear || Math.min(2026, s.birthYear + 70);
       const w = Math.max(24, Math.round(((endY - s.birthYear) / span) * 180));
-      return `<rect x="${x}" y="${20 + i * 22}" width="${Math.min(230 - x, w)}" height="10" rx="5" fill="var(--green)" opacity="${(0.45 + i * 0.16).toFixed(2)}"/>`;
+      return `<rect x="${x}" y="${20 + i * 22}" width="${Math.min(230 - x, w)}" height="10" rx="5" fill="var(--c-orig-1)" opacity="${(0.45 + i * 0.16).toFixed(2)}"/>`;
     }).join('');
-    miniTimeline.innerHTML = `<svg width="260" height="120">${bars || '<text x="130" y="64" text-anchor="middle" font-size="10.5" fill="var(--text-tertiary)">Aucune date</text>'}<line x1="145" y1="12" x2="145" y2="108" stroke="var(--pink)" stroke-width="2"/></svg>`;
+    miniTimeline.innerHTML = `<svg width="260" height="120">${bars || '<text x="130" y="64" text-anchor="middle" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text>'}<line x1="145" y1="12" x2="145" y2="108" stroke="var(--c-orig-2)" stroke-width="2"/></svg>`;
+  }
+
+  const miniTimeline2 = document.getElementById("miniTimeline2");
+  const hlTimeline2 = document.getElementById("hlTimeline2");
+  if (miniTimeline2 || hlTimeline2) {
+    const streamMini = computeTimelineStreamData(A, 'gen', 4);
+    if (hlTimeline2) {
+      hlTimeline2.textContent = streamMini.peakTotal > 0
+        ? `${streamMini.peakTotal} ancêtre${streamMini.peakTotal > 1 ? 's' : ''} vivant${streamMini.peakTotal > 1 ? 's' : ''} simultanément en ${streamMini.peakYear}.`
+        : `Ajoutez des dates sur vos ancêtres Sosa pour calculer le pic.`;
+    }
+    if (miniTimeline2) {
+      if (streamMini.peakTotal === 0) {
+        miniTimeline2.innerHTML = `<svg width="260" height="120" viewBox="0 0 260 120"><text x="130" y="64" text-anchor="middle" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text></svg>`;
+      } else {
+        const W = 260, H = 104, padX = 8, padT = 10, baseY = H - 8, usableH = baseY - padT;
+        const nPts = streamMini.years.length;
+        const xAt = i => padX + (i / Math.max(1, nPts - 1)) * (W - padX * 2);
+        const yAt = v => baseY - (v / streamMini.maxSmoothTotal) * usableH;
+        const layersSvg = streamMini.series.map(s => {
+          const topPts = s.y1.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' L ');
+          const botPts = [...s.y0].reverse().map((v, idx) => {
+            const i = nPts - 1 - idx;
+            return `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`;
+          }).join(' L ');
+          return `<path d="M ${topPts} L ${botPts} Z" fill="${s.color}" fill-opacity="0.90"/>`;
+        }).join('');
+        miniTimeline2.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+          <defs>
+            <linearGradient id="miniStreamTimeFadeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
+              <stop offset="38%" stop-color="#FFFFFF" stop-opacity="0.58"/>
+              <stop offset="100%" stop-color="#FFFFFF" stop-opacity="1"/>
+            </linearGradient>
+            <mask id="miniStreamTimeFadeMask">
+              <rect x="0" y="0" width="${W}" height="${H}" fill="url(#miniStreamTimeFadeGrad)"/>
+            </mask>
+          </defs>
+          <g mask="url(#miniStreamTimeFadeMask)">${layersSvg}</g>
+        </svg>`;
+      }
+    }
   }
 
   const miniMap = document.getElementById("miniMap");
   if (miniMap) {
-    miniMap.innerHTML = `
-      <svg width="100%" height="130" viewBox="0 0 700 560">
-        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.08)" stroke="var(--teal)" stroke-width="2.6" stroke-opacity="0.55" stroke-linejoin="round"/>
-        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.08)" stroke="var(--teal)" stroke-width="2" stroke-opacity="0.55"/>
-        ${miniFranceDots}
-      </svg>
-    `;
+    const sosa1 = A.nodes.find(n => n.sosa === 1) || A.nodes[0];
+    const sosa1BirthEv = sosa1 && Array.isArray(sosa1.events)
+      ? sosa1.events.find(e => /naiss|birth|bapt/i.test(e.type || '') && e.place && String(e.place).trim())
+      : null;
+    const sosa1RawCity = (sosa1 && sosa1.birthPlace)
+      || (sosa1BirthEv && sosa1BirthEv.place)
+      || (sosa1 && sosa1.primaryPlace)
+      || '';
+    const sosa1City = sosa1RawCity
+      ? sosa1RawCity.split(',')[0].split('(')[0].replace(/\b\d{5}\b/g, '').trim().slice(0, 18)
+      : (topPlace ? topPlace.short.slice(0, 14) : 'Sosa 1');
+
+    // Position horizontale dynamique du point de destination selon la distance réelle entre foyer principal et Sosa 1
+    let endX = 192;
+    const sosa1Coords = resolveAnalysisPlace(sosa1RawCity);
+    if (sosa1Coords && topPlace && topPlace.coords) {
+      const distToSosa1 = analysisHaversineKm(topPlace.coords.lat, topPlace.coords.lon, sosa1Coords.lat, sosa1Coords.lon);
+      endX = Math.round(148 + Math.min(1, distToSosa1 / 400) * 58);
+    }
+    const ctrlX = Math.round((74 + endX) / 2);
+
+    miniMap.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 260 88" preserveAspectRatio="xMidYMid meet" style="display: block; max-height: 88px;">
+      <circle cx="74" cy="48" r="34" fill="none" stroke="var(--separator)" stroke-width="1" stroke-dasharray="3 3"/>
+      <circle cx="74" cy="48" r="21" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-opacity="0.32"/>
+      <circle cx="74" cy="48" r="9" fill="var(--teal)" fill-opacity="0.16"/>
+      <circle cx="74" cy="48" r="3.8" fill="var(--teal)"/>
+      <path d="M 74 48 Q ${ctrlX} 16 ${endX} 38" fill="none" stroke="var(--teal)" stroke-width="2.4" stroke-dasharray="5 3" stroke-linecap="round"/>
+      <circle cx="${endX}" cy="38" r="5" fill="var(--blue)"/>
+      <text x="${endX}" y="23" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="var(--blue)">${sosa1City}</text>
+    </svg>`;
   }
 
   const miniComplete = document.getElementById("miniComplete");
   if (miniComplete) {
-    const circ = 2 * Math.PI * 26;
-    const dash = ((A.completenessPct / 100) * circ).toFixed(1);
-    const patCnt = A.nodes.filter(n => n.branch === 'paternal').length;
-    const matCnt = A.nodes.filter(n => n.branch === 'maternal').length;
-    const maxB = Math.max(1, patCnt, matCnt);
-    miniComplete.innerHTML = `<svg width="260" height="120">
-      <circle cx="72" cy="60" r="26" fill="none" stroke="var(--separator)" stroke-width="7"/>
-      <circle cx="72" cy="60" r="26" fill="none" stroke="var(--purple)" stroke-width="7" stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 72 60)"/>
-      <text x="72" y="65" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text-primary)">${A.completenessPct}%</text>
-      <rect x="122" y="44" width="${Math.max(14, Math.round((patCnt / maxB) * 110))}" height="10" rx="5" fill="var(--blue)"/>
-      <rect x="122" y="66" width="${Math.max(14, Math.round((matCnt / maxB) * 110))}" height="10" rx="5" fill="var(--amber)"/>
-    </svg>`;
+    const compStats = computeCompletenessRingStats(A);
+    const rings = [
+      { r: 86,   pct: compStats.identityPct, rgb: [229, 0, 58],   track: 'rgba(229, 0, 58, 0.20)' },
+      { r: 61.5, pct: compStats.datesPct,    rgb: [88, 184, 0],   track: 'rgba(88, 184, 0, 0.20)' },
+      { r: 37,   pct: compStats.placesPct,   rgb: [0, 163, 196],  track: 'rgba(0, 163, 196, 0.20)' }
+    ];
+    const sw = 22;
+    const isDark = document.documentElement.classList.contains('dark');
+    const fadeBase = isDark ? [255, 255, 255] : [255, 255, 255];
+
+    const buildAngularRingPaths = (rg) => {
+      let out = `<circle cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.track}" stroke-width="${sw}"/>`;
+      const pct = Math.max(0, Math.min(100, rg.pct));
+      if (pct <= 0) return out;
+      const totalRad = (pct / 100) * Math.PI * 2;
+      const steps = Math.max(12, Math.round((pct / 100) * 32));
+      const startRad = -Math.PI / 2;
+      for (let i = 0; i < steps; i++) {
+        const t0 = i / steps;
+        const t1 = Math.min(1, (i + 1.15) / steps); // léger recouvrement anti-fissure
+        const a0 = startRad + t0 * totalRad;
+        const a1 = startRad + t1 * totalRad;
+        const x0 = (100 + rg.r * Math.cos(a0)).toFixed(2);
+        const y0 = (100 + rg.r * Math.sin(a0)).toFixed(2);
+        const x1 = (100 + rg.r * Math.cos(a1)).toFixed(2);
+        const y1 = (100 + rg.r * Math.sin(a1)).toFixed(2);
+        // Départ très blanc (82 % blanc au début du trait) -> couleur pleine progressive le long de l'anneau
+        const w = Math.pow(1 - t0, 1.45) * 0.82;
+        const rC = Math.round(rg.rgb[0] * (1 - w) + fadeBase[0] * w);
+        const gC = Math.round(rg.rgb[1] * (1 - w) + fadeBase[1] * w);
+        const bC = Math.round(rg.rgb[2] * (1 - w) + fadeBase[2] * w);
+        const cap = (i === 0 || i === steps - 1) ? 'round' : 'butt';
+        out += `<path d="M ${x0} ${y0} A ${rg.r} ${rg.r} 0 0 1 ${x1} ${y1}" fill="none" stroke="rgb(${rC},${gC},${bC})" stroke-width="${sw}" stroke-linecap="${cap}"/>`;
+      }
+      return out;
+    };
+
+    const paths = rings.map(buildAngularRingPaths).join('');
+    miniComplete.innerHTML = `<svg viewBox="0 0 200 200" style="display: block; height: 84px; width: 84px; max-height: 100%; margin: 0 auto;">${paths}</svg>`;
   }
 
   const miniHeat = document.getElementById("miniHeatGrid");
@@ -16129,7 +16937,7 @@ function renderAnalysisOverviewMinis() {
       ? top3.map(([name, cnt]) => `
         <div class="mini-bar-row">
           <span class="mini-bar-name" style="width: 72px;">${name}</span>
-          <div class="mini-bar-track"><div class="mini-bar-fill" style="width: ${(cnt / maxN) * 100}%; background: var(--amber);"></div></div>
+          <div class="mini-bar-track"><div class="mini-bar-fill" style="width: ${(cnt / maxN) * 100}%; background: var(--c-soc-3);"></div></div>
           <span class="mini-bar-val">${cnt}</span>
         </div>
       `).join("")
@@ -16141,18 +16949,19 @@ function renderAnalysisOverviewMinis() {
     const ages = A.parenthoodAges;
     const avgP = ages.length ? (ages.reduce((s, p) => s + p.age, 0) / ages.length).toFixed(1) : null;
     miniDumbbell.innerHTML = `<svg width="240" height="64" viewBox="0 0 240 64">
-      <line x1="24" y1="22" x2="216" y2="22" stroke="var(--amber-soft)" stroke-width="7" stroke-linecap="round"/>
-      <circle cx="${avgP ? Math.min(205, Math.max(35, Math.round(24 + ((avgP - 15) / 35) * 192))) : 120}" cy="22" r="5.5" fill="var(--amber)"/>
-      <text x="120" y="48" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${avgP ? `Moy. ${String(avgP).replace('.', ',')} ans (${ages.length} parents)` : 'Données parents/enfants requises'}</text>
+      <line x1="24" y1="22" x2="216" y2="22" stroke="var(--c-demo-2)" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="${avgP ? Math.min(205, Math.max(35, Math.round(24 + ((avgP - 15) / 35) * 192))) : 120}" cy="22" r="5.5" fill="var(--c-demo-2)"/>
+      <text x="120" y="48" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-secondary)">${avgP ? `Moy. ${String(avgP).replace('.', ',')} ans (${ages.length} parents)` : 'Données parents/enfants requises'}</text>
     </svg>`;
   }
 
   const miniOcc = document.getElementById("miniOccBar");
   if (miniOcc) {
+    const socShades = ['var(--c-soc-1)', 'var(--c-soc-2)', 'var(--c-soc-3)', 'rgba(175, 82, 222, 0.35)'];
     miniOcc.innerHTML = occTotal
       ? `
         <div class="storage-bar" style="height:12px;margin:4px 0 2px;">
-          ${occStats.filter(o => o.pct > 0).map(o => `<div class="storage-seg" style="width:${o.pct}%;background:${o.color};" title="${o.key} ${o.pct}%"></div>`).join('')}
+          ${occStats.filter(o => o.pct > 0).map((o, i) => `<div class="storage-seg" style="width:${o.pct}%;background:${socShades[i % socShades.length]};" title="${o.key} ${o.pct}%"></div>`).join('')}
         </div>
         <div class="flex justify-between text-[11px] text-[var(--text-secondary)]">
           ${occStats.slice(0, 3).map(o => `<span>${o.short} ${o.pct}%</span>`).join('')}
@@ -16164,10 +16973,10 @@ function renderAnalysisOverviewMinis() {
   const miniLit = document.getElementById("miniLitSvg");
   if (miniLit) {
     miniLit.innerHTML = `<svg width="240" height="60" viewBox="0 0 240 60">
-      <polyline fill="none" stroke="var(--green)" stroke-width="3" stroke-linecap="round" points="18,46 72,38 128,28 184,18 224,14"/>
-      <circle cx="18" cy="46" r="3.5" fill="var(--green)"/>
-      <circle cx="224" cy="14" r="4" fill="var(--green)"/>
-      <text x="120" y="56" text-anchor="middle" font-size="9.5" fill="var(--text-secondary)">Analyse des mentions de signatures</text>
+      <polyline fill="none" stroke="var(--c-soc-2)" stroke-width="3" stroke-linecap="round" points="18,46 72,38 128,28 184,18 224,14"/>
+      <circle cx="18" cy="46" r="3.5" fill="var(--c-soc-2)"/>
+      <circle cx="224" cy="14" r="4" fill="var(--c-soc-2)"/>
+      <text x="120" y="56" text-anchor="middle" font-size="11" fill="var(--text-secondary)">Analyse des mentions de signatures</text>
     </svg>`;
   }
 
@@ -16178,12 +16987,12 @@ function renderAnalysisOverviewMinis() {
     const w3 = Math.max(0, 232 - w1 - w2);
     miniLong.innerHTML = lifeN
       ? `<svg width="240" height="44" viewBox="0 0 240 44">
-          <rect x="4" y="8" width="${w1}" height="12" rx="4" fill="var(--pink)"/>
-          <rect x="${4 + w1}" y="8" width="${w2}" height="12" rx="4" fill="var(--amber)"/>
-          <rect x="${4 + w1 + w2}" y="8" width="${w3}" height="12" rx="4" fill="var(--green)"/>
-          <text x="4" y="34" font-size="8.5" fill="var(--text-secondary)">0–5a ${pctInf}%</text>
-          <text x="120" y="34" text-anchor="middle" font-size="8.5" fill="var(--text-secondary)">6–59a ${pctYoung}%</text>
-          <text x="236" y="34" text-anchor="end" font-size="8.5" font-weight="700" fill="var(--green)">60+ ${pctSenior}%</text>
+          <rect x="4" y="8" width="${w1}" height="12" rx="4" fill="var(--c-hlth-1)"/>
+          <rect x="${4 + w1}" y="8" width="${w2}" height="12" rx="4" fill="var(--c-hlth-2)" fill-opacity="0.65"/>
+          <rect x="${4 + w1 + w2}" y="8" width="${w3}" height="12" rx="4" fill="var(--c-hlth-1)" fill-opacity="0.28"/>
+          <text x="4" y="34" font-size="11" fill="var(--text-secondary)">0–5a ${pctInf}%</text>
+          <text x="120" y="34" text-anchor="middle" font-size="11" fill="var(--text-secondary)">6–59a ${pctYoung}%</text>
+          <text x="236" y="34" text-anchor="end" font-size="11" font-weight="700" fill="var(--c-hlth-1)">60+ ${pctSenior}%</text>
         </svg>`
       : `<div class="text-[11px] text-[var(--text-tertiary)]">Aucun décès daté</div>`;
   }
@@ -16191,10 +17000,10 @@ function renderAnalysisOverviewMinis() {
   const miniSed = document.getElementById("miniSedSvg");
   if (miniSed) {
     miniSed.innerHTML = `<svg width="240" height="50" viewBox="0 0 240 50">
-      <path d="M 14 38 Q 75 34, 135 28 T 226 12" fill="none" stroke="var(--teal)" stroke-width="2.5"/>
-      <circle cx="14" cy="38" r="3.5" fill="var(--teal)"/>
-      <circle cx="226" cy="12" r="4.5" fill="var(--blue)"/>
-      <text x="120" y="44" text-anchor="middle" font-size="9.5" font-weight="700" fill="var(--text-secondary)">${A.avgDistKm !== null ? `Moyenne : ${A.avgDistKm} km (${A.distances.length} trajets)` : 'Aucun trajet géolocalisé'}</text>
+      <path d="M 14 38 Q 75 34, 135 28 T 226 12" fill="none" stroke="var(--c-orig-4)" stroke-width="2.5"/>
+      <circle cx="14" cy="38" r="3.5" fill="var(--c-orig-4)"/>
+      <circle cx="226" cy="12" r="4.5" fill="var(--c-orig-1)"/>
+      <text x="120" y="44" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${A.avgDistKm !== null ? `Moyenne : ${A.avgDistKm} km (${A.distances.length} trajets)` : 'Aucun trajet géolocalisé'}</text>
     </svg>`;
   }
 
@@ -16206,9 +17015,9 @@ function renderAnalysisOverviewMinis() {
       ? `<svg width="240" height="48" viewBox="0 0 240 48">
           ${sampleC.map((c, i) => {
             const h = Math.max(8, Math.round((c.children.length / maxK) * 34));
-            return `<rect x="${12 + i * 24}" y="${40 - h}" width="16" height="${h}" rx="4" fill="var(--purple)" opacity="${(0.45 + (c.children.length / maxK) * 0.55).toFixed(2)}"/>`;
+            return `<rect x="${12 + i * 24}" y="${40 - h}" width="16" height="${h}" rx="4" fill="var(--c-demo-3)" opacity="${(0.45 + (c.children.length / maxK) * 0.55).toFixed(2)}"/>`;
           }).join('')}
-          <text x="142" y="26" font-size="10" font-weight="600" fill="var(--text-secondary)">Max : ${A.recordCouple.children.length} enf.</text>
+          <text x="142" y="26" font-size="11" font-weight="600" fill="var(--text-secondary)">Max : ${A.recordCouple.children.length} enf.</text>
         </svg>`
       : `<div class="text-[11px] text-[var(--text-tertiary)]">Aucune fratrie</div>`;
   }
@@ -16218,9 +17027,9 @@ function renderAnalysisOverviewMinis() {
     miniSources.innerHTML = A.totalEvProof
       ? `
         <div class="progress-track" style="display:flex;height:12px;">
-          <div style="width:${A.directPct}%;background:var(--green);" title="Direct ${A.directPct}%"></div>
-          <div style="width:${A.indirectPct}%;background:var(--amber);" title="Indirect ${A.indirectPct}%"></div>
-          <div style="width:${A.hypPct}%;background:var(--pink);" title="Hypothèse ${A.hypPct}%"></div>
+          <div style="width:${A.directPct}%;background:var(--c-cmp-1);" title="Direct ${A.directPct}%"></div>
+          <div style="width:${A.indirectPct}%;background:var(--c-cmp-2);opacity:0.75;" title="Indirect ${A.indirectPct}%"></div>
+          <div style="width:${A.hypPct}%;background:var(--c-cmp-3);opacity:0.42;" title="Hypothèse ${A.hypPct}%"></div>
         </div>
         <div class="flex justify-between text-[11px] text-[var(--text-secondary)]"><span>Direct ${A.directPct}%</span><span>Indirect ${A.indirectPct}%</span><span>Hyp. ${A.hypPct}%</span></div>
       `
@@ -16233,11 +17042,11 @@ function renderAnalysisOverviewMinis() {
     const mCnt = A.nodes.filter(n => n.branch === 'maternal').length;
     const maxB = Math.max(1, pCnt, mCnt);
     miniDuel.innerHTML = `<svg width="240" height="52" viewBox="0 0 240 52">
-      <rect x="${115 - Math.round((pCnt / maxB) * 65)}" y="10" width="${Math.max(10, Math.round((pCnt / maxB) * 65))}" height="10" rx="5" fill="var(--blue)"/>
-      <rect x="125" y="10" width="${Math.max(10, Math.round((mCnt / maxB) * 65))}" height="10" rx="5" fill="var(--amber)"/>
-      <text x="44" y="19" text-anchor="end" font-size="9" fill="var(--text-secondary)">${pCnt} pat.</text>
-      <text x="196" y="19" font-size="9" fill="var(--text-secondary)">${mCnt} mat.</text>
-      <text x="120" y="42" text-anchor="middle" font-size="9.5" fill="var(--text-secondary)">${patAvgLife ? `${patAvgLife} a` : '—'} vs ${matAvgLife ? `${matAvgLife} a` : '—'}</text>
+      <rect x="${115 - Math.round((pCnt / maxB) * 65)}" y="10" width="${Math.max(10, Math.round((pCnt / maxB) * 65))}" height="10" rx="5" fill="var(--c-cmp-1)"/>
+      <rect x="125" y="10" width="${Math.max(10, Math.round((mCnt / maxB) * 65))}" height="10" rx="5" fill="var(--c-cmp-2)" fill-opacity="0.65"/>
+      <text x="44" y="19" text-anchor="end" font-size="11" fill="var(--text-secondary)">${pCnt} pat.</text>
+      <text x="196" y="19" font-size="11" fill="var(--text-secondary)">${mCnt} mat.</text>
+      <text x="120" y="42" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${patAvgLife ? `${patAvgLife} a` : '—'} vs ${matAvgLife ? `${matAvgLife} a` : '—'}</text>
     </svg>`;
   }
 
@@ -16247,9 +17056,9 @@ function renderAnalysisOverviewMinis() {
     miniDemo.innerHTML = `<svg width="240" height="46" viewBox="0 0 240 46">` +
       mCounts.map((v, i) => {
         const h = v ? Math.max(4, Math.round((v / maxM) * 30)) : 2;
-        const col = v && v === maxM ? "var(--amber)" : "var(--blue-soft)";
-        return `<rect x="${6 + i * 19.5}" y="${35 - h}" width="14" height="${h}" rx="3" fill="${col}"/>
-                <text x="${13 + i * 19.5}" y="44" text-anchor="middle" font-size="7.5" fill="var(--text-secondary)">${shortMonths[i]}</text>`;
+        const isMax = v && v === maxM;
+        return `<rect x="${6 + i * 19.5}" y="${35 - h}" width="14" height="${h}" rx="3" fill="var(--c-demo-4)" fill-opacity="${isMax ? '1' : '0.32'}"/>
+                <text x="${13 + i * 19.5}" y="44" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${shortMonths[i]}</text>`;
       }).join("") + `</svg>`;
   }
 
@@ -16258,8 +17067,8 @@ function renderAnalysisOverviewMinis() {
     miniHist.innerHTML = ruTotal
       ? `
         <div class="stacked-bar" style="height:12px;margin:4px 0 2px;">
-          <div style="width:${ruralPct}%;background:var(--green);" title="Rural ${ruralPct}%"></div>
-          <div style="width:${urbanPct}%;background:var(--purple);" title="Urbain ${urbanPct}%"></div>
+          <div style="width:${ruralPct}%;background:var(--c-hlth-2);" title="Rural ${ruralPct}%"></div>
+          <div style="width:${urbanPct}%;background:var(--c-hlth-1);opacity:0.42;" title="Urbain ${urbanPct}%"></div>
         </div>
         <div class="flex justify-between text-[11px] text-[var(--text-secondary)]"><span>Rural ${ruralPct}%</span><span>Urbain ${urbanPct}%</span></div>
       `
@@ -16269,9 +17078,9 @@ function renderAnalysisOverviewMinis() {
   const miniBench = document.getElementById("miniBenchSvg");
   if (miniBench) {
     miniBench.innerHTML = `<svg width="240" height="50" viewBox="0 0 240 50">
-      <path d="M10,42 Q80,38 140,26 T230,8" fill="none" stroke="var(--blue)" stroke-width="2.5"/>
+      <path d="M10,42 Q80,38 140,26 T230,8" fill="none" stroke="var(--c-cmp-2)" stroke-width="2.5"/>
       <path d="M10,48 Q80,44 140,34 T230,16" fill="none" stroke="var(--text-secondary)" stroke-width="1.8" stroke-dasharray="4 3"/>
-      <text x="176" y="24" font-size="8.5" font-weight="700" fill="var(--blue)">${A.avgAdultLifespan ? `${A.avgAdultLifespan} ans` : 'INED'}</text>
+      <text x="176" y="24" font-size="11" font-weight="700" fill="var(--c-cmp-2)">${A.avgAdultLifespan ? `${A.avgAdultLifespan} ans` : 'INED'}</text>
     </svg>`;
   }
 }
@@ -16280,61 +17089,225 @@ function renderAnalysisOverviewMinis() {
 // 1. CHRONOLOGIE DES VIES (100 % VECTORIEL, TAILLE FIXE, FIT-ÉCRAN + ZOOM MOLETTE)
 // -----------------------------------------------------------------------------
 let currentTimelineScope = 'all'; // 'all' | 'sosa'
-const timelineZoomState = { scale: 1, x: 0, y: 0, baseW: 1060, baseH: 520, maxScale: 16, rowPitch: 18, minYear: 1800, maxYear: 2026, chartLeft: 24, chartWidth: 900 };
+let currentTimelineBranch = 'all'; // 'all' | 'paternal' | 'maternal'
+let timelineScrubYear = null;
+let activeTimelineHighlightMode = null; // null | 'longevity' | 'witnesses' | 'lifespan'
+let activeTimelineHighlightId = null;
+const timelineZoomState = { scale: 1, x: 0, y: 0, baseW: 1060, baseH: 520, maxScale: 16, rowPitch: 18, minYear: 1800, maxYear: 2026, chartLeft: 24, chartWidth: 900, topPad: 48, genMarkers: [], intervals: [] };
+
+function toggleTimelineHighlightCard(mode, personId = null) {
+  if (activeTimelineHighlightMode === mode && activeTimelineHighlightId === personId) {
+    activeTimelineHighlightMode = null;
+    activeTimelineHighlightId = null;
+  } else {
+    activeTimelineHighlightMode = mode;
+    activeTimelineHighlightId = personId;
+  }
+  renderAnalysisTimeline();
+}
+window.toggleTimelineHighlightCard = toggleTimelineHighlightCard;
+
+function setTimelineBranchFilter(branch) {
+  currentTimelineBranch = (branch === 'paternal' || branch === 'maternal') ? branch : 'all';
+  document.getElementById('btn-tl-branch-all')?.classList.toggle('active', currentTimelineBranch === 'all');
+  document.getElementById('btn-tl-branch-pat')?.classList.toggle('active', currentTimelineBranch === 'paternal');
+  document.getElementById('btn-tl-branch-mat')?.classList.toggle('active', currentTimelineBranch === 'maternal');
+  syncLiquidGlassToggles(document.getElementById('ana-view-timeline'), true);
+  resetTimelineZoom();
+  renderAnalysisTimeline();
+}
+window.setTimelineBranchFilter = setTimelineBranchFilter;
+
+function updateTimelineScrubberUI(yearVal) {
+  const overlaySvg = document.getElementById('timelineGenOverlaySvg');
+  const calloutEl = document.getElementById('timelineScrubCallout');
+  const calloutTxt = document.getElementById('timelineScrubCalloutText');
+  const vp = document.getElementById('timelineViewport');
+  const { scale, x, baseW, baseH, minYear, maxYear, chartLeft, chartWidth, intervals } = timelineZoomState;
+
+  const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 800;
+  const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 420;
+  const vbW = baseW / scale;
+  const vbH = baseH / scale;
+  const svgScale = Math.min(vpW / vbW, vpH / vbH);
+  const offsetX = (vpW - vbW * svgScale) / 2;
+  const totalSpan = Math.max(20, maxYear - minYear);
+
+  // Supprimer l'ancien trait scrubber dans l'overlay
+  if (overlaySvg) {
+    overlaySvg.querySelectorAll('.tl-scrub-line').forEach(el => el.remove());
+  }
+
+  const effectiveYear = yearVal !== null ? yearVal : (activeTimelineEventName ? currentTimelineYear : null);
+  if (effectiveYear === null) {
+    if (calloutEl) calloutEl.classList.add('hidden');
+    return;
+  }
+
+  const clampedYr = Math.max(minYear, Math.min(maxYear, Math.round(effectiveYear)));
+  let aliveCount = 0;
+  for (let i = 0; i < intervals.length; i++) {
+    if (clampedYr >= intervals[i].b && clampedYr <= intervals[i].d) aliveCount++;
+  }
+
+  const worldX = chartLeft + ((clampedYr - minYear) / totalSpan) * chartWidth;
+  const screenX = offsetX + (worldX - x) * svgScale;
+
+  if (calloutEl && calloutTxt) {
+    calloutTxt.textContent = `${clampedYr} · ${aliveCount} vivant${aliveCount > 1 ? 's' : ''}`;
+    calloutEl.classList.remove('hidden');
+    const clampedLeft = Math.max(76, Math.min(vpW - 76, screenX));
+    calloutEl.style.left = `${clampedLeft.toFixed(1)}px`;
+  }
+
+  if (overlaySvg && screenX >= 0 && screenX <= vpW) {
+    const headerH = getTimelineHeaderHeight();
+    const calloutBottom = (calloutEl && calloutEl.offsetHeight)
+      ? (calloutEl.offsetTop + calloutEl.offsetHeight + 4)
+      : (headerH + 84);
+    const lineEl = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    lineEl.setAttribute('class', 'tl-scrub-line');
+    lineEl.setAttribute('x1', screenX.toFixed(1));
+    lineEl.setAttribute('x2', screenX.toFixed(1));
+    lineEl.setAttribute('y1', String(Math.max(headerH, Math.round(calloutBottom))));
+    lineEl.setAttribute('y2', String(vpH));
+    lineEl.setAttribute('stroke', activeTimelineEventName && yearVal === null ? 'var(--pink)' : 'var(--text-primary)');
+    lineEl.setAttribute('stroke-opacity', activeTimelineEventName && yearVal === null ? '0.85' : '0.45');
+    lineEl.setAttribute('stroke-width', '1.4');
+    lineEl.setAttribute('stroke-dasharray', '4 4');
+    overlaySvg.appendChild(lineEl);
+  }
+}
 
 function renderTimelineStickyAxis() {
   const axisSvg = document.getElementById('timelineAxisSvg');
+  const genOverlaySvg = document.getElementById('timelineGenOverlaySvg');
   const vp = document.getElementById('timelineViewport');
-  if (!axisSvg) return;
-  const { scale, x, baseW, minYear, maxYear, chartLeft, chartWidth } = timelineZoomState;
+  const { scale, x, y, baseW, baseH, minYear, maxYear, chartLeft, chartWidth, genMarkers } = timelineZoomState;
   const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 960;
+  const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 420;
   const vbW = baseW / scale;
-  const totalSpan = Math.max(20, maxYear - minYear);
-  axisSvg.setAttribute('viewBox', `0 0 ${vpW} 26`);
+  const vbH = baseH / scale;
 
-  const visibleSpanYears = (vbW / chartWidth) * totalSpan;
-  const stepYr = visibleSpanYears > 260 ? 50 : visibleSpanYears > 130 ? 25 : visibleSpanYears > 60 ? 10 : 5;
+  // Projection exacte correspondant à preserveAspectRatio="xMidYMid meet" (zéro décalage)
+  const svgScale = Math.min(vpW / vbW, vpH / vbH);
+  const offsetX = (vpW - vbW * svgScale) / 2;
+  const offsetY = (vpH - vbH * svgScale) / 2;
 
-  let html = '';
-  for (let yr = Math.ceil(minYear / stepYr) * stepYr; yr <= maxYear; yr += stepYr) {
-    const worldX = chartLeft + ((yr - minYear) / totalSpan) * chartWidth;
-    const screenX = ((worldX - x) / vbW) * vpW;
-    if (screenX < -20 || screenX > vpW + 20) continue;
-    html += `
-      <line x1="${screenX.toFixed(1)}" y1="0" x2="${screenX.toFixed(1)}" y2="5" stroke="var(--separator)" stroke-width="1"/>
-      <text x="${screenX.toFixed(1)}" y="19" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-secondary)">${yr}</text>
-    `;
-  }
-  if (activeTimelineEventName) {
-    const curWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
-    const curScreenX = ((curWorldX - x) / vbW) * vpW;
-    if (curScreenX >= 0 && curScreenX <= vpW) {
-      html += `<rect x="${(curScreenX - 18).toFixed(1)}" y="4" width="36" height="17" rx="8.5" fill="var(--pink)"/>
-               <text x="${curScreenX.toFixed(1)}" y="16" text-anchor="middle" font-size="9.5" font-weight="800" fill="#fff">${currentTimelineYear}</text>`;
+  if (axisSvg) {
+    const totalSpan = Math.max(20, maxYear - minYear);
+    axisSvg.setAttribute('viewBox', `0 0 ${vpW} 28`);
+
+    const visibleSpanYears = (vbW / chartWidth) * totalSpan;
+    const stepYr = visibleSpanYears > 260 ? 50 : visibleSpanYears > 130 ? 25 : visibleSpanYears > 60 ? 10 : 5;
+    const nowYear = new Date().getFullYear();
+
+    let html = '';
+    const placedCenters = [];
+    const canPlace = (cx, minDist = 42) => placedCenters.every(px => Math.abs(cx - px) >= minDist);
+
+    // 1. Pill de l'événement historique actif (priorité maximale)
+    if (activeTimelineEventName) {
+      const curWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
+      const curScreenX = offsetX + (curWorldX - x) * svgScale;
+      if (curScreenX >= 18 && curScreenX <= vpW - 18) {
+        html += `<rect x="${(curScreenX - 19).toFixed(1)}" y="5" width="38" height="18" rx="9" fill="var(--pink)"/>
+                 <text x="${curScreenX.toFixed(1)}" y="17.5" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">${currentTimelineYear}</text>`;
+        placedCenters.push(curScreenX);
+      }
     }
+
+    // 2. Année actuelle en cours (en gras, sans jamais chevaucher)
+    const nowWorldX = chartLeft + ((Math.max(minYear, Math.min(maxYear, nowYear)) - minYear) / totalSpan) * chartWidth;
+    const nowScreenX = offsetX + (nowWorldX - x) * svgScale;
+    if (nowScreenX >= 14 && nowScreenX <= vpW + 4) {
+      const nearRight = nowScreenX > vpW - 22;
+      const labelX = nearRight ? Math.min(vpW - 2, nowScreenX) : nowScreenX;
+      const anchor = nearRight ? 'end' : 'middle';
+      const effectiveCenter = nearRight ? labelX - 16 : labelX;
+      if (canPlace(effectiveCenter, 40)) {
+        html += `
+          <line x1="${nowScreenX.toFixed(1)}" y1="0" x2="${nowScreenX.toFixed(1)}" y2="5" stroke="var(--text-primary)" stroke-opacity="0.45" stroke-width="1.2"/>
+          <text x="${labelX.toFixed(1)}" y="19" text-anchor="${anchor}" font-size="11" font-weight="700" fill="var(--text-primary)">${nowYear}</text>
+        `;
+        placedCenters.push(effectiveCenter);
+      }
+    }
+
+    // 3. Repères d'années réguliers (strictement sans chevauchement)
+    for (let yr = Math.ceil(minYear / stepYr) * stepYr; yr <= maxYear; yr += stepYr) {
+      if (yr === nowYear) continue;
+      const worldX = chartLeft + ((yr - minYear) / totalSpan) * chartWidth;
+      const screenX = offsetX + (worldX - x) * svgScale;
+      if (screenX < 18 || screenX > vpW - 18) continue;
+      if (!canPlace(screenX, 42)) continue;
+      html += `
+        <line x1="${screenX.toFixed(1)}" y1="0" x2="${screenX.toFixed(1)}" y2="4" stroke="var(--separator)" stroke-width="1"/>
+        <text x="${screenX.toFixed(1)}" y="19" text-anchor="middle" font-size="11" font-weight="500" fill="var(--text-tertiary)">${yr}</text>
+      `;
+      placedCenters.push(screenX);
+    }
+
+    axisSvg.innerHTML = html;
   }
-  axisSvg.innerHTML = html;
+
+  // Lignes pointillées 1px vectorielles (ne grossissent jamais au zoom) + badges discrets G14..G1
+  if (genOverlaySvg) {
+    genOverlaySvg.setAttribute('viewBox', `0 0 ${vpW} ${vpH}`);
+    const markers = Array.isArray(genMarkers) ? genMarkers : [];
+    let oHtml = '';
+    let lastLabelY = -999;
+    markers.forEach(m => {
+      const screenY = offsetY + (m.worldY - y) * svgScale;
+      if (screenY < -4 || screenY > vpH + 4) return;
+      oHtml += `<line x1="0" y1="${screenY.toFixed(1)}" x2="${vpW}" y2="${screenY.toFixed(1)}" stroke="var(--separator)" stroke-opacity="0.72" stroke-width="1" stroke-dasharray="3 4"/>`;
+      if (screenY - lastLabelY >= 19) {
+        const badgeW = m.gen >= 10 ? 29 : 23;
+        const topY = Math.max(2, Math.min(vpH - 18, screenY + 3));
+        oHtml += `
+          <rect x="4" y="${topY.toFixed(1)}" width="${badgeW}" height="16" rx="8" fill="var(--card)" fill-opacity="0.90" stroke="var(--separator)" stroke-width="0.7"/>
+          <text x="${(4 + badgeW / 2).toFixed(1)}" y="${(topY + 11.5).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">G${m.gen}</text>
+        `;
+        lastLabelY = topY + 16;
+      }
+    });
+    genOverlaySvg.innerHTML = oHtml;
+  }
+
+  updateTimelineScrubberUI(timelineScrubYear);
 }
 
 function applyTimelineViewBox() {
   const svg = document.getElementById('timelineSvg');
   const vp = document.getElementById('timelineViewport');
   if (!svg) return;
-  const { scale, baseW, baseH, rowPitch } = timelineZoomState;
+  const { scale, baseW, baseH, rowPitch, topPad } = timelineZoomState;
+  const vpW = (vp && vp.clientWidth) ? vp.clientWidth : 800;
+  const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 420;
   const vbW = baseW / scale;
   const vbH = baseH / scale;
+
+  // Empêche le haut du graphe (1re barre) de descendre plus bas que juste sous la bulle flottante (~90px sous le header)
+  const headerPx = getTimelineHeaderHeight();
+  const svgScale = Math.min(vpW / vbW, vpH / vbH);
+  const offsetY = (vpH - vbH * svgScale) / 2;
+  const maxTopScreenPx = headerPx + 90;
+  const minY = scale > 1.01
+    ? Math.max(0, (topPad || 0) - Math.max(0, maxTopScreenPx - offsetY) / Math.max(0.0001, svgScale))
+    : 0;
+
   timelineZoomState.x = Math.max(0, Math.min(baseW - vbW, timelineZoomState.x));
-  timelineZoomState.y = Math.max(0, Math.min(baseH - vbH, timelineZoomState.y));
+  timelineZoomState.y = Math.max(minY, Math.min(baseH - vbH, timelineZoomState.y));
   svg.setAttribute('viewBox', `${timelineZoomState.x.toFixed(2)} ${timelineZoomState.y.toFixed(2)} ${vbW.toFixed(2)} ${vbH.toFixed(2)}`);
 
-  const vpH = (vp && vp.clientHeight) ? vp.clientHeight : 480;
-  const effectiveRowPx = (rowPitch / vbH) * vpH;
+  const effectiveRowPx = rowPitch * svgScale;
   const labelsGroup = svg.querySelector('#timelineLabelsGroup');
   if (labelsGroup) {
     labelsGroup.style.display = effectiveRowPx >= 7.5 ? '' : 'none';
   }
 
   renderTimelineStickyAxis();
+  syncAnalysisPushHeaderScrolled();
 
   const btn = document.getElementById('timelineZoomResetBtn');
   if (btn) btn.textContent = `${Math.round(scale * 100)}%`;
@@ -16356,6 +17329,51 @@ function setTimelineScope(scope) {
 }
 
 function bindTimelineZoomPan() {
+  const carousel = document.getElementById('timelineEventsBar');
+  if (carousel && !carousel.__carouselScrollBound) {
+    carousel.__carouselScrollBound = true;
+    let isMouseDown = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+    let didDrag = false;
+
+    carousel.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        carousel.scrollLeft += e.deltaY;
+      }
+    }, { passive: false });
+
+    carousel.addEventListener('mousedown', (e) => {
+      isMouseDown = true;
+      didDrag = false;
+      startX = e.pageX;
+      startScrollLeft = carousel.scrollLeft;
+      carousel.classList.add('is-dragging');
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!isMouseDown) return;
+      const dx = e.pageX - startX;
+      if (Math.abs(dx) > 5) didDrag = true;
+      carousel.scrollLeft = startScrollLeft - dx;
+    });
+    window.addEventListener('mouseup', () => {
+      if (!isMouseDown) return;
+      isMouseDown = false;
+      carousel.classList.remove('is-dragging');
+    });
+    carousel.addEventListener('click', (e) => {
+      if (didDrag) {
+        e.preventDefault();
+        e.stopPropagation();
+        didDrag = false;
+      }
+    }, true);
+
+    carousel.addEventListener('touchstart', (e) => { e.stopPropagation(); }, { passive: true });
+    carousel.addEventListener('touchmove', (e) => { e.stopPropagation(); }, { passive: true });
+  }
+
   const vp = document.getElementById('timelineViewport');
   if (!vp || vp.__timelineZoomBound) return;
   vp.__timelineZoomBound = true;
@@ -16426,9 +17444,37 @@ function bindTimelineZoomPan() {
   vp.addEventListener('pointercancel', endDrag);
   vp.addEventListener('dblclick', () => resetTimelineZoom());
 
-  // Zoom tactile à 2 doigts (pinch-to-zoom) + déplacement à 1 doigt sur mobile
+  // Curseur interactif (scrubber) souris + tactile quand on glisse sur le graphe à 100 %
+  const screenXToYear = (clientX) => {
+    const rect = vp.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const { scale, x, baseW, baseH, minYear, maxYear, chartLeft, chartWidth } = timelineZoomState;
+    const vbW = baseW / scale;
+    const vbH = baseH / scale;
+    const svgScale = Math.min(rect.width / vbW, rect.height / vbH);
+    const offsetX = (rect.width - vbW * svgScale) / 2;
+    const worldX = x + ((clientX - rect.left - offsetX) / Math.max(0.0001, svgScale));
+    const ratio = (worldX - chartLeft) / Math.max(1, chartWidth);
+    return Math.max(minYear, Math.min(maxYear, Math.round(minYear + ratio * (maxYear - minYear))));
+  };
+
+  vp.addEventListener('mousemove', (e) => {
+    if (dragging) return;
+    const yr = screenXToYear(e.clientX);
+    if (yr !== null) {
+      timelineScrubYear = yr;
+      updateTimelineScrubberUI(yr);
+    }
+  });
+  vp.addEventListener('mouseleave', () => {
+    timelineScrubYear = null;
+    updateTimelineScrubberUI(null);
+  });
+
+  // Zoom tactile à 2 doigts (pinch-to-zoom) + déplacement à 1 doigt (zoomé) ou scrubber tactile (100 %)
   let pinchState = null;
   let touchPanLast = null;
+  let touchScrubbing = false;
 
   vp.addEventListener('touchstart', (e) => {
     if (!e.touches) return;
@@ -16449,8 +17495,19 @@ function bindTimelineZoomPan() {
         anchorY: timelineZoomState.y + my * oldVbH
       };
       touchPanLast = null;
-    } else if (e.touches.length === 1 && timelineZoomState.scale > 1.01) {
-      touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      touchScrubbing = false;
+    } else if (e.touches.length === 1) {
+      if (timelineZoomState.scale > 1.01) {
+        touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touchScrubbing = false;
+      } else {
+        touchScrubbing = true;
+        const yr = screenXToYear(e.touches[0].clientX);
+        if (yr !== null) {
+          timelineScrubYear = yr;
+          updateTimelineScrubberUI(yr);
+        }
+      }
       pinchState = null;
     }
   }, { passive: false });
@@ -16488,6 +17545,14 @@ function bindTimelineZoomPan() {
       timelineZoomState.x -= dx * vbW;
       timelineZoomState.y -= dy * vbH;
       applyTimelineViewBox();
+    } else if (e.touches.length === 1 && touchScrubbing && timelineZoomState.scale <= 1.01) {
+      e.preventDefault();
+      e.stopPropagation();
+      const yr = screenXToYear(e.touches[0].clientX);
+      if (yr !== null) {
+        timelineScrubYear = yr;
+        updateTimelineScrubberUI(yr);
+      }
     }
   }, { passive: false });
 
@@ -16497,6 +17562,9 @@ function bindTimelineZoomPan() {
       touchPanLast = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     } else {
       touchPanLast = null;
+    }
+    if (!e.touches || e.touches.length === 0) {
+      touchScrubbing = false;
     }
   };
   vp.addEventListener('touchend', endTouch, { passive: true });
@@ -16510,120 +17578,1128 @@ function renderAnalysisTimeline() {
 
   bindTimelineZoomPan();
 
-  // Affiche uniquement les Sosa datés
+  // Sosa datés triés purement par ordre chronologique (sans regroupement par génération)
   const nodes = A.nodes
     .filter(n => n.sosa !== null && (n.birthYear || n.deathYear))
     .sort((a, b) => (a.birthYear || (a.deathYear - 65)) - (b.birthYear || (b.deathYear - 65)));
 
   const minBirth = nodes.length ? Math.min(...nodes.map(n => n.birthYear || (n.deathYear - 65))) : 1800;
   const minYear = Math.floor(minBirth / 20) * 20;
-  const maxYear = 2026;
+  const maxYear = new Date().getFullYear();
   const totalSpan = Math.max(20, maxYear - minYear);
   const hasEventHighlight = !!activeTimelineEventName;
 
+  const intervals = nodes.map(a => {
+    const b = a.birthYear || (a.deathYear - 65);
+    const d = a.deathYear || (b < 1920 ? Math.min(maxYear, b + 75) : maxYear);
+    return { b, d, node: a };
+  });
+  timelineZoomState.intervals = intervals;
+
   if (svg) {
     const rect = vp ? vp.getBoundingClientRect() : null;
-    const vpW = Math.max(720, Math.round(rect && rect.width ? rect.width : 1060));
-    const vpH = Math.max(360, Math.round(rect && rect.height ? rect.height : 520));
+    const vpW = Math.max(280, Math.round(rect && rect.width ? rect.width : 960));
+    const vpH = Math.max(300, Math.round(rect && rect.height ? rect.height : 460));
     const vpAspect = vpW / vpH;
 
-    const rowHeight = 14;
-    const gap = 4;
+    const rowHeight = 13;
+    const gap = 5;
     const pitch = rowHeight + gap;
-    const topPad = 14;
-    const bottomPad = 14;
-    const worldH = Math.max(vpH, topPad + nodes.length * pitch + bottomPad);
-    const worldW = Math.max(1060, Math.round(worldH * vpAspect));
+    const bottomPad = 12;
+    const pillsBarEl = document.getElementById('timelineEventsBar');
+    const headerPx = getTimelineHeaderHeight();
+    const pillsPx = headerPx + Math.max(46, Math.round((pillsBarEl && pillsBarEl.offsetHeight) ? pillsBarEl.offsetHeight + 4 : 52));
+    const contentH = Math.max(vpH - pillsPx, nodes.length * pitch + bottomPad);
+    // À l'ouverture (100 %), le graphe démarre juste sous les pills flottantes ;
+    // au zoom/pan, les barres et badges passent librement sous les pills et sous le header Liquid Glass.
+    const topPad = Math.max(48, Math.round((pillsPx / Math.max(120, vpH - pillsPx)) * contentH));
+    const worldH = topPad + contentH;
+    const worldW = Math.max(640, Math.round(worldH * vpAspect));
 
-    const chartLeft = 24;
-    const chartRight = worldW - 210;
+    const chartLeft = 36;
+    const chartRight = worldW - 190;
     const chartWidth = Math.max(240, chartRight - chartLeft);
 
     timelineZoomState.baseW = worldW;
     timelineZoomState.baseH = worldH;
     timelineZoomState.rowPitch = pitch;
+    timelineZoomState.topPad = topPad;
     timelineZoomState.maxScale = Math.max(16, Math.ceil((worldH / vpH) * 2.5));
     timelineZoomState.minYear = minYear;
     timelineZoomState.maxYear = maxYear;
     timelineZoomState.chartLeft = chartLeft;
     timelineZoomState.chartWidth = chartWidth;
 
+    const refYearForWitnesses = hasEventHighlight ? currentTimelineYear : 1789;
+    const hasCardFilter = !!activeTimelineHighlightMode;
+
     if (nodes.length === 0) {
       svg.innerHTML = `<text x="${worldW / 2}" y="${worldH / 2}" text-anchor="middle" font-size="14" fill="var(--text-secondary)">Ajoutez des dates de naissance ou de décès sur vos ancêtres Sosa pour afficher la chronologie.</text>`;
+      timelineZoomState.genMarkers = [];
       resetTimelineZoom();
     } else {
       let gridHtml = `<rect width="${worldW}" height="${worldH}" fill="transparent"/>`;
-      const stepYr = totalSpan > 300 ? 50 : totalSpan > 160 ? 25 : 20;
-      for (let yr = Math.ceil(minYear / stepYr) * stepYr; yr <= 2020; yr += stepYr) {
-        const x = chartLeft + ((yr - minYear) / totalSpan) * chartWidth;
-        gridHtml += `<line x1="${x.toFixed(1)}" y1="${topPad}" x2="${x.toFixed(1)}" y2="${worldH - bottomPad}" stroke="var(--separator)" stroke-width="${Math.max(1, worldH / 900).toFixed(1)}" stroke-dasharray="4 4"/>`;
-      }
-
-      if (hasEventHighlight) {
-        const curX = chartLeft + ((Math.max(minYear, Math.min(maxYear, currentTimelineYear)) - minYear) / totalSpan) * chartWidth;
-        gridHtml += `<line x1="${curX.toFixed(1)}" y1="0" x2="${curX.toFixed(1)}" y2="${worldH}" stroke="var(--pink)" stroke-width="${Math.max(2, worldH / 500).toFixed(1)}"/>`;
-      }
-
       let barsHtml = '';
       let labelsHtml = '';
+      const seenGens = new Set();
+      const genMarkers = [];
 
       nodes.forEach((a, i) => {
-        const b = a.birthYear || (a.deathYear - 65);
-        const d = a.deathYear || (b < 1920 ? Math.min(2026, b + 75) : 2026);
-        const isAlive = !hasEventHighlight || (currentTimelineYear >= b && currentTimelineYear <= d);
+        const { b, d } = intervals[i];
+        let isHighlighted = true;
+        if (hasCardFilter) {
+          if (activeTimelineHighlightMode === 'longevity') {
+            isHighlighted = (a.id === activeTimelineHighlightId);
+          } else if (activeTimelineHighlightMode === 'witnesses') {
+            isHighlighted = (refYearForWitnesses >= b && refYearForWitnesses <= d);
+          } else if (activeTimelineHighlightMode === 'lifespan') {
+            isHighlighted = (a.lifespan !== null);
+          }
+        } else if (hasEventHighlight) {
+          isHighlighted = (currentTimelineYear >= b && currentTimelineYear <= d);
+        }
 
         const x1 = chartLeft + Math.max(0, ((b - minYear) / totalSpan) * chartWidth);
         const x2 = chartLeft + Math.min(chartWidth, ((d - minYear) / totalSpan) * chartWidth);
         const barW = Math.max(8, x2 - x1);
         const y = topPad + i * pitch;
-        const color = a.sex === 'M' ? 'var(--blue)' : a.sex === 'F' ? 'var(--amber)' : 'var(--teal)';
-        const opacity = isAlive ? '0.92' : '0.28';
+        const activeColor = a.branch === 'paternal' ? '#007AFF' : a.branch === 'maternal' ? '#00C7BE' : '#5856D6';
+        // Mode désactivé gris/blanc pour les individus hors sélection
+        const color = isHighlighted ? activeColor : 'var(--separator)';
+        const opacity = (hasCardFilter || hasEventHighlight) ? (isHighlighted ? '0.96' : '0.42') : '0.84';
         const labelSpan = a.deathYear ? `${b}–${a.deathYear}` : `${b}–`;
         const safeName = a.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const textY = y + rowHeight * 0.78;
 
+        // Repère de génération (trait pointillé 1px rendu dans l'overlay vectoriel pour ne jamais grossir au zoom)
+        if (a.gen && !seenGens.has(a.gen)) {
+          seenGens.add(a.gen);
+          const sepY = Math.max(4, y - gap * 0.6);
+          genMarkers.push({ gen: a.gen, worldY: sepY, rowIdx: i });
+        }
+
         barsHtml += `
-          <rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${rowHeight}" rx="3.5" fill="${color}" opacity="${opacity}">
-            <title>${safeName} (${labelSpan}) • Sosa ${a.sosa}</title>
+          <rect x="${x1.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${rowHeight}" rx="${(rowHeight / 2).toFixed(1)}" fill="${color}" opacity="${opacity}">
+            <title>${safeName} (${labelSpan}) • Sosa ${a.sosa} (G${a.gen || '?'})</title>
           </rect>
         `;
 
         labelsHtml += `
-          <text x="${(x1 + barW + 6).toFixed(1)}" y="${textY.toFixed(1)}" font-size="10.5" font-weight="${isAlive ? '700' : '500'}" fill="var(--text-primary)" style="opacity:${isAlive ? 0.95 : 0.65}">${labelSpan} · ${safeName.slice(0, 32)}</text>
+          <text x="${(x1 + barW + 6).toFixed(1)}" y="${textY.toFixed(1)}" font-size="11" font-weight="${isHighlighted ? '700' : '500'}" fill="${isHighlighted ? 'var(--text-primary)' : 'var(--text-tertiary)'}" style="opacity:${(hasCardFilter || hasEventHighlight) ? (isHighlighted ? 0.98 : 0.32) : 0.90}">${labelSpan} · ${safeName.slice(0, 32)}</text>
         `;
       });
 
+      timelineZoomState.genMarkers = genMarkers;
       svg.innerHTML = `${gridHtml}<g>${barsHtml}</g><g id="timelineLabelsGroup">${labelsHtml}</g>`;
       applyTimelineViewBox();
     }
   }
-}
 
-// -----------------------------------------------------------------------------
-// 2. CARTE DES MIGRATIONS (100 % LIVE DEPUIS VOS ACTES)
-// -----------------------------------------------------------------------------
-function updateMapYear(val) {
-  mapCurrentYear = parseInt(val, 10);
-  const display = document.getElementById("mapYearDisplay");
-  if (display) display.textContent = mapCurrentYear;
-  const slider = document.getElementById("mapYearSlider");
-  if (slider && parseInt(slider.value, 10) !== mapCurrentYear) slider.value = mapCurrentYear;
-  renderAnalysisMap();
-}
+  // --- CARTES « FAITS MARQUANTS » INTERACTIVES SOUS LA FRISE (APPLE SANTÉ) ---
+  const hlWrap = document.getElementById('timelineHighlightsCards');
+  if (hlWrap) {
+    const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const withLife = nodes.filter(n => n.lifespan !== null);
+    const oldest = [...withLife].sort((a, b) => b.lifespan - a.lifespan)[0] || null;
 
-function jumpMapYear(val, label) {
-  updateMapYear(val);
-  const pillContainer = document.getElementById("mapEpochPills");
-  if (pillContainer) {
-    pillContainer.querySelectorAll("button").forEach(b => {
-      b.classList.toggle("active", b.textContent.includes(String(val)));
-    });
+    const refYear = hasEventHighlight ? currentTimelineYear : 1789;
+    const refLabel = hasEventHighlight ? activeTimelineEventName : 'la Révolution de 1789';
+    const witnessesCount = intervals.filter(iv => refYear >= iv.b && refYear <= iv.d).length;
+
+    const before1850 = withLife.filter(n => n.birthYear && n.birthYear < 1850);
+    const after1850 = withLife.filter(n => n.birthYear && n.birthYear >= 1850);
+    const avgBefore = before1850.length ? +(before1850.reduce((s, n) => s + n.lifespan, 0) / before1850.length).toFixed(1) : null;
+    const avgAfter = after1850.length ? +(after1850.reduce((s, n) => s + n.lifespan, 0) / after1850.length).toFixed(1) : null;
+    const maxAvg = Math.max(1, avgBefore || 0, avgAfter || 0, 80);
+    const deltaStr = (avgBefore !== null && avgAfter !== null)
+      ? `${avgAfter - avgBefore >= 0 ? '+' : ''}${(avgAfter - avgBefore).toFixed(1).replace('.', ',')} ans après 1850`
+      : 'Comparatif avant / après 1850';
+
+    const ringLongevity = activeTimelineHighlightMode === 'longevity' ? 'border-color: var(--c-orig-1); box-shadow: 0 0 0 1.5px var(--c-orig-1);' : '';
+    const ringWitnesses = activeTimelineHighlightMode === 'witnesses' ? 'border-color: var(--pink); box-shadow: 0 0 0 1.5px var(--pink);' : '';
+    const ringLifespan  = activeTimelineHighlightMode === 'lifespan'  ? 'border-color: #007AFF; box-shadow: 0 0 0 1.5px #007AFF;' : '';
+
+    hlWrap.innerHTML = `
+      <div class="stage-card cursor-pointer transition-all" style="${ringLongevity}" onclick="${oldest ? `toggleTimelineHighlightCard('longevity', '${oldest.id}')` : ''}">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--c-orig-1);">Record de longévité</span>
+        </div>
+        <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
+          ${oldest ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(oldest.name)}</strong> a vécu <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--c-orig-1); font-weight: 700;">${oldest.lifespan} ans</strong> (${oldest.birthYear}–${oldest.deathYear}).` : 'Ajoutez des dates de naissance et de décès pour afficher ce record.'}
+        </p>
+      </div>
+
+      <div class="stage-card cursor-pointer transition-all" style="${ringWitnesses}" onclick="toggleTimelineHighlightCard('witnesses')">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--pink);">Témoins de l'Histoire</span>
+        </div>
+        <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
+          <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--pink); font-weight: 700;">${witnessesCount} ancêtre${witnessesCount > 1 ? 's' : ''}</strong> ${witnessesCount > 1 ? 'ont' : 'a'} traversé ${esc(refLabel)}.
+        </p>
+      </div>
+
+      <div class="stage-card">
+        <div class="ah-card-head !mb-2.5">
+          <span class="ah-card-title" style="color: #007AFF;">Durée de vie moyenne</span>
+          <p class="ah-card-desc">${deltaStr}</p>
+        </div>
+        <div class="space-y-2.5 text-[12px]" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;">
+          <div class="flex items-center gap-2.5">
+            <span class="w-16 text-[var(--text-secondary)] font-medium shrink-0">Avant 1850</span>
+            <div class="flex-1 h-2.5 rounded-full overflow-hidden" style="background: var(--separator);">
+              <div class="h-full rounded-full" style="width:${avgBefore ? Math.round((avgBefore / maxAvg) * 100) : 0}%; background:#00C7BE;"></div>
+            </div>
+            <span class="w-12 text-right font-bold text-[var(--text-primary)]" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${avgBefore !== null ? String(avgBefore).replace('.', ',') + ' a' : '—'}</span>
+          </div>
+          <div class="flex items-center gap-2.5">
+            <span class="w-16 text-[var(--text-secondary)] font-medium shrink-0">Après 1850</span>
+            <div class="flex-1 h-2.5 rounded-full overflow-hidden" style="background: var(--separator);">
+              <div class="h-full rounded-full" style="width:${avgAfter ? Math.round((avgAfter / maxAvg) * 100) : 0}%; background:#007AFF;"></div>
+            </div>
+            <span class="w-12 text-right font-bold text-[var(--text-primary)]" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${avgAfter !== null ? String(avgAfter).replace('.', ',') + ' a' : '—'}</span>
+          </div>
+        </div>
+      </div>
+    `;
   }
 }
 
-function setMapCityFilter(cityId) {
-  mapSelectedCity = cityId;
+// -----------------------------------------------------------------------------
+// 1B. CHRONOLOGIES DES VIES 2 — STREAMGRAPH (AIRES EMPILÉES PAR GÉNÉRATION / BRANCHE)
+// -----------------------------------------------------------------------------
+let currentTimelineStreamMode = 'gen'; // 'gen' | 'branch'
+let cachedTimelineStream = null;
+
+function setTimelineStreamMode(mode) {
+  currentTimelineStreamMode = mode === 'branch' ? 'branch' : 'gen';
+  document.getElementById('btn-stream-mode-gen')?.classList.toggle('active', currentTimelineStreamMode === 'gen');
+  document.getElementById('btn-stream-mode-branch')?.classList.toggle('active', currentTimelineStreamMode === 'branch');
+  syncLiquidGlassToggles(document.getElementById('ana-view-timeline-stream'), true);
+  renderAnalysisTimelineStream();
+}
+window.setTimelineStreamMode = setTimelineStreamMode;
+
+function computeTimelineStreamData(A, mode = 'gen', stepYears = 4) {
+  const dated = A.nodes.filter(n => n.sosa !== null && (n.birthYear || n.deathYear));
+  if (!dated.length) {
+    return { years: [], series: [], totals: [], rawTotals: [], peakIdx: 0, peakYear: null, peakTotal: 0, maxSmoothTotal: 1, datedCount: 0, minYear: 1600, maxYear: 2026 };
+  }
+
+  const intervals = dated.map(n => {
+    const b = n.birthYear || (n.deathYear - 65);
+    const d = n.deathYear || (b < 1920 ? Math.min(2026, b + 72) : 2026);
+    const g = n.gen || 1;
+    const genGroup = g <= 4 ? 'g1_4' : g <= 7 ? 'g5_7' : g <= 10 ? 'g8_10' : 'g11p';
+    return { b, d, gen: g, genGroup, branch: n.branch || 'root' };
+  });
+
+  const minB = Math.min(...intervals.map(x => x.b));
+  const minYear = Math.floor(minB / 100) * 100;
+  const maxYear = 2026;
+  const years = [];
+  for (let yr = minYear; yr <= maxYear; yr += stepYears) years.push(yr);
+  if (years[years.length - 1] !== maxYear) years.push(maxYear);
+
+  // Ordre d'empilement du bas vers le haut (exactement comme la maquette)
+  let keys = [];
+  if (mode === 'branch') {
+    keys = [
+      { key: 'maternal', label: 'Branche maternelle', color: '#636EE3', colorTop: '#7884F2', colorBot: '#4E59C9', stroke: '#4A55C4' },
+      { key: 'paternal', label: 'Branche paternelle', color: '#33C3B1', colorTop: '#4AD5C4', colorBot: '#24A897', stroke: '#1F9A8A' },
+      { key: 'root',     label: 'Sosa 1',             color: '#FF7060', colorTop: '#FF8A7A', colorBot: '#F25746', stroke: '#E54B3B' }
+    ];
+  } else {
+    keys = [
+      { key: 'g11p',  label: 'Gén. 11+',  color: '#F6AF3B', colorTop: '#FFC25C', colorBot: '#EB9B22', stroke: '#DC8E18' },
+      { key: 'g8_10', label: 'Gén. 8–10', color: '#636EE3', colorTop: '#7985F2', colorBot: '#4E5AC9', stroke: '#4955C4' },
+      { key: 'g5_7',  label: 'Gén. 5–7',  color: '#33C3B1', colorTop: '#4CD6C5', colorBot: '#22A897', stroke: '#1E9C8C' },
+      { key: 'g1_4',  label: 'Gén. 1–4',  color: '#FF7060', colorTop: '#FF8B7B', colorBot: '#F25948', stroke: '#E84D3D' }
+    ];
+  }
+
+  // Comptage par année et par groupe
+  const rawSeries = keys.map(k => ({
+    ...k,
+    counts: years.map(yr => {
+      let c = 0;
+      for (let i = 0; i < intervals.length; i++) {
+        const iv = intervals[i];
+        if (yr >= iv.b && yr <= iv.d) {
+          if (mode === 'branch' ? iv.branch === k.key : iv.genGroup === k.key) c++;
+        }
+      }
+      return c;
+    })
+  }));
+
+  // Double lissage doux (1-2-1) pour des courbes soyeuses sans dents de scie
+  const smoothArr = (arr) => arr.map((v, i, a) => (a[Math.max(0, i - 1)] + 2 * v + a[Math.min(a.length - 1, i + 1)]) / 4);
+  const smoothed = rawSeries.map(s => ({
+    ...s,
+    smooth: smoothArr(smoothArr(s.counts))
+  }));
+
+  // Empilement classique à base plate (y0 = 0 en bas, monté vers le haut)
+  const totals = years.map((_, i) => smoothed.reduce((acc, s) => acc + s.smooth[i], 0));
+  const rawTotals = years.map((_, i) => rawSeries.reduce((acc, s) => acc + s.counts[i], 0));
+  const running = new Array(years.length).fill(0);
+
+  const series = smoothed.map(s => {
+    const y0 = [];
+    const y1 = [];
+    for (let i = 0; i < years.length; i++) {
+      y0.push(running[i]);
+      running[i] += s.smooth[i];
+      y1.push(running[i]);
+    }
+    return { ...s, y0, y1 };
+  });
+
+  let peakIdx = 0;
+  for (let i = 1; i < rawTotals.length; i++) {
+    if (rawTotals[i] > rawTotals[peakIdx]) peakIdx = i;
+  }
+
+  return {
+    years,
+    series,
+    totals,
+    rawTotals,
+    peakIdx,
+    peakYear: years[peakIdx],
+    peakTotal: rawTotals[peakIdx],
+    maxSmoothTotal: Math.max(1, ...totals),
+    datedCount: dated.length,
+    minYear,
+    maxYear
+  };
+}
+
+function renderAnalysisTimelineStream() {
+  const svg = document.getElementById('timelineStreamSvg');
+  const vp = document.getElementById('streamViewport');
+  const titleEl = document.getElementById('streamReadoutTitle');
+  const subEl = document.getElementById('streamReadoutSub');
+  const legendEl = document.getElementById('streamLegend');
+  const calloutEl = document.getElementById('streamCallout');
+  const calloutTxt = document.getElementById('streamCalloutText');
+  if (!svg) return;
+
+  const A = computeTreeAnalytics();
+  const data = computeTimelineStreamData(A, 'gen', 4);
+  cachedTimelineStream = data;
+
+  const formatCentury = (yr) => {
+    const c = Math.floor(yr / 100) + 1;
+    const romans = { 15: 'XVe', 16: 'XVIe', 17: 'XVIIe', 18: 'XVIIIe', 19: 'XIXe', 20: 'XXe', 21: 'XXIe' };
+    const part = (yr % 100) < 34 ? 'au début du' : (yr % 100) < 67 ? 'au milieu du' : 'à la fin du';
+    return `${part} ${romans[c] || (c + 'e')} siècle`;
+  };
+
+  if (!data.years.length || data.peakTotal === 0) {
+    svg.setAttribute('viewBox', '0 0 600 240');
+    svg.innerHTML = `<text x="300" y="120" text-anchor="middle" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates de naissance ou de décès sur vos ancêtres Sosa.</text>`;
+    if (titleEl) titleEl.textContent = '0 Ancêtre daté';
+    if (subEl) subEl.textContent = 'Ajoutez des dates sur vos ancêtres Sosa pour afficher ce graphique.';
+    if (calloutEl) calloutEl.classList.add('hidden');
+    if (legendEl) legendEl.innerHTML = '';
+    return;
+  }
+
+  // Titre principal de la carte : "295 Ancêtres · 1500–2026"
+  if (titleEl) {
+    titleEl.textContent = `${data.datedCount.toLocaleString('fr-FR')} Ancêtres · ${data.minYear}–${data.maxYear}`;
+  }
+  const overviewHl2 = document.getElementById('hlTimeline2');
+  if (overviewHl2 && data.peakTotal > 0) {
+    overviewHl2.textContent = `${data.peakTotal} ancêtre${data.peakTotal > 1 ? 's' : ''} vivant${data.peakTotal > 1 ? 's' : ''} simultanément en ${data.peakYear}.`;
+  }
+
+  // Texte d'analyse de la carte "Apogée généalogique"
+  if (subEl) {
+    const dominant = [...data.series]
+      .map(s => ({ label: s.label, c: s.counts[data.peakIdx] }))
+      .sort((a, b) => b.c - a.c)[0];
+    const domStr = dominant && dominant.c > 0
+      ? `, portée principalement par ${currentTimelineStreamMode === 'branch' ? 'la ' + dominant.label.toLowerCase() : 'les ' + dominant.label.replace('Gén.', 'générations')}`
+      : '';
+    subEl.textContent = `La plus forte concentration d'ancêtres recensée (${data.peakTotal}) se situe ${formatCentury(data.peakYear)}, en ${data.peakYear}${domStr}.`;
+  }
+
+  const rect = vp ? vp.getBoundingClientRect() : null;
+  const W = Math.max(320, Math.round((rect && rect.width) ? rect.width : 640));
+  const H = 256;
+  const padL = 6, padR = 6, padT = 48, padB = 26;
+  const chartW = W - padL - padR;
+  const chartH = H - padT - padB;
+  const baseY = padT + chartH;
+  const nPts = data.years.length;
+  const xAt = i => padL + (i / Math.max(1, nPts - 1)) * chartW;
+  const yAt = v => baseY - (v / data.maxSmoothTotal) * (chartH * 0.96);
+
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  // Grille verticale par siècle + 2026 en gras à droite (anti-superposition strict)
+  const minYear = data.years[0];
+  const maxYear = data.years[nPts - 1];
+  const span = Math.max(20, maxYear - minYear);
+  const stepYr = span > 260 ? 100 : 50;
+  const xEnd = padL + chartW;
+  let gridHtml = `<line x1="${padL}" y1="${baseY}" x2="${xEnd}" y2="${baseY}" stroke="var(--separator)" stroke-width="1"/>`;
+  let lastLabelX = -999;
+  for (let yr = minYear; yr <= 2000; yr += stepYr) {
+    const x = padL + ((yr - minYear) / span) * chartW;
+    const anchor = yr === minYear ? 'start' : 'middle';
+    gridHtml += `<line x1="${x.toFixed(1)}" y1="${padT - 10}" x2="${x.toFixed(1)}" y2="${baseY}" stroke="var(--separator)" stroke-opacity="0.55" stroke-width="1"/>`;
+    // Évite toute collision avec le label précédent ET avec "2026" à droite
+    if (x <= xEnd - 48 && (x - lastLabelX >= 44 || yr === minYear)) {
+      gridHtml += `<text x="${x.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-size="11" font-weight="500" fill="var(--text-tertiary)">${yr}</text>`;
+      lastLabelX = yr === minYear ? x + 16 : x;
+    }
+  }
+  // 2026 en gras à l'extrême droite
+  gridHtml += `
+    <line x1="${xEnd.toFixed(1)}" y1="${padT - 10}" x2="${xEnd.toFixed(1)}" y2="${baseY}" stroke="var(--separator)" stroke-opacity="0.55" stroke-width="1"/>
+    <text x="${xEnd.toFixed(1)}" y="${H - 7}" text-anchor="end" font-size="11" font-weight="700" fill="var(--text-primary)">${maxYear}</text>
+  `;
+
+  // Dégradés doux pour chaque bande + tracé Bézier cubique lissé
+  const defsHtml = data.series.map(s => `
+    <linearGradient id="stGrad_${s.key}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${s.colorTop}" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="${s.colorBot}" stop-opacity="0.90"/>
+    </linearGradient>
+  `).join('');
+
+  const buildSmoothLine = (pts) => {
+    if (!pts.length) return '';
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.min(baseY, Math.max(padT - 4, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.min(baseY, Math.max(padT - 4, p2.y - (p3.y - p1.y) / 6));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  const ribbonsHtml = data.series.map(s => {
+    const topPts = s.y1.map((v, i) => ({ x: xAt(i), y: yAt(v) }));
+    const botPts = [...s.y0].reverse().map((v, idx) => {
+      const i = nPts - 1 - idx;
+      return { x: xAt(i), y: yAt(v) };
+    });
+    const topD = buildSmoothLine(topPts);
+    const botD = buildSmoothLine(botPts).replace(/^M/, 'L');
+    return `
+      <path d="${topD} ${botD} Z" fill="url(#stGrad_${s.key})"/>
+      <path d="${topD}" fill="none" stroke="${s.stroke}" stroke-opacity="0.58" stroke-width="1.4"/>
+    `;
+  }).join('');
+
+  const peakX = xAt(data.peakIdx);
+  const peakTopY = yAt(data.totals[data.peakIdx]);
+
+  svg.innerHTML = `
+    <defs>${defsHtml}</defs>
+    ${gridHtml}
+    <g id="streamRibbonsGroup" style="transform-origin: 0px ${baseY}px; transform: scaleY(0);">${ribbonsHtml}</g>
+    <line id="streamScrubberLine" x1="${peakX.toFixed(1)}" y1="${Math.max(padT - 8, peakTopY).toFixed(1)}" x2="${peakX.toFixed(1)}" y2="${baseY}" stroke="rgba(255,255,255,0.88)" stroke-width="1.4"/>
+  `;
+
+  if (calloutEl) {
+    calloutEl.style.opacity = '';
+    calloutEl.style.transform = '';
+    calloutEl.style.transition = '';
+  }
+
+  // Croissance pure depuis la barre du bas (sans fondu ni balayage)
+  setTimeout(() => {
+    const grp = document.getElementById('streamRibbonsGroup');
+    if (!grp) return;
+    void grp.getBoundingClientRect();
+    grp.style.transition = 'transform 0.85s cubic-bezier(0.22, 1, 0.36, 1)';
+    grp.style.transform = 'scaleY(1)';
+  }, 180);
+
+  // Positionner la bulle flottante sur l'indice donné
+  const positionCallout = (idx) => {
+    if (!calloutEl || !calloutTxt || !vp) return;
+    const yr = data.years[idx];
+    const tot = data.rawTotals[idx];
+    calloutTxt.textContent = `${yr} · ${tot} ancêtre${tot > 1 ? 's' : ''} vivant${tot > 1 ? 's' : ''}`;
+    calloutEl.classList.remove('hidden');
+
+    const ratioX = idx / Math.max(1, nPts - 1);
+    const pxX = padL + ratioX * chartW;
+    const clampedLeft = Math.max(92, Math.min(W - 92, pxX));
+    calloutEl.style.left = `${clampedLeft.toFixed(1)}px`;
+
+    const line = document.getElementById('streamScrubberLine');
+    if (line) {
+      const syTop = yAt(data.totals[idx]);
+      line.setAttribute('x1', pxX.toFixed(1));
+      line.setAttribute('x2', pxX.toFixed(1));
+      line.setAttribute('y1', Math.max(padT - 8, syTop).toFixed(1));
+    }
+  };
+  positionCallout(data.peakIdx);
+
+  // Pills de légende colorées (ordre du haut vers le bas : Gén. 1–4, 5–7, 8–10, 11+)
+  if (legendEl) {
+    const legendOrder = [...data.series].reverse();
+    legendEl.innerHTML = legendOrder.map(s => `
+      <span class="px-3 py-1 rounded-full text-[12px] font-semibold text-white shadow-2xs" style="background:${s.color};">${s.label}</span>
+    `).join('');
+  }
+
+  // Interaction de survol / glisser pour déplacer la bulle et la ligne verticale
+  if (vp && !vp.__streamScrubBound) {
+    vp.__streamScrubBound = true;
+    const handlePointer = (clientX) => {
+      const d = cachedTimelineStream;
+      if (!d || !d.years.length) return;
+      const r = vp.getBoundingClientRect();
+      if (!r.width) return;
+      const curW = r.width;
+      const curChartW = curW - 22;
+      const ratio = Math.max(0, Math.min(1, (clientX - r.left - 8) / Math.max(1, curChartW)));
+      const idx = Math.round(ratio * (d.years.length - 1));
+      const cEl = document.getElementById('streamCallout');
+      const cTxt = document.getElementById('streamCalloutText');
+      if (cEl && cTxt) {
+        const yr = d.years[idx];
+        const tot = d.rawTotals[idx];
+        cTxt.textContent = `${yr} · ${tot} ancêtre${tot > 1 ? 's' : ''} vivant${tot > 1 ? 's' : ''}`;
+        const pxX = 8 + (idx / Math.max(1, d.years.length - 1)) * curChartW;
+        cEl.style.left = `${Math.max(92, Math.min(curW - 92, pxX)).toFixed(1)}px`;
+      }
+      const line = document.getElementById('streamScrubberLine');
+      const svgEl = document.getElementById('timelineStreamSvg');
+      if (line && svgEl) {
+        const vb = (svgEl.getAttribute('viewBox') || '0 0 600 250').split(' ').map(Number);
+        const vbW = vb[2] || curW;
+        const sx = 8 + (idx / Math.max(1, d.years.length - 1)) * (vbW - 22);
+        const baseY2 = 250 - 28;
+        const sy = baseY2 - (d.totals[idx] / d.maxSmoothTotal) * ((250 - 46 - 28) * 0.96);
+        line.setAttribute('x1', sx.toFixed(1));
+        line.setAttribute('x2', sx.toFixed(1));
+        line.setAttribute('y1', Math.max(38, sy).toFixed(1));
+      }
+    };
+    vp.addEventListener('mousemove', (e) => handlePointer(e.clientX));
+    vp.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length === 1) handlePointer(e.touches[0].clientX);
+    }, { passive: true });
+    vp.addEventListener('click', (e) => handlePointer(e.clientX));
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 2. CARTE DES MIGRATIONS (100 % LIVE — STYLE APPLE HEALTH STEPS / iOS 27 LG)
+// -----------------------------------------------------------------------------
+let mapCenturyStops = [];
+let mapSelectedCenturyRange = null; // { startC, endC } — défaut : toute la plage ou dernier siècle
+let mapShouldAnimateIntro = false;
+
+function yearToCentury(yr) {
+  if (!Number.isFinite(yr) || yr < 1000) return null;
+  return Math.floor((yr - 1) / 100) + 1;
+}
+
+function buildAnalysisMapGraphData(A) {
+  const palette = ["var(--teal)", "var(--blue)", "var(--pink)", "var(--purple)", "var(--amber)", "var(--green)"];
+  const mergedHubsMap = new Map();
+  const placeNameToHubId = new Map();
+
+  Array.from(A.placesAgg.values())
+    .filter(h => h.x !== null && h.y !== null)
+    .sort((a, b) => b.count - a.count)
+    .forEach(h => {
+      const coordKey = `${Math.round(h.x / 2) * 2}_${Math.round(h.y / 2) * 2}`;
+      if (!mergedHubsMap.has(coordKey)) {
+        mergedHubsMap.set(coordKey, { ...h, centuries: new Set() });
+      } else {
+        const existing = mergedHubsMap.get(coordKey);
+        existing.count += h.count;
+        if (h.startYear && (!existing.startYear || h.startYear < existing.startYear)) {
+          existing.startYear = h.startYear;
+        }
+      }
+      const targetHub = mergedHubsMap.get(coordKey);
+      const sc = yearToCentury(h.startYear);
+      if (sc) targetHub.centuries.add(sc);
+      placeNameToHubId.set(h.name, targetHub.id);
+    });
+
+  const hubs = Array.from(mergedHubsMap.values())
+    .sort((a, b) => b.count - a.count)
+    .map((h, i) => ({ ...h, col: palette[i % palette.length] }));
+  const hubById = new Map(hubs.map(h => [h.id, h]));
+
+  // Enregistre les siècles exacts d'activité de chaque foyer depuis les événements des ancêtres
+  A.nodes.forEach(person => {
+    (person.events || []).forEach(ev => {
+      if (!ev.place) return;
+      const hid = placeNameToHubId.get(String(ev.place).trim());
+      const hub = hid ? hubById.get(hid) : null;
+      if (!hub) return;
+      const d = parseAnalysisEventDate(ev);
+      const c = yearToCentury(d.year || person.birthYear || person.deathYear);
+      if (c) hub.centuries.add(c);
+    });
+  });
+
+  // Flux migratoires réels (> 15 km) avec ensemble exact des siècles où chaque trajet a eu lieu
+  const flowMap = new Map();
+  const registerFlow = (fromPlace, toPlace, yr) => {
+    if (!fromPlace || !toPlace) return;
+    const fromId = placeNameToHubId.get(fromPlace);
+    const toId = placeNameToHubId.get(toPlace);
+    if (!fromId || !toId || fromId === toId) return;
+    const fromHub = hubById.get(fromId);
+    const toHub = hubById.get(toId);
+    if (!fromHub || !toHub || !fromHub.coords || !toHub.coords) return;
+    const distKm = analysisHaversineKm(fromHub.coords.lat, fromHub.coords.lon, toHub.coords.lat, toHub.coords.lon);
+    if (distKm <= 15) return;
+    const key = fromId < toId ? `${fromId}<->${toId}` : `${toId}<->${fromId}`;
+    const c = yearToCentury(yr || 1900) || 19;
+    if (!flowMap.has(key)) {
+      flowMap.set(key, { id: key, from: fromId, to: toId, year: yr || 1900, centuries: new Set([c]), count: 1, col: toHub.col });
+    } else {
+      const f = flowMap.get(key);
+      f.count++;
+      f.centuries.add(c);
+      if (yr && yr < f.year) f.year = yr;
+    }
+    fromHub.centuries.add(c);
+    toHub.centuries.add(c);
+  };
+
+  A.nodes.forEach(person => {
+    const cPlace = person.birthPlace || person.primaryPlace;
+    if (person.birthPlace && person.deathPlace && person.birthPlace !== person.deathPlace) {
+      registerFlow(person.birthPlace, person.deathPlace, person.deathYear || person.birthYear);
+    }
+    [person.fatherId, person.motherId].forEach(pid => {
+      if (!pid) return;
+      const par = A.byId.get(pid);
+      if (!par) return;
+      const pPlace = par.birthPlace || par.primaryPlace;
+      registerFlow(pPlace, cPlace, person.birthYear || par.birthYear);
+    });
+  });
+
+  return { hubs, hubById, flows: Array.from(flowMap.values()) };
+}
+
+let mapRoadPrefetchRunning = false;
+async function prefetchAnalysisMapRoadRoutes() {
+  if (mapRoadPrefetchRunning || typeof fetch !== 'function') return;
+  if (typeof allIndividuals === 'undefined' || !Array.isArray(allIndividuals) || !allIndividuals.length) return;
+  mapRoadPrefetchRunning = true;
+  try {
+    const A = computeTreeAnalytics();
+    const { hubById, flows } = buildAnalysisMapGraphData(A);
+    const missing = flows.filter(f => !mapRoadRouteCache[f.id] && !mapRoadRoutePending.has(f.id));
+    for (let i = 0; i < missing.length; i += 3) {
+      const slice = missing.slice(i, i + 3);
+      await Promise.all(slice.map(f => {
+        const fromHub = hubById.get(f.from);
+        const toHub = hubById.get(f.to);
+        if (!fromHub || !toHub || !fromHub.coords || !toHub.coords) return Promise.resolve();
+        mapRoadRoutePending.add(f.id);
+        const url = `https://router.project-osrm.org/route/v1/driving/${fromHub.coords.lon.toFixed(4)},${fromHub.coords.lat.toFixed(4)};${toHub.coords.lon.toFixed(4)},${toHub.coords.lat.toFixed(4)}?overview=simplified&geometries=geojson`;
+        return fetch(url)
+          .then(r => r.ok ? r.json() : null)
+          .then(data => {
+            const coords = data && data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+            if (Array.isArray(coords) && coords.length >= 2) {
+              const step = Math.max(1, Math.ceil(coords.length / 26));
+              const svgPts = [];
+              for (let k = 0; k < coords.length; k += step) {
+                const p = analysisLatLonToFranceSvg(coords[k][1], coords[k][0]);
+                if (p) svgPts.push(p);
+              }
+              const lastC = coords[coords.length - 1];
+              const lastP = analysisLatLonToFranceSvg(lastC[1], lastC[0]);
+              if (lastP) svgPts.push(lastP);
+              if (svgPts.length >= 2) {
+                mapRoadRouteCache[f.id] = svgPts;
+              }
+            }
+          })
+          .catch(() => {})
+          .finally(() => { mapRoadRoutePending.delete(f.id); });
+      }));
+      persistMapRoadCache();
+      if (i + 3 < missing.length) {
+        await new Promise(r => setTimeout(r, 180));
+      }
+    }
+    if (analysisSubView === 'map') renderAnalysisMap();
+  } finally {
+    mapRoadPrefetchRunning = false;
+  }
+}
+
+function preloadAnalysisMigrationData(attempt = 0) {
+  if (typeof allIndividuals === 'undefined' || !Array.isArray(allIndividuals) || !allIndividuals.length) {
+    if (attempt < 5) setTimeout(() => preloadAnalysisMigrationData(attempt + 1), 1500);
+    return;
+  }
+  const A = computeTreeAnalytics();
+  const unresolved = [];
+  A.placesAgg.forEach((h, rawName) => {
+    if (h.x === null || h.y === null) unresolved.push(rawName);
+  });
+  if (unresolved.length) {
+    queueAnalysisPlacesGeocoding(unresolved);
+  } else {
+    prefetchAnalysisMapRoadRoutes();
+  }
+}
+
+// Préchargement silencieux dès l'ouverture de l'application (sans ralentir le démarrage)
+if (typeof window !== 'undefined') {
+  window.addEventListener('load', () => {
+    setTimeout(() => preloadAnalysisMigrationData(0), 1600);
+  });
+}
+
+// Réseau routier français intégré (corridors autoroutiers / nationaux) + cache OSRM temps réel
+const FR_ROAD_NODES = {
+  paris: [48.8566, 2.3522],
+  lille: [50.6292, 3.0573],
+  amiens: [49.8941, 2.2958],
+  rouen: [49.4432, 1.0999],
+  caen: [49.1829, -0.3707],
+  rennes: [48.1173, -1.6778],
+  brest: [48.3904, -4.4861],
+  lemans: [48.0061, 0.1996],
+  angers: [47.4784, -0.5632],
+  nantes: [47.2184, -1.5536],
+  orleans: [47.9029, 1.9093],
+  tours: [47.3941, 0.6848],
+  poitiers: [46.5802, 0.3404],
+  bordeaux: [44.8378, -0.5792],
+  bayonne: [43.4929, -1.4748],
+  toulouse: [43.6047, 1.4442],
+  limoges: [45.8336, 1.2611],
+  bourges: [47.0810, 2.3988],
+  clermont: [45.7772, 3.0870],
+  montpellier: [43.6108, 3.8767],
+  marseille: [43.2965, 5.3698],
+  nice: [43.7102, 7.2620],
+  avignon: [43.9493, 4.8055],
+  lyon: [45.7640, 4.8357],
+  grenoble: [45.1885, 5.7245],
+  dijon: [47.3220, 5.0415],
+  besancon: [47.2378, 6.0241],
+  reims: [49.2583, 4.0317],
+  metz: [49.1193, 6.1757],
+  nancy: [48.6921, 6.1844],
+  strasbourg: [48.5734, 7.7521],
+  troyes: [48.2973, 4.0744]
+};
+
+const FR_ROAD_EDGES = [
+  ['paris', 'amiens'], ['amiens', 'lille'], ['paris', 'rouen'], ['rouen', 'caen'],
+  ['caen', 'rennes'], ['rennes', 'brest'], ['rennes', 'nantes'], ['rennes', 'lemans'],
+  ['paris', 'lemans'], ['lemans', 'angers'], ['angers', 'nantes'], ['angers', 'tours'],
+  ['paris', 'orleans'], ['orleans', 'tours'], ['tours', 'poitiers'], ['poitiers', 'bordeaux'],
+  ['nantes', 'bordeaux'], ['bordeaux', 'bayonne'], ['bordeaux', 'toulouse'], ['bayonne', 'toulouse'],
+  ['orleans', 'bourges'], ['bourges', 'limoges'], ['limoges', 'toulouse'], ['limoges', 'bordeaux'],
+  ['limoges', 'clermont'], ['bourges', 'clermont'], ['clermont', 'lyon'], ['clermont', 'montpellier'],
+  ['toulouse', 'montpellier'], ['montpellier', 'avignon'], ['avignon', 'marseille'], ['marseille', 'nice'],
+  ['avignon', 'lyon'], ['lyon', 'grenoble'], ['grenoble', 'avignon'], ['lyon', 'dijon'],
+  ['lyon', 'besancon'], ['paris', 'troyes'], ['troyes', 'dijon'], ['dijon', 'besancon'],
+  ['besancon', 'strasbourg'], ['dijon', 'nancy'], ['nancy', 'metz'], ['nancy', 'strasbourg'],
+  ['paris', 'reims'], ['reims', 'metz'], ['reims', 'lille'], ['reims', 'troyes'], ['rouen', 'amiens']
+];
+
+const mapRoadRouteCache = (() => {
+  try {
+    localStorage.removeItem('lignee_map_road_routes_v1');
+    localStorage.removeItem('lignee_map_road_routes_v2');
+    const raw = localStorage.getItem('lignee_map_road_routes_v3');
+    return raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    return {};
+  }
+})();
+const mapRoadRoutePending = new Set();
+
+function persistMapRoadCache() {
+  try {
+    const keys = Object.keys(mapRoadRouteCache);
+    if (keys.length > 160) {
+      keys.slice(0, keys.length - 160).forEach(k => delete mapRoadRouteCache[k]);
+    }
+    localStorage.setItem('lignee_map_road_routes_v3', JSON.stringify(mapRoadRouteCache));
+  } catch (_) {}
+}
+
+function computeFrenchRoadFallbackPoints(fromCoords, toCoords) {
+  if (!fromCoords || !toCoords) return [];
+  const directKm = analysisHaversineKm(fromCoords.lat, fromCoords.lon, toCoords.lat, toCoords.lon);
+  if (directKm < 45) {
+    return [
+      analysisLatLonToFranceSvg(fromCoords.lat, fromCoords.lon),
+      analysisLatLonToFranceSvg(toCoords.lat, toCoords.lon)
+    ];
+  }
+
+  const adj = {};
+  Object.keys(FR_ROAD_NODES).forEach(k => { adj[k] = []; });
+  FR_ROAD_EDGES.forEach(([a, b]) => {
+    const [la, loa] = FR_ROAD_NODES[a];
+    const [lb, lob] = FR_ROAD_NODES[b];
+    const d = analysisHaversineKm(la, loa, lb, lob);
+    adj[a].push([b, d]);
+    adj[b].push([a, d]);
+  });
+
+  const nearestNode = (c) => {
+    let best = null, bestD = Infinity;
+    Object.entries(FR_ROAD_NODES).forEach(([k, [lat, lon]]) => {
+      const d = analysisHaversineKm(c.lat, c.lon, lat, lon);
+      if (d < bestD) { bestD = d; best = k; }
+    });
+    return best;
+  };
+
+  const startKey = nearestNode(fromCoords);
+  const endKey = nearestNode(toCoords);
+  const pts = [analysisLatLonToFranceSvg(fromCoords.lat, fromCoords.lon)];
+
+  if (startKey && endKey && startKey !== endKey) {
+    const dist = {};
+    const prev = {};
+    const unvisited = new Set(Object.keys(FR_ROAD_NODES));
+    unvisited.forEach(k => { dist[k] = Infinity; });
+    dist[startKey] = 0;
+
+    while (unvisited.size) {
+      let u = null, bestD = Infinity;
+      unvisited.forEach(k => { if (dist[k] < bestD) { bestD = dist[k]; u = k; } });
+      if (!u || u === endKey || bestD === Infinity) break;
+      unvisited.delete(u);
+      (adj[u] || []).forEach(([v, w]) => {
+        if (!unvisited.has(v)) return;
+        const alt = dist[u] + w;
+        if (alt < dist[v]) { dist[v] = alt; prev[v] = u; }
+      });
+    }
+
+    const chain = [];
+    let cur = endKey;
+    while (cur) {
+      chain.unshift(cur);
+      if (cur === startKey) break;
+      cur = prev[cur];
+    }
+    if (chain[0] === startKey) {
+      chain.forEach(k => {
+        const [lat, lon] = FR_ROAD_NODES[k];
+        pts.push(analysisLatLonToFranceSvg(lat, lon));
+      });
+    }
+  } else if (startKey) {
+    const [lat, lon] = FR_ROAD_NODES[startKey];
+    pts.push(analysisLatLonToFranceSvg(lat, lon));
+  }
+
+  pts.push(analysisLatLonToFranceSvg(toCoords.lat, toCoords.lon));
+  return pts;
+}
+
+function buildSmoothRoadPathD(pts) {
+  if (!pts || pts.length < 2) return '';
+  if (pts.length === 2) {
+    return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
+  }
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const xc = ((pts[i].x + pts[i + 1].x) / 2).toFixed(1);
+    const yc = ((pts[i].y + pts[i + 1].y) / 2).toFixed(1);
+    d += ` Q ${pts[i].x} ${pts[i].y} ${xc} ${yc}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
+}
+
+let mapRoadRedrawTimer = null;
+function scheduleMapRoadRedraw() {
+  if (mapRoadRedrawTimer) clearTimeout(mapRoadRedrawTimer);
+  mapRoadRedrawTimer = setTimeout(() => {
+    mapRoadRedrawTimer = null;
+    if (analysisSubView === 'map') renderAnalysisMap();
+  }, 450);
+}
+
+function getOrFetchRoadRouteD(flowKey, fromHub, toHub) {
+  if (!fromHub || !toHub || !fromHub.coords || !toHub.coords) return '';
+  const cached = mapRoadRouteCache[flowKey];
+  if (cached && cached.length >= 2) {
+    return buildSmoothRoadPathD(cached);
+  }
+
+  // Requête OSRM asynchrone (réseau routier réel) mise en cache localStorage + redraw groupé sans sursaut
+  if (!mapRoadRoutePending.has(flowKey) && typeof fetch === 'function') {
+    mapRoadRoutePending.add(flowKey);
+    const url = `https://router.project-osrm.org/route/v1/driving/${fromHub.coords.lon.toFixed(4)},${fromHub.coords.lat.toFixed(4)};${toHub.coords.lon.toFixed(4)},${toHub.coords.lat.toFixed(4)}?overview=simplified&geometries=geojson`;
+    fetch(url)
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        const coords = data && data.routes && data.routes[0] && data.routes[0].geometry && data.routes[0].geometry.coordinates;
+        if (Array.isArray(coords) && coords.length >= 2) {
+          const step = Math.max(1, Math.ceil(coords.length / 26));
+          const svgPts = [];
+          for (let i = 0; i < coords.length; i += step) {
+            const p = analysisLatLonToFranceSvg(coords[i][1], coords[i][0]);
+            if (p) svgPts.push(p);
+          }
+          const lastC = coords[coords.length - 1];
+          const lastP = analysisLatLonToFranceSvg(lastC[1], lastC[0]);
+          if (lastP) svgPts.push(lastP);
+          if (svgPts.length >= 2) {
+            mapRoadRouteCache[flowKey] = svgPts;
+            persistMapRoadCache();
+            scheduleMapRoadRedraw();
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => { mapRoadRoutePending.delete(flowKey); });
+  }
+
+  // Fallback immédiat sur le graphe routier français (zéro ligne à vol d'oiseau)
+  const fallbackPts = computeFrenchRoadFallbackPoints(fromHub.coords, toHub.coords).filter(Boolean);
+  return buildSmoothRoadPathD(fallbackPts);
+}
+
+function bindMapSegmentedDrag(segEl) {
+  if (!segEl || segEl.__segDragBound) return;
+  segEl.__segDragBound = true;
+  let dragging = false;
+  let anchorIdx = null;
+
+  const idxAtClientX = (clientX) => {
+    if (!mapCenturyStops.length) return 0;
+    const rect = segEl.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+    return Math.min(mapCenturyStops.length - 1, Math.floor(ratio * mapCenturyStops.length));
+  };
+
+  const applyIndices = (i1, i2) => {
+    const lo = Math.min(i1, i2);
+    const hi = Math.max(i1, i2);
+    const startC = mapCenturyStops[lo].century;
+    const endC = mapCenturyStops[hi].century;
+    if (!mapSelectedCenturyRange || mapSelectedCenturyRange.startC !== startC || mapSelectedCenturyRange.endC !== endC) {
+      mapSelectedCenturyRange = { startC, endC };
+      renderAnalysisMap();
+    }
+  };
+
+  segEl.addEventListener('pointerdown', (e) => {
+    if (!mapCenturyStops.length) return;
+    dragging = true;
+    anchorIdx = idxAtClientX(e.clientX);
+    try { segEl.setPointerCapture(e.pointerId); } catch (_) {}
+    applyIndices(anchorIdx, anchorIdx);
+  });
+  segEl.addEventListener('pointermove', (e) => {
+    if (!dragging || anchorIdx === null) return;
+    const curIdx = idxAtClientX(e.clientX);
+    applyIndices(anchorIdx, curIdx);
+  });
+  const endDrag = () => {
+    dragging = false;
+    anchorIdx = null;
+  };
+  segEl.addEventListener('pointerup', endDrag);
+  segEl.addEventListener('pointercancel', endDrag);
+}
+
+function renderMapYearSegmented(minYr, maxYr) {
+  const segEl = document.getElementById("mapYearSegmented");
+  if (!segEl) return;
+  bindMapSegmentedDrag(segEl);
+
+  const romanMap = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
+  const maxC = Math.max(21, yearToCentury(maxYr) || 21);
+  const minC = Math.max(15, Math.min(17, yearToCentury(minYr) || 17));
+  const stopObjs = [];
+  for (let c = minC; c <= maxC; c++) {
+    const lbl = romanMap[c] || `${c}ᵉ`;
+    stopObjs.push({ century: c, label: lbl, display: `${lbl} s.` });
+  }
+  const finalStops = stopObjs.length > 5 ? stopObjs.slice(stopObjs.length - 5) : stopObjs;
+  mapCenturyStops = finalStops;
+
+  const count = finalStops.length;
+  segEl.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+
+  // Par défaut : toute la plage des siècles (ou borne dans la plage disponible)
+  if (!mapSelectedCenturyRange) {
+    mapSelectedCenturyRange = { startC: finalStops[0].century, endC: finalStops[count - 1].century };
+  }
+  let startIdx = finalStops.findIndex(s => s.century >= mapSelectedCenturyRange.startC);
+  let endIdx = -1;
+  for (let i = count - 1; i >= 0; i--) {
+    if (finalStops[i].century <= mapSelectedCenturyRange.endC) { endIdx = i; break; }
+  }
+  if (startIdx < 0) startIdx = 0;
+  if (endIdx < startIdx) endIdx = startIdx;
+
+  // Grand titre KPI (ex: "XIXᵉ s." ou "XVIIIᵉ – XXᵉ s.")
+  const displayEl = document.getElementById("mapYearDisplay");
+  if (displayEl) {
+    displayEl.textContent = startIdx === endIdx
+      ? finalStops[startIdx].display
+      : `${finalStops[startIdx].label} – ${finalStops[endIdx].label} s.`;
+  }
+
+  const existingBtns = segEl.querySelectorAll('.map-steps-seg-btn');
+  if (existingBtns.length !== count) {
+    existingBtns.forEach(b => b.remove());
+    finalStops.forEach((s, i) => {
+      const isIn = i >= startIdx && i <= endIdx;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `map-steps-seg-btn${isIn ? ' active' : ''}`;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', isIn ? 'true' : 'false');
+      btn.textContent = s.label;
+      segEl.appendChild(btn);
+    });
+  } else {
+    existingBtns.forEach((btn, i) => {
+      const s = finalStops[i];
+      const isIn = i >= startIdx && i <= endIdx;
+      btn.textContent = s.label;
+      btn.classList.toggle('active', isIn);
+      btn.setAttribute('aria-checked', isIn ? 'true' : 'false');
+    });
+  }
+
+  const thumb = document.getElementById("mapYearSegThumb");
+  if (thumb) {
+    const spanCount = endIdx - startIdx + 1;
+    thumb.style.width = `calc(((100% - 6px) / ${count}) * ${spanCount})`;
+    thumb.style.transform = `translate3d(${(startIdx / spanCount) * 100}%, 0, 0)`;
+  }
+}
+
+function updateMapYear(val) {
+  const c = yearToCentury(parseInt(val, 10));
+  if (c) mapSelectedCenturyRange = { startC: c, endC: c };
   renderAnalysisMap();
+}
+
+function jumpMapYear(val) {
+  updateMapYear(val);
+}
+
+function setMapCityFilter(cityId) {
+  mapSelectedCity = (mapSelectedCity === cityId) ? 'all' : cityId;
+  renderAnalysisMap();
+}
+
+function renderMapSedentarityBarChart(svgEl, headlineEl, A) {
+  if (!svgEl) return;
+  const maxGen = Math.max(1, A.maxGen || 1);
+  const allGenRows = [];
+  for (let g = maxGen; g >= 1; g--) {
+    const grp = A.distances.filter(d => d.gen === g);
+    const km = grp.length ? Math.round(grp.reduce((s, d) => s + d.km, 0) / grp.length) : null;
+    allGenRows.push({ gen: g, shortG: `G${g}`, km });
+  }
+
+  const validBars = allGenRows.filter(r => r.km !== null);
+  const graphAvgKm = validBars.length
+    ? Math.round(validBars.reduce((s, r) => s + r.km, 0) / validBars.length)
+    : null;
+
+  if (headlineEl) {
+    headlineEl.textContent = graphAvgKm !== null
+      ? `Rayon moyen de ${graphAvgKm} km.`
+      : `Aucun trajet géolocalisé.`;
+  }
+
+  const hasAny = validBars.length > 0;
+  const vbW = Math.max(460, allGenRows.length * 36 + 44);
+  const vbH = 166;
+  svgEl.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
+
+  if (!hasAny) {
+    svgEl.innerHTML = `<text x="${vbW / 2}" y="86" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="13" fill="var(--text-secondary)">Aucun trajet géolocalisable entre lieux de vie dans l'arbre.</text>`;
+    return;
+  }
+
+  const padL = 8;
+  const padR = 38;
+  const padT = 18;
+  const padB = 22;
+  const chartW = vbW - padL - padR;
+  const chartH = vbH - padT - padB;
+  const baseY = padT + chartH;
+  const maxKm = Math.max(20, ...allGenRows.map(r => r.km || 0));
+  const niceMax = maxKm <= 50 ? Math.ceil(maxKm / 10) * 10 : Math.ceil(maxKm / 50) * 50;
+  const slotW = chartW / allGenRows.length;
+  const barW = Math.max(10, Math.min(24, slotW * 0.58));
+
+  const gridTicks = [0, Math.round(niceMax / 2), niceMax];
+  const gridHtml = gridTicks.map(v => {
+    const y = baseY - (v / niceMax) * chartH;
+    const isBase = v === 0;
+    return `
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${(vbW - padR).toFixed(1)}" y2="${y.toFixed(1)}"
+            stroke="var(--separator)" stroke-width="${isBase ? '1' : '0.8'}"
+            ${isBase ? '' : 'stroke-dasharray="3 3"'} stroke-opacity="${isBase ? '0.9' : '0.65'}"/>
+      <text x="${(vbW - padR + 6).toFixed(1)}" y="${(y + 3.5).toFixed(1)}"
+            font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500"
+            fill="var(--text-tertiary)">${v}</text>
+    `;
+  }).join('');
+
+  const barsHtml = allGenRows.map((r, i) => {
+    const cx = padL + i * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    const val = r.km;
+    let barPart = '';
+    if (val !== null) {
+      const h = val > 0 ? Math.max(5, (val / niceMax) * chartH) : 3;
+      const y = baseY - h;
+      const rx = Math.min(5, barW / 2);
+      barPart = `
+        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}"
+              rx="${rx.toFixed(1)}" fill="var(--c-orig-4)"/>
+        <text x="${cx.toFixed(1)}" y="${Math.max(11, y - 5).toFixed(1)}" text-anchor="middle"
+              font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600"
+              fill="var(--text-primary)">${val}</text>
+      `;
+    } else {
+      barPart = `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--separator)" opacity="0.5"/>`;
+    }
+    return `
+      ${barPart}
+      <text x="${cx.toFixed(1)}" y="${(baseY + 15).toFixed(1)}" text-anchor="middle"
+            font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600"
+            fill="${val !== null ? 'var(--text-secondary)' : 'var(--text-tertiary)'}">${r.shortG}</text>
+    `;
+  }).join('');
+
+  svgEl.innerHTML = gridHtml + barsHtml;
 }
 
 function renderAnalysisMap() {
@@ -16631,97 +18707,132 @@ function renderAnalysisMap() {
   const svg = document.getElementById("mapSvg");
   if (!svg) return;
 
-  const palette = ["var(--teal)", "var(--blue)", "var(--amber)", "var(--green)", "var(--purple)", "var(--pink)"];
-  const hubs = Array.from(A.placesAgg.values())
-    .filter(h => h.x !== null && h.y !== null)
-    .sort((a, b) => b.count - a.count)
-    .map((h, i) => ({ ...h, col: palette[i % palette.length] }));
-
-  // Flux réels Parent -> Enfant quand les communes diffèrent
-  const flowMap = new Map();
-  A.nodes.forEach(child => {
-    const cPlace = child.birthPlace || child.primaryPlace;
-    const cHub = hubs.find(h => h.name === cPlace);
-    if (!cHub) return;
-    [child.fatherId, child.motherId].forEach(pid => {
-      if (!pid) return;
-      const par = A.byId.get(pid);
-      if (!par) return;
-      const pPlace = par.birthPlace || par.primaryPlace;
-      const pHub = hubs.find(h => h.name === pPlace);
-      if (!pHub || pHub.id === cHub.id) return;
-      const key = `${pHub.id}->${cHub.id}`;
-      const yr = child.birthYear || par.birthYear || 1900;
-      if (!flowMap.has(key)) {
-        flowMap.set(key, { id: key, from: pHub.id, to: cHub.id, year: yr, count: 1, col: cHub.col });
-      } else {
-        const f = flowMap.get(key);
-        f.count++;
-        if (yr < f.year) f.year = yr;
-      }
-    });
+  // Lance le géocodage automatique en arrière-plan pour toutes les communes non encore résolues
+  const unresolvedPlaces = [];
+  A.placesAgg.forEach((h, rawName) => {
+    if (h.x === null || h.y === null) unresolvedPlaces.push(rawName);
   });
-  const flows = Array.from(flowMap.values());
-
-  const cityPillsContainer = document.getElementById("cityPills");
-  if (cityPillsContainer) {
-    let pillsHtml = `<button onclick="setMapCityFilter('all')" class="pill-btn shrink-0 ${mapSelectedCity === 'all' ? 'active' : ''}">Toutes (${hubs.length})</button>`;
-    hubs.slice(0, 8).forEach(h => {
-      const isEstablished = h.startYear <= mapCurrentYear;
-      pillsHtml += `<button onclick="setMapCityFilter('${h.id}')" class="pill-btn shrink-0 ${mapSelectedCity === h.id ? 'active' : ''} ${!isEstablished ? 'opacity-40' : ''}">${h.short} (${h.count})</button>`;
-    });
-    cityPillsContainer.innerHTML = pillsHtml;
+  if (unresolvedPlaces.length) {
+    queueAnalysisPlacesGeocoding(unresolvedPlaces);
   }
 
-  const activeHubs = hubs.filter(h => h.startYear <= mapCurrentYear);
-  const activeFlows = flows.filter(f => f.year <= mapCurrentYear);
+  const { hubs, hubById, flows } = buildAnalysisMapGraphData(A);
 
-  const countBadge = document.getElementById("mapActiveCountBadge");
-  if (countBadge) {
-    countBadge.textContent = `${activeHubs.length} foyer(s) actif(s) • ${activeFlows.length} flux`;
+  // Bornes dynamiques du sélecteur de siècles (jusqu'au XXIᵉ s.)
+  const nowYear = new Date().getFullYear();
+  const hubYears = hubs.map(h => h.startYear).filter(y => Number.isFinite(y) && y >= 1500 && y <= nowYear);
+  const minSliderYear = hubYears.length
+    ? Math.max(1500, Math.min(1820, Math.floor(Math.min(...hubYears) / 10) * 10))
+    : 1700;
+
+  renderMapYearSegmented(minSliderYear, nowYear);
+
+  const rangeStart = mapSelectedCenturyRange ? mapSelectedCenturyRange.startC : 17;
+  const rangeEnd = mapSelectedCenturyRange ? mapSelectedCenturyRange.endC : 21;
+  const setHasRange = (centuriesSet) => {
+    if (!centuriesSet || !centuriesSet.size) return false;
+    for (const c of centuriesSet) {
+      if (c >= rangeStart && c <= rangeEnd) return true;
+    }
+    return false;
+  };
+
+  const activeHubs = hubs.filter(h => setHasRange(h.centuries));
+  const activeFlows = flows.filter(f => setHasRange(f.centuries));
+  const inactiveFlows = flows.filter(f => !setHasRange(f.centuries));
+
+  // KPI 3 lignes Apple Health Steps : Foyers actifs au-dessus du siècle, Flux migratoires en dessous
+  const hubsKpi = document.getElementById("mapActiveHubsKpi");
+  if (hubsKpi) {
+    hubsKpi.textContent = `${activeHubs.length} ${activeHubs.length > 1 ? 'foyers actifs' : 'foyer actif'}`;
+  }
+  const flowsKpi = document.getElementById("mapActiveFlowsKpi");
+  if (flowsKpi) {
+    flowsKpi.textContent = `${activeFlows.length} ${activeFlows.length > 1 ? 'flux migratoires' : 'flux migratoire'}`;
   }
 
   let html = `
-    <rect width="100%" height="100%" fill="transparent"/>
-    <path id="franceOutline" d="${FRANCE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.04)" stroke="var(--teal)" stroke-width="2.2" stroke-opacity="0.45" stroke-linejoin="round" stroke-linecap="round"/>
-    <path id="corseOutline" d="${CORSE_OUTLINE_PATH}" fill="rgba(48, 176, 199, 0.04)" stroke="var(--teal)" stroke-width="1.8" stroke-opacity="0.45" stroke-linejoin="round"/>
-    <text x="180" y="320" font-size="11" font-weight="700" fill="var(--text-tertiary)" opacity="0.35" letter-spacing="2">OCÉAN ATLANTIQUE</text>
-    <text x="440" y="520" font-size="11" font-weight="700" fill="var(--text-tertiary)" opacity="0.35" letter-spacing="2">MÉDITERRANÉE</text>
-    <text x="240" y="80" font-size="11" font-weight="700" fill="var(--text-tertiary)" opacity="0.35" letter-spacing="2">MANCHE</text>
+    <defs>
+      <radialGradient id="mapNeighborsFadeGrad" cx="52%" cy="50%" r="54%" fx="52%" fy="50%">
+        <stop offset="56%" stop-color="#FFFFFF" stop-opacity="1"/>
+        <stop offset="84%" stop-color="#FFFFFF" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+      </radialGradient>
+      <mask id="mapNeighborsFadeMask">
+        <rect x="0" y="0" width="720" height="580" fill="url(#mapNeighborsFadeGrad)"/>
+      </mask>
+    </defs>
+    <rect x="0" y="0" width="720" height="580" fill="transparent" onclick="setMapCityFilter('all')"/>
+    <!-- Départ des pays limitrophes vers un fondu doux (Royaume-Uni, Belgique/Pays-Bas, Allemagne, Suisse, Italie, Espagne) -->
+    <g mask="url(#mapNeighborsFadeMask)" stroke="var(--separator)" stroke-width="1.2" stroke-linejoin="round" fill="var(--text-tertiary)" fill-opacity="0.065">
+      <path d="M 30 98 L 82 88 L 128 74 L 188 76 L 232 68 L 282 58 L 332 45 L 342 12 L 30 12 Z"/>
+      <path d="M 385.5 46.5 L 404 38 L 448 26 L 476 12 L 542 12 L 534 62 L 538 131.1 L 523.2 128.4 L 489.4 107.1 L 468.3 105.5 L 453.5 104.5 L 430.3 85.9 L 411.3 75.2 L 398.6 59.3 Z"/>
+      <path d="M 534 62 L 705 52 L 705 232 L 597.2 232.1 L 599.3 200.2 L 607.7 178.9 L 625.5 157.7 L 599.3 155.0 L 567.6 147.0 L 538.0 131.1 Z"/>
+      <path d="M 597.2 232.1 L 705 232 L 705 314 L 565.5 298.6 L 548.6 296.0 L 535.9 290.6 L 565.5 248.1 L 578.2 237.4 Z"/>
+      <path d="M 565.5 298.6 L 705 314 L 705 446 L 652 406 L 616 420 L 596.3 435.3 L 576.1 413.0 L 580.3 367.8 L 571.8 325.2 Z"/>
+      <path d="M 40 456 L 136 462 L 204.2 457.1 L 214.8 474.1 L 246.5 479.5 L 259.2 487.4 L 282.4 490.1 L 309.9 487.4 L 339.4 498.1 L 366.9 506.1 L 398.6 508.7 L 410.0 506.1 L 386 558 L 40 558 Z"/>
+    </g>
+    <path id="franceOutline" d="${FRANCE_OUTLINE_PATH}" fill="rgba(0, 199, 190, 0.06)" stroke="var(--teal)" stroke-width="2.2" stroke-opacity="0.52" stroke-linejoin="round" stroke-linecap="round"/>
+    <path id="corseOutline" d="${CORSE_OUTLINE_PATH}" fill="rgba(0, 199, 190, 0.06)" stroke="var(--teal)" stroke-width="1.8" stroke-opacity="0.52" stroke-linejoin="round"/>
+    <text x="116" y="344" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="500" font-style="italic" fill="var(--text-tertiary)" opacity="0.42" letter-spacing="1.4">Océan Atlantique</text>
+    <text x="536" y="514" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="500" font-style="italic" fill="var(--text-tertiary)" opacity="0.42" letter-spacing="1.4">Méditerranée</text>
+    <text x="206" y="106" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="500" font-style="italic" fill="var(--text-tertiary)" opacity="0.42" letter-spacing="1.4">Manche</text>
   `;
 
-  activeFlows.forEach(f => {
-    const fromHub = hubs.find(h => h.id === f.from);
-    const toHub = hubs.find(h => h.id === f.to);
+  const animateIntro = !!mapShouldAnimateIntro;
+  if (animateIntro) mapShouldAnimateIntro = false;
+
+  // 1. Trajets des autres siècles en grisé à l'arrière-plan
+  inactiveFlows.forEach(f => {
+    const fromHub = hubById.get(f.from);
+    const toHub = hubById.get(f.to);
     if (!fromHub || !toHub) return;
-    const isMatch = (mapSelectedCity === 'all' || mapSelectedCity === f.from || mapSelectedCity === f.to);
-    const midX = (fromHub.x + toHub.x) / 2;
-    const midY = (fromHub.y + toHub.y) / 2;
-    const cx = midX - (toHub.y - fromHub.y) * 0.22;
-    const cy = midY + (toHub.x - fromHub.x) * 0.22;
-    html += `<g opacity="${isMatch ? '0.9' : '0.2'}"><path d="M ${fromHub.x} ${fromHub.y} Q ${cx} ${cy} ${toHub.x} ${toHub.y}" fill="none" stroke="${f.col}" stroke-width="${isMatch ? '3.2' : '1.8'}" stroke-dasharray="6 4"/></g>`;
+    const routeD = getOrFetchRoadRouteD(f.id, fromHub, toHub);
+    if (!routeD) return;
+    html += `<path class="${animateIntro ? 'map-inactive-flow-anim' : ''}" d="${routeD}" fill="none" stroke="var(--text-tertiary)" stroke-opacity="${animateIntro ? '0' : '0.18'}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   });
 
+  // 2. Trajets actifs du siècle / de la tranche sélectionnée en couleur au premier plan
+  const flowYears = activeFlows.map(f => f.year).filter(y => Number.isFinite(y));
+  const minAnimYr = flowYears.length ? Math.min(...flowYears) : 1700;
+  const maxAnimYr = flowYears.length ? Math.max(...flowYears) : nowYear;
+  const animSpan = Math.max(1, maxAnimYr - minAnimYr);
+
+  const orderedActiveFlows = [...activeFlows].sort((a, b) => (a.year || 1900) - (b.year || 1900));
+  orderedActiveFlows.forEach(f => {
+    const fromHub = hubById.get(f.from);
+    const toHub = hubById.get(f.to);
+    if (!fromHub || !toHub) return;
+    const isMatch = (mapSelectedCity === 'all' || mapSelectedCity === f.from || mapSelectedCity === f.to);
+    const routeD = getOrFetchRoadRouteD(f.id, fromHub, toHub);
+    if (!routeD) return;
+    const progress = Math.max(0, Math.min(1, ((f.year || minAnimYr) - minAnimYr) / animSpan));
+    const delaySec = (0.05 + progress * 1.85).toFixed(2);
+    const targetStrokeOp = isMatch ? '0.86' : '0.18';
+    html += `<path class="${animateIntro ? 'map-flow-anim' : ''}" data-anim-delay="${delaySec}" data-target-op="${targetStrokeOp}" d="${routeD}" fill="none" stroke="${isMatch ? f.col : 'var(--text-tertiary)'}" stroke-opacity="${animateIntro ? '0' : targetStrokeOp}" stroke-width="${isMatch ? '2.5' : '1.3'}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  });
+
+  // 3. Points des foyers : grisés hors tranche, colorés dans la tranche sélectionnée
   hubs.forEach(h => {
-    const isEstablished = h.startYear <= mapCurrentYear;
+    const inRange = setHasRange(h.centuries);
     const isSelected = (mapSelectedCity === 'all' || mapSelectedCity === h.id);
-    if (isEstablished) {
-      const radius = Math.max(9, Math.min(22, 6 + h.count * 1.4));
+    const safeTitle = h.name.replace(/'/g, "\\'");
+    if (inRange) {
+      const dotR = Math.max(5.5, Math.min(8.5, 5 + h.count * 0.25));
+      const hProgress = Math.max(0, Math.min(1, ((h.startYear || minAnimYr) - minAnimYr) / animSpan));
+      const hDelay = (0.02 + hProgress * 1.75).toFixed(2);
+      const targetOp = isSelected ? '1' : '0.26';
       html += `
-        <g class="cursor-pointer" onclick="setMapCityFilter('${h.id}')" opacity="${isSelected ? '1' : '0.35'}">
-          <circle cx="${h.x}" cy="${h.y}" r="${radius * 1.6}" fill="${h.col}" opacity="${isSelected ? '0.26' : '0.10'}"/>
-          <circle cx="${h.x}" cy="${h.y}" r="6.5" fill="${h.col}" stroke="#fff" stroke-width="2"/>
-          <rect x="${h.x - 46}" y="${h.y - 25}" width="92" height="18" rx="9" fill="var(--card)" stroke="var(--separator)" stroke-width="0.8" opacity="0.95"/>
-          <text x="${h.x}" y="${h.y - 13}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-primary)">${h.short}</text>
-          <text x="${h.x}" y="${h.y + 18}" text-anchor="middle" font-size="9.5" font-weight="600" fill="var(--text-secondary)">${h.count} pers.</text>
+        <g class="cursor-pointer ${animateIntro ? 'map-hub-anim' : ''}" data-target-op="${targetOp}" data-anim-delay="${hDelay}" onclick="setMapCityFilter('${h.id}')" opacity="${animateIntro ? '0' : targetOp}">
+          <title>${safeTitle} · ${h.count} pers.</title>
+          <circle cx="${h.x}" cy="${h.y}" r="${dotR.toFixed(1)}" fill="${isSelected ? h.col : 'var(--text-tertiary)'}" stroke="var(--card)" stroke-width="1.8"/>
         </g>
       `;
     } else {
       html += `
-        <g opacity="0.24">
-          <title>${h.name.replace(/'/g, "\\'")} : premier acte recensé en ${h.startYear}</title>
-          <circle cx="${h.x}" cy="${h.y}" r="4" fill="var(--text-tertiary)"/>
-          <text x="${h.x}" y="${h.y + 14}" text-anchor="middle" font-size="9" fill="var(--text-tertiary)">${h.short}</text>
+        <g opacity="0.26">
+          <title>${safeTitle} · ${h.count} pers.</title>
+          <circle cx="${h.x}" cy="${h.y}" r="3.6" fill="var(--text-tertiary)" stroke="var(--card)" stroke-width="1"/>
         </g>
       `;
     }
@@ -16729,26 +18840,98 @@ function renderAnalysisMap() {
 
   svg.innerHTML = html;
 
-  const inspector = document.getElementById("mapInspector");
-  if (inspector) {
-    let focusTitle = `Foyers géographiques de votre arbre (${mapCurrentYear})`;
-    let focusDesc = hubs.length
-      ? `${activeHubs.length} foyer(s) actif(s) sur ${hubs.length} commune(s) géolocalisée(s) et ${activeFlows.length} trajet(s) parent → enfant.`
-      : `Aucun lieu géolocalisé reconnu sur la carte de France. Renseignez les communes dans les actes.`;
-    if (mapSelectedCity !== 'all') {
-      const selHub = hubs.find(h => h.id === mapSelectedCity);
-      if (selHub) {
-        focusTitle = `Foyer de ${selHub.name}`;
-        focusDesc = `${selHub.count} individu(s) rattaché(s) • Premier acte daté en ${selHub.startYear}.`;
-      }
+  if (animateIntro) {
+    const flowEls = svg.querySelectorAll('.map-flow-anim');
+    const inactiveEls = svg.querySelectorAll('.map-inactive-flow-anim');
+    const hubEls = svg.querySelectorAll('.map-hub-anim');
+
+    flowEls.forEach(el => {
+      try {
+        const len = Math.max(1, Math.ceil(el.getTotalLength()));
+        el.style.strokeDasharray = `${len} ${len}`;
+        el.style.strokeDashoffset = String(len);
+      } catch (_) {}
+    });
+
+    // Attend la fin de la transition d'ouverture (~360ms) avec 0 trajet visible, puis dessine tout en douceur
+    setTimeout(() => {
+      if (analysisSubView !== 'map') return;
+      void svg.getBoundingClientRect();
+      flowEls.forEach(el => {
+        const delay = el.getAttribute('data-anim-delay') || '0.05';
+        el.style.transition = `stroke-dashoffset 0.88s cubic-bezier(0.22, 1, 0.36, 1) ${delay}s, stroke-opacity 0.25s ease ${delay}s`;
+        el.setAttribute('stroke-opacity', el.getAttribute('data-target-op') || '0.86');
+        el.style.strokeDashoffset = '0';
+      });
+      inactiveEls.forEach(el => {
+        el.style.transition = 'stroke-opacity 0.6s ease 0.4s';
+        el.setAttribute('stroke-opacity', '0.18');
+      });
+      hubEls.forEach(el => {
+        const delay = el.getAttribute('data-anim-delay') || '0.02';
+        el.style.transition = `opacity 0.45s ease ${delay}s`;
+        el.setAttribute('opacity', el.getAttribute('data-target-op') || '1');
+      });
+    }, 360);
+  }
+
+  // Carte Indice de Sédentarité (bar graph avec toutes les générations sur l'axe X)
+  renderMapSedentarityBarChart(
+    document.getElementById("mapSedChart"),
+    document.getElementById("mapSedHeadline"),
+    A
+  );
+
+  // Cartes Faits marquants : Plus grande migration & Taux de sédentarité
+  const mapCardsEl = document.getElementById("mapHighlightsCards");
+  if (mapCardsEl) {
+    const shortPlace = (p) => (p || '').split(',')[0].split('(')[0].trim();
+
+    // 1. Plus grande migration
+    const maxMig = A.distances.reduce((best, d) => (!best || d.km > best.km) ? d : best, null);
+    let maxMigTitle = '—';
+    let maxMigRoute = 'Aucun trajet géolocalisable enregistré.';
+    if (maxMig && maxMig.person) {
+      const p = maxMig.person;
+      const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Ancêtre';
+      const fromS = shortPlace(maxMig.from);
+      const toS = shortPlace(maxMig.to);
+      const refYr = p.deathYear || p.birthYear || null;
+      maxMigTitle = `${fullName} : ${maxMig.km} km`;
+      maxMigRoute = fromS && toS
+        ? `De ${fromS} à ${toS}${refYr ? ` en ${refYr}` : ''}`
+        : `Trajet le plus long mesuré dans votre arbre${refYr ? ` (${refYr})` : ''}`;
     }
-    inspector.innerHTML = `
-      <div class="flex items-center justify-between w-full flex-wrap gap-2">
-        <div>
-          <strong class="text-[14px] text-[var(--text-primary)]">${focusTitle}</strong>
-          <div class="text-[12.5px] text-[var(--text-secondary)] mt-0.5">${focusDesc}</div>
+
+    // 2. Taux de sédentarité (<= 15 km)
+    const totalDistCount = A.distances.length;
+    const sedentaryCount = A.distances.filter(d => d.km <= 15).length;
+    const sedPct = totalDistCount ? Math.round((sedentaryCount / totalDistCount) * 100) : null;
+    const sedHeadline = sedPct !== null ? `${sedPct} %` : '—';
+    const sedSub = sedPct !== null
+      ? `${sedPct} % de vos ancêtres Sosa ne se sont jamais déplacés de plus de 15 km.`
+      : `Ajoutez des lieux de naissance et de décès pour calculer le taux de sédentarité.`;
+
+    mapCardsEl.innerHTML = `
+      <div class="stage-card flex flex-col justify-between">
+        <div class="ah-card-head !mb-2.5">
+          <span class="ah-card-title" style="color: var(--blue);">Plus grande migration</span>
+          <span class="ah-card-desc">${maxMigRoute}</span>
         </div>
-        <div class="flex items-center gap-2"><span class="crumb-btn">Année ${mapCurrentYear}</span></div>
+        <p style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 20px; font-weight: 700; line-height: 1.22; letter-spacing: -0.02em; color: var(--text-primary); margin: 0;">${maxMigTitle}</p>
+      </div>
+
+      <div class="stage-card flex flex-col justify-between">
+        <div>
+          <div class="ah-card-head !mb-1.5">
+            <span class="ah-card-title" style="color: var(--green);">Taux de sédentarité</span>
+          </div>
+          <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--green);">${sedHeadline}</div>
+        </div>
+        <div class="mt-2.5">
+          ${sedPct !== null ? `<div style="width: 100%; height: 6px; border-radius: 9999px; background: rgba(120, 120, 128, 0.16); overflow: hidden; margin-bottom: 8px;"><div style="width: ${sedPct}%; height: 100%; border-radius: 9999px; background: var(--green);"></div></div>` : ''}
+          <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13px; font-weight: 400; line-height: 1.38; color: var(--text-secondary); margin: 0;">${sedSub}</p>
+        </div>
       </div>
     `;
   }
@@ -16757,68 +18940,274 @@ function renderAnalysisMap() {
 // -----------------------------------------------------------------------------
 // 3. COMPLÉTUDE DE L'ARBRE (100 % LIVE)
 // -----------------------------------------------------------------------------
+let currentCompletenessBranch = 'all';
+
+function setCompletenessBranch(branch) {
+  currentCompletenessBranch = (branch === 'paternal' || branch === 'maternal') ? branch : 'all';
+  const order = ['all', 'paternal', 'maternal'];
+  const idx = order.indexOf(currentCompletenessBranch);
+  const thumb = document.getElementById('compBranchThumb');
+  if (thumb) thumb.style.transform = `translate3d(${idx * 100}%, 0, 0)`;
+  order.forEach(b => {
+    const btn = document.getElementById(`btn-comp-branch-${b}`);
+    if (btn) {
+      btn.classList.toggle('active', b === currentCompletenessBranch);
+      btn.setAttribute('aria-checked', b === currentCompletenessBranch ? 'true' : 'false');
+    }
+  });
+  renderAnalysisCompleteness();
+}
+
+function computeCompletenessRingStats(A) {
+  const allPersons = (typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length)
+    ? db.individuals
+    : A.nodes;
+  const totalCount = allPersons.length;
+  const allEventsByPerson = new Map();
+  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
+    db.events.forEach(ev => {
+      if (!ev || !ev.person_id) return;
+      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
+      allEventsByPerson.get(ev.person_id).push(ev);
+    });
+  }
+
+  let identityCount = 0;
+  let datesCount = 0;
+  let placesCount = 0;
+
+  const isCleanToken = (s) => {
+    const t = String(s || '').trim();
+    return t.length > 0 && !/^(\?+|inconnu[e]?|n\.?\s*n\.?|unknown)$/i.test(t);
+  };
+
+  allPersons.forEach(p => {
+    const fn = p.first_name !== undefined ? p.first_name : p.firstName;
+    const ln = p.last_name !== undefined ? p.last_name : p.lastName;
+    if (isCleanToken(fn) && isCleanToken(ln)) identityCount++;
+
+    const evs = allEventsByPerson.get(p.id) || p.events || [];
+    const hasDate = !!(p.birthYear || p.deathYear) || evs.some(ev => {
+      const t = (ev.type || '').toLowerCase();
+      if (!/naiss|birth|bapt|dec|death|inhum|burial/.test(t)) return false;
+      const d = parseAnalysisEventDate(ev);
+      return !!d.year;
+    });
+    if (hasDate) datesCount++;
+
+    const hasPlace = (!isInvalidAnalysisPlace(p.birthPlace) || !isInvalidAnalysisPlace(p.deathPlace) || !isInvalidAnalysisPlace(p.primaryPlace))
+      || evs.some(ev => !isInvalidAnalysisPlace(ev.place));
+    if (hasPlace) placesCount++;
+  });
+
+  return {
+    totalCount,
+    identityCount,
+    datesCount,
+    placesCount,
+    identityPct: totalCount ? Math.round((identityCount / totalCount) * 100) : 0,
+    datesPct: totalCount ? Math.round((datesCount / totalCount) * 100) : 0,
+    placesPct: totalCount ? Math.round((placesCount / totalCount) * 100) : 0,
+    isCleanToken
+  };
+}
+
 function renderAnalysisCompleteness() {
   const A = computeTreeAnalytics();
+  const {
+    totalCount, identityCount, datesCount, placesCount,
+    identityPct, datesPct, placesPct, isCleanToken
+  } = computeCompletenessRingStats(A);
+
+  const ringsSvg = document.getElementById("completenessActivityRings");
+  if (ringsSvg) {
+    // Couleurs exactes demandées + piste vide à 20 % d'opacité de la même teinte
+    const rings = [
+      { id: 'id', r: 86,   pct: identityPct, color: '#E5003A', track: 'rgba(229, 0, 58, 0.20)', delay: 0.08 },
+      { id: 'dt', r: 61.5, pct: datesPct,    color: '#58B800', track: 'rgba(88, 184, 0, 0.20)', delay: 0.18 },
+      { id: 'pl', r: 37,   pct: placesPct,   color: '#00A3C4', track: 'rgba(0, 163, 196, 0.20)', delay: 0.28 }
+    ];
+    const sw = 22;
+    const paths = rings.map(rg => {
+      const circ = 2 * Math.PI * rg.r;
+      const filled = Math.max(rg.pct > 0 ? 4 : 0, (rg.pct / 100) * circ);
+      const targetOffset = Math.max(0, circ - filled);
+      return `
+        <circle cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.track}" stroke-width="${sw}"/>
+        <circle class="comp-ring-progress" cx="100" cy="100" r="${rg.r}" fill="none" stroke="${rg.color}" stroke-width="${sw}"
+                stroke-linecap="round" stroke-dasharray="${circ.toFixed(1)} ${circ.toFixed(1)}"
+                stroke-dashoffset="${circ.toFixed(1)}" data-target-offset="${targetOffset.toFixed(1)}"
+                style="transition: stroke-dashoffset 1.05s cubic-bezier(0.22, 1, 0.36, 1) ${rg.delay}s;"
+                transform="rotate(-90 100 100)"/>
+      `;
+    }).join('');
+
+    ringsSvg.innerHTML = paths;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        ringsSvg.querySelectorAll('.comp-ring-progress').forEach(circle => {
+          circle.setAttribute('stroke-dashoffset', circle.getAttribute('data-target-offset') || '0');
+        });
+      });
+    });
+  }
+
+  const kpisEl = document.getElementById("completenessRingsKpis");
+  if (kpisEl) {
+    const rows = [
+      { label: 'Identité trouvée', sub: 'Nom & Prénom', pct: identityPct, count: identityCount, color: '#E5003A' },
+      { label: 'Dates renseignées', sub: 'Naissance & Décès', pct: datesPct, count: datesCount, color: '#58B800' },
+      { label: 'Lieux renseignés', sub: 'Communes', pct: placesPct, count: placesCount, color: '#00A3C4' }
+    ];
+    kpisEl.innerHTML = rows.map((row, idx) => `
+      <div class="flex items-center justify-between gap-3 py-2.5" style="${idx > 0 ? 'border-top: 0.5px solid var(--separator);' : ''}">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span style="width: 9px; height: 9px; border-radius: 9999px; background: ${row.color}; flex-shrink: 0;"></span>
+          <div class="min-w-0">
+            <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); line-height: 1.25;">${row.label}</div>
+            <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 400; color: var(--text-secondary); line-height: 1.3;">${row.sub} · ${row.count} / ${totalCount}</div>
+          </div>
+        </div>
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; color: ${row.color}; flex-shrink: 0;">${row.pct} %</div>
+      </div>
+    `).join('');
+  }
+
+  const genDesc = document.getElementById("completenessGenDesc");
+  if (genDesc) {
+    genDesc.textContent = `${A.completenessPct} % des ancêtres Sosa identifiés (${A.totalKnown} sur ${A.totalMax}, G1 à G${A.maxGen}).`;
+  }
+
+  // 2. Anneaux détaillés par génération
   const container = document.getElementById("ringsGrid");
   if (container) {
-    // Toutes les générations sur la même ligne horizontale (même axe Y)
-    container.style.gridTemplateColumns = `repeat(${Math.max(1, A.genRates.length)}, minmax(0, 1fr))`;
+    container.style.gridTemplateColumns = `repeat(${Math.max(1, A.genRates.length)}, minmax(64px, 1fr))`;
     container.innerHTML = A.genRates.map(r => {
       const circ = 2 * Math.PI * 32;
       const strokeDash = `${(r.pct / 100) * circ} ${circ}`;
       return `
         <div class="ring-card">
-          <div class="text-[11px] font-bold text-[var(--text-secondary)] mb-1">${r.gen}</div>
-          <svg viewBox="0 0 84 84" class="w-full max-w-[74px] h-auto mx-auto">
-            <circle cx="42" cy="42" r="32" stroke="var(--separator)" stroke-width="7" fill="none"/>
-            <circle cx="42" cy="42" r="32" stroke="var(--purple)" stroke-width="7" fill="none"
+          <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px;">${r.gen}</div>
+          <svg viewBox="0 0 84 84" class="w-full max-w-[66px] h-auto mx-auto">
+            <circle cx="42" cy="42" r="32" stroke="rgba(120, 120, 128, 0.14)" stroke-width="6.5" fill="none"/>
+            <circle cx="42" cy="42" r="32" stroke="var(--c-orig-3)" stroke-width="6.5" fill="none"
                     stroke-dasharray="${strokeDash}" transform="rotate(-90 42 42)" stroke-linecap="round"/>
-            <text x="42" y="47" text-anchor="middle" font-size="14" font-weight="800" fill="var(--text-primary)">${r.pct}%</text>
+            <text x="42" y="46.5" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="13" font-weight="700" fill="var(--text-primary)">${r.pct}%</text>
           </svg>
-          <div class="text-[9.5px] text-[var(--text-secondary)] mt-1 truncate" title="${r.known} / ${r.max} ancêtres">${r.known}/${r.max}</div>
+          <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 400; color: var(--text-tertiary); margin-top: 4px;" class="truncate" title="${r.known} / ${r.max} ancêtres">${r.known}/${r.max}</div>
         </div>
       `;
     }).join("");
   }
 
+  // 2. Barres empilées par génération : Complets (bleu) / Incomplets (bleu ciel hachuré) / Inconnus (gris)
   const barsContainer = document.getElementById("completenessBars");
   if (barsContainer) {
-    const sosaSet = new Set(A.nodes.filter(n => n.sosa !== null).map(n => n.sosa));
-    const branchComparison = [];
-    for (let g = 2; g <= A.maxGen; g++) {
+    const sosaByNum = new Map();
+    A.nodes.forEach(n => {
+      if (n.sosa !== null && !sosaByNum.has(n.sosa)) sosaByNum.set(n.sosa, n);
+    });
+
+    const isNodeComplete = (n) => {
+      if (!n) return false;
+      const hasName = isCleanToken(n.firstName) && isCleanToken(n.lastName);
+      const hasDate = !!(n.birthYear || n.deathYear);
+      const hasPlace = !isInvalidAnalysisPlace(n.birthPlace) || !isInvalidAnalysisPlace(n.deathPlace) || !isInvalidAnalysisPlace(n.primaryPlace);
+      return hasName && hasDate && hasPlace;
+    };
+
+    const genRows = [];
+    for (let g = 1; g <= A.maxGen; g++) {
       const start = Math.pow(2, g - 1);
-      const half = Math.pow(2, g - 2);
-      let patKnown = 0, matKnown = 0;
-      for (let s = start; s < start + half; s++) if (sosaSet.has(s)) patKnown++;
-      for (let s = start + half; s < start + half * 2; s++) if (sosaSet.has(s)) matKnown++;
-      branchComparison.push({
-        gen: `Génération ${g}`,
-        patPct: Math.round((patKnown / half) * 100),
-        matPct: Math.round((matKnown / half) * 100)
+      const rangeCount = Math.pow(2, g - 1);
+      const rangeEnd = start + rangeCount;
+
+      let completeCnt = 0;
+      let incompleteCnt = 0;
+      for (let s = start; s < rangeEnd; s++) {
+        const node = sosaByNum.get(s);
+        if (node) {
+          if (isNodeComplete(node)) completeCnt++;
+          else incompleteCnt++;
+        }
+      }
+      const knownCnt = completeCnt + incompleteCnt;
+      const completePct = rangeCount ? (completeCnt / rangeCount) * 100 : 0;
+      const incompletePct = rangeCount ? (incompleteCnt / rangeCount) * 100 : 0;
+      genRows.push({
+        label: `G${g}`,
+        knownCnt,
+        maxCnt: rangeCount,
+        completePct,
+        incompletePct
       });
     }
 
-    barsContainer.innerHTML = branchComparison.map(b => `
-      <div class="stat-row !py-1 text-[12px]">
-        <span class="font-bold text-[12px] text-[var(--text-primary)] w-28 shrink-0">${b.gen}</span>
-        <div class="flex-1 flex items-center gap-3">
-          <div class="flex-1 flex items-center gap-2">
-            <span class="text-[10.5px] font-semibold text-[var(--blue)]">Paternel</span>
-            <div class="flex-1 h-2.5 bg-[var(--card-secondary)] rounded-full overflow-hidden">
-              <div style="width:${b.patPct}%;background:var(--blue);" class="h-full rounded-full"></div>
-            </div>
-            <span class="text-[10.5px] font-bold text-[var(--text-secondary)] w-8 text-right">${b.patPct}%</span>
+    barsContainer.innerHTML = genRows.map(r => {
+      const compW = r.completePct > 0 ? Math.max(1.5, r.completePct) : 0;
+      const incW = r.incompletePct > 0 ? Math.max(1.5, Math.min(100 - compW, r.incompletePct)) : 0;
+      return `
+        <div class="flex items-center gap-3">
+          <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 600; color: var(--text-secondary); width: 28px; flex-shrink: 0;">${r.label}</span>
+          <div class="flex-1 flex overflow-hidden" style="height: 12px; border-radius: 9999px; background: rgba(120, 120, 128, 0.20);">
+            ${compW > 0 ? `<div style="width: ${compW.toFixed(2)}%; height: 100%; background: var(--blue); border-radius: ${incW > 0 ? '9999px 0 0 9999px' : '9999px'};"></div>` : ''}
+            ${incW > 0 ? `<div class="comp-bar-incomplete" style="width: ${incW.toFixed(2)}%; height: 100%; border-radius: ${compW > 0 ? '0 9999px 9999px 0' : '9999px'};"></div>` : ''}
           </div>
-          <div class="flex-1 flex items-center gap-2">
-            <span class="text-[10.5px] font-semibold text-[var(--amber)]">Maternel</span>
-            <div class="flex-1 h-2.5 bg-[var(--card-secondary)] rounded-full overflow-hidden">
-              <div style="width:${b.matPct}%;background:var(--amber);" class="h-full rounded-full"></div>
-            </div>
-            <span class="text-[10.5px] font-bold text-[var(--text-secondary)] w-8 text-right">${b.matPct}%</span>
-          </div>
+          <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 500; color: var(--text-secondary); min-width: 56px; text-align: right; flex-shrink: 0;">${r.knownCnt}/${r.maxCnt}</span>
         </div>
+      `;
+    }).join("");
+  }
+
+  // 3. Carte Taux d'implexe (parcours réel des positions Sosa avec répétitions)
+  const implexeCard = document.getElementById("completenessImplexeCard");
+  if (implexeCard) {
+    const sosa1 = A.nodes.find(n => n.sosa === 1);
+    const parentByChild = new Map();
+    if (typeof db !== 'undefined' && Array.isArray(db.edges)) {
+      db.edges.forEach(e => {
+        if (e.relation_type === 'PARENT_CHILD' && e.source_person_id && e.target_person_id) {
+          if (!parentByChild.has(e.target_person_id)) parentByChild.set(e.target_person_id, []);
+          const arr = parentByChild.get(e.target_person_id);
+          if (!arr.includes(e.source_person_id)) arr.push(e.source_person_id);
+        }
+      });
+    } else {
+      A.nodes.forEach(n => {
+        const ps = [n.fatherId, n.motherId].filter(Boolean);
+        if (ps.length) parentByChild.set(n.id, ps);
+      });
+    }
+
+    const occByPerson = new Map();
+    let totalPositions = 0;
+    if (sosa1) {
+      const queue = [{ id: sosa1.id, depth: 1 }];
+      while (queue.length && totalPositions < 50000) {
+        const cur = queue.shift();
+        totalPositions++;
+        occByPerson.set(cur.id, (occByPerson.get(cur.id) || 0) + 1);
+        if (cur.depth >= 18) continue;
+        const parents = parentByChild.get(cur.id) || [];
+        parents.slice(0, 2).forEach(pid => queue.push({ id: pid, depth: cur.depth + 1 }));
+      }
+    }
+
+    const uniqueAncestors = occByPerson.size;
+    const duplicatePositions = Math.max(0, totalPositions - uniqueAncestors);
+    const repeatedIndividuals = Array.from(occByPerson.values()).filter(c => c >= 2).length;
+    const implexePct = totalPositions > 0 ? ((duplicatePositions / totalPositions) * 100) : 0;
+    const implexeStr = implexePct.toFixed(1).replace('.', ',');
+
+    implexeCard.innerHTML = `
+      <div class="ah-card-head !mb-1.5">
+        <span class="ah-card-title" style="color: var(--purple);">Taux d’implexe</span>
       </div>
-    `).join("");
+      <div class="flex items-baseline gap-2 flex-wrap">
+        <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--text-primary);">${implexeStr} %</span>
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14.5px; font-weight: 500; color: var(--text-secondary);">d’ancêtres communs.</span>
+      </div>
+    `;
   }
 }
 
@@ -16979,9 +19368,9 @@ function renderAnalysisSeasons() {
       bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${topY}" width="${step.toFixed(1)}" height="${H - topY}" fill="transparent"/>`;
       if (cnt > 0) {
         bars += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${barW / 2}" fill="${barFill}"/>`;
-        bars += `<text x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${cnt}</text>`;
+        bars += `<text x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${cnt}</text>`;
       }
-      labels += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11.5" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
+      labels += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
       bars += `</g>`;
     });
 
@@ -17018,7 +19407,7 @@ function renderAnalysisSeasons() {
       <div class="season-quarter-box !py-2">
         <div class="text-[11.5px] font-bold text-[var(--text-primary)]">${q.name}</div>
         <div class="text-[16px] font-extrabold text-[var(--green)] my-0.5">${q.count}</div>
-        <div class="text-[10.5px] font-semibold text-[var(--text-secondary)]">${q.pct}% • ${q.note}</div>
+        <div class="text-[11px] font-semibold text-[var(--text-secondary)]">${q.pct}% • ${q.note}</div>
       </div>
     `).join("");
   }
@@ -17065,17 +19454,149 @@ function renderAnalysisSeasons() {
     }
     const radius = Math.max(3, Math.min(7, Math.round(bestSize * 0.24)));
 
+    const maxDayCnt = Math.max(1, ...allDays.map(x => x.cnt));
     const tilesHtml = allDays.map(({ mIdx, mName, d, cnt }) => {
-      let bg = "rgba(118, 118, 128, 0.12)";
-      if (cnt === 1) bg = "rgba(52, 199, 89, 0.45)";
-      else if (cnt === 2) bg = "rgba(52, 199, 89, 0.72)";
-      else if (cnt >= 3) bg = "rgba(52, 199, 89, 1.0)";
+      let bg = "var(--heat-day-0)";
+      if (cnt > 0) {
+        if (maxDayCnt <= 2) {
+          bg = cnt >= 2 ? "var(--heat-day-3)" : "var(--heat-day-1)";
+        } else {
+          const ratio = cnt / maxDayCnt;
+          if (cnt === maxDayCnt || ratio > 0.68) bg = "var(--heat-day-3)";
+          else if (ratio > 0.35 && cnt > 1) bg = "var(--heat-day-2)";
+          else bg = "var(--heat-day-1)";
+        }
+      }
       const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
       return `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="width:${bestSize}px;height:${bestSize}px;border-radius:${radius}px;background:${bg};" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
     }).join("");
 
     matrixContainer.innerHTML = `<div class="season-mosaic-grid" style="grid-template-columns: repeat(${bestCols}, ${bestSize}px); gap: ${gap}px;">${tilesHtml}</div>`;
     selectSeasonDay(selectedSeasonDay.month, selectedSeasonDay.day);
+
+    // --- GRAPHE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) ---
+    const topDaysEl = document.getElementById("seasonTopDaysChart");
+    const topDaysTitle = document.getElementById("seasonTopDaysTitle");
+    if (topDaysTitle) {
+      topDaysTitle.textContent = isConcep ? "Jours records de conceptions" : "Jours records de naissances";
+    }
+    if (topDaysEl) {
+      const top10 = allDays
+        .filter(x => x.cnt > 0)
+        .sort((a, b) => b.cnt - a.cnt || a.mIdx - b.mIdx || a.d - b.d)
+        .slice(0, 10);
+      if (top10.length === 0) {
+        topDaysEl.innerHTML = `<div class="text-[12.5px] text-[var(--text-secondary)]">Aucune date complète (jour et mois) renseignée.</div>`;
+      } else {
+        const topMax = Math.max(1, top10[0].cnt);
+        topDaysEl.innerHTML = top10.map((item, idx) => {
+          const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
+          const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
+          return `
+            <button type="button" onclick="selectSeasonDay(${item.mIdx}, ${item.d})" class="w-full flex items-center gap-3 text-left group cursor-pointer bg-transparent border-0 p-0">
+              <span class="w-5 text-[11px] font-bold text-[var(--text-tertiary)] shrink-0" style="font-variant-numeric: tabular-nums;">#${idx + 1}</span>
+              <span class="w-24 text-[12.5px] font-semibold text-[var(--text-primary)] truncate shrink-0 group-hover:text-[var(--c-demo-1)] transition-colors">${item.d} ${item.mName}</span>
+              <div class="flex-1 h-3 rounded-full overflow-hidden" style="background: var(--heat-day-0);">
+                <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${barCol};"></div>
+              </div>
+              <span class="w-8 text-right text-[12.5px] font-bold text-[var(--text-primary)] shrink-0" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${item.cnt}</span>
+            </button>
+          `;
+        }).join('');
+      }
+    }
+
+    // --- GRAPHE 3 : COURBE DE TENDANCE ANNUELLE LISSÉE PAR SEMAINE (52 SEMAINES) ---
+    const trendSvg = document.getElementById("seasonTrendSvg");
+    const trendTitle = document.getElementById("seasonTrendTitle");
+    const trendMeta = document.getElementById("seasonTrendMeta");
+    if (trendTitle) {
+      trendTitle.textContent = isConcep ? "Tendance annuelle des conceptions" : "Tendance annuelle des naissances";
+    }
+    if (trendSvg) {
+      const weekBins = new Array(52).fill(0);
+      allDays.forEach((dayObj, dayIdx) => {
+        const wIdx = Math.min(51, Math.floor(dayIdx / 7));
+        weekBins[wIdx] += dayObj.cnt;
+      });
+      // Lissage circulaire pondéré (moyenne mobile sur 3 semaines : 1-2-1)
+      const smooth = weekBins.map((_, i) => {
+        const prev = weekBins[(i + 51) % 52];
+        const curr = weekBins[i];
+        const next = weekBins[(i + 1) % 52];
+        return (prev + 2 * curr + next) / 4;
+      });
+      const maxW = Math.max(0.5, ...smooth);
+      const totalDaysVal = weekBins.reduce((s, v) => s + v, 0);
+
+      if (totalDaysVal === 0) {
+        trendSvg.innerHTML = `<text x="280" y="96" text-anchor="middle" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates complètes pour visualiser la tendance annuelle.</text>`;
+        if (trendMeta) trendMeta.textContent = 'Lissée par semaine';
+      } else {
+        const W = 560, H = 190, padL = 28, padR = 14, padT = 22, padB = 26;
+        const chartW = W - padL - padR;
+        const chartH = H - padT - padB;
+
+        const pts = smooth.map((v, i) => ({
+          x: padL + (i / 51) * chartW,
+          y: padT + chartH - (v / maxW) * chartH,
+          v,
+          i
+        }));
+
+        // Pic maximal
+        let peakPt = pts[0];
+        pts.forEach(p => { if (p.v > peakPt.v) peakPt = p; });
+        const peakMonthName = MONTH_NAMES_FR[Math.min(11, Math.floor((peakPt.i / 52) * 12))];
+        if (trendMeta) trendMeta.textContent = `Pic en ${peakMonthName} • lissage hebdo`;
+
+        // Courbe Bézier cubique fluide (Catmull-Rom -> Bézier)
+        let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const p0 = pts[Math.max(0, i - 1)];
+          const p1 = pts[i];
+          const p2 = pts[i + 1];
+          const p3 = pts[Math.min(pts.length - 1, i + 2)];
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = Math.max(padT, Math.min(padT + chartH, p1.y + (p2.y - p0.y) / 6));
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = Math.max(padT, Math.min(padT + chartH, p2.y - (p3.y - p1.y) / 6));
+          lineD += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        }
+        const areaD = `${lineD} L ${(padL + chartW).toFixed(1)} ${(padT + chartH).toFixed(1)} L ${padL.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`;
+
+        // Grille horizontale + repères des 12 mois
+        let gridLines = '';
+        [0, 0.5, 1].forEach(frac => {
+          const y = padT + chartH * (1 - frac);
+          const lbl = Math.round(maxW * frac);
+          gridLines += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-width="1" stroke-dasharray="${frac === 0 ? '' : '3 3'}"/>`;
+          gridLines += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
+        });
+
+        const shortM = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+        let monthLabels = '';
+        for (let m = 0; m < 12; m++) {
+          const x = padL + ((m + 0.5) / 12) * chartW;
+          monthLabels += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-tertiary)">${shortM[m]}</text>`;
+        }
+
+        trendSvg.innerHTML = `
+          <defs>
+            <linearGradient id="seasonTrendFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--c-demo-1)" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="var(--c-demo-1)" stop-opacity="0"/>
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${areaD}" fill="url(#seasonTrendFill)"/>
+          <path d="${lineD}" fill="none" stroke="var(--c-demo-1)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${peakPt.x.toFixed(1)}" cy="${peakPt.y.toFixed(1)}" r="4.8" fill="var(--heat-day-3)" stroke="var(--card)" stroke-width="2"/>
+          <text x="${Math.min(W - 44, Math.max(44, peakPt.x)).toFixed(1)}" y="${Math.max(13, peakPt.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--c-demo-1)">Pic · ${peakMonthName}</text>
+          ${monthLabels}
+        `;
+      }
+    }
   }
 
   // Espérance de vie moyenne par génération (100 % LIVE — toutes générations)
@@ -17110,7 +19631,7 @@ function renderAnalysisSeasons() {
         const y = 16 + idx * rowStep;
         const w = Math.min(310, Math.round((d.span / 100) * 310));
         return `
-          <text x="10" y="${y + 12}" font-size="11.5" font-weight="700" fill="var(--text-primary)">${d.g}</text>
+          <text x="10" y="${y + 12}" font-size="12" font-weight="700" fill="var(--text-primary)">${d.g}</text>
           <rect x="48" y="${y}" width="310" height="16" rx="8" fill="var(--card-secondary)"/>
           <rect x="48" y="${y}" width="${w}" height="16" rx="8" fill="var(--green)"/>
           <text x="${56 + w}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--text-primary)">${d.span} ans (${d.count})</text>
@@ -17252,7 +19773,7 @@ function renderAnalysisParenthood() {
       const { x: xAvg, y } = avgPoints[i];
       html += `
         <circle cx="${xAvg}" cy="${y}" r="6.5" fill="var(--amber)" stroke="var(--card)" stroke-width="1.8"/>
-        <text x="${xAvg}" y="${y - 10}" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-primary)">${String(d.avg).replace('.', ',')} ans</text>
+        <text x="${xAvg}" y="${y - 10}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-primary)">${String(d.avg).replace('.', ',')} ans</text>
       `;
     });
     svg.innerHTML = html;
@@ -17419,7 +19940,7 @@ function renderAnalysisLiteracy(mode = 'all') {
       <rect x="${x}" y="30" width="${barW}" height="150" rx="8" fill="var(--card-secondary)"/>
       ${s.pct !== null ? `<rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="8" fill="var(--green)"/>` : ''}
       <text x="${x + barW / 2}" y="${s.pct !== null ? y - 6 : 110}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${s.pct !== null ? `${v}%` : '—'}</text>
-      <text x="${x + barW / 2}" y="206" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--text-secondary)">${s.g}</text>
+      <text x="${x + barW / 2}" y="206" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-secondary)">${s.g}</text>
     `;
   });
   svg.innerHTML = html;
@@ -17485,7 +20006,7 @@ function renderAnalysisLongevity(period = 'all', btn = null) {
 
       html += `
         <text x="${cx}" y="${cy - 3}" text-anchor="middle" font-size="17" font-weight="800" fill="var(--text-primary)">${adultAvg}</text>
-        <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="10" font-weight="600" fill="var(--text-secondary)">Moy. adulte</text>
+        <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">Moy. adulte</text>
       `;
 
       segs.forEach((pct, i) => {
@@ -17577,7 +20098,7 @@ function renderAnalysisSedentarity() {
       ${pts.map(p => `
         <circle cx="${p.x}" cy="${p.y}" r="6" fill="var(--card)" stroke="var(--teal)" stroke-width="3"/>
         <text x="${p.x}" y="${p.y - 12}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${p.km} km</text>
-        <text x="${p.x}" y="198" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--text-secondary)">${ptsRaw.length > 6 ? p.shortG : p.g}</text>
+        <text x="${p.x}" y="198" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-secondary)">${ptsRaw.length > 6 ? p.shortG : p.g}</text>
       `).join("")}
     `;
   }
@@ -17645,7 +20166,7 @@ function renderAnalysisSiblings() {
       const y = 230 - (s / steps) * 185;
       gridLines += `
         <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-dasharray="${s === 0 ? 'none' : '3 3'}"/>
-        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text-secondary)">${val.toFixed(1).replace('.', ',')}</text>
+        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${val.toFixed(1).replace('.', ',')}</text>
       `;
     }
 
@@ -17661,7 +20182,7 @@ function renderAnalysisSiblings() {
           <rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${h}" rx="6" fill="${isPeak ? 'var(--purple)' : 'var(--blue)'}" opacity="${isPeak ? '1' : '0.68'}"/>
           <text x="${cx.toFixed(1)}" y="${y - 7}" text-anchor="middle" font-size="11" font-weight="800" fill="${isPeak ? 'var(--purple)' : 'var(--text-primary)'}">${String(d.avg).replace('.', ',')}</text>
           <text x="${cx.toFixed(1)}" y="248" text-anchor="middle" font-size="${data.length > 14 ? '8.5' : '10'}" font-weight="600" fill="var(--text-secondary)">${d.year}</text>
-          <text x="${cx.toFixed(1)}" y="262" text-anchor="middle" font-size="8.5" fill="var(--text-tertiary)">n=${d.count}</text>
+          <text x="${cx.toFixed(1)}" y="262" text-anchor="middle" font-size="11" fill="var(--text-tertiary)">n=${d.count}</text>
         </g>
       `;
     }).join("");
@@ -17811,7 +20332,7 @@ function renderAnalysisLineages() {
       [minY, Math.round((minY + maxY) / 2), maxY].forEach(yr => {
         const y = mapY(yr);
         html += `<line x1="34" y1="${y}" x2="${vbW - 18}" y2="${y}" stroke="var(--separator)" stroke-dasharray="3 3"/>
-                 <text x="4" y="${y + 3}" font-size="10" fill="var(--text-secondary)">${yr}</text>`;
+                 <text x="4" y="${y + 3}" font-size="11" fill="var(--text-secondary)">${yr}</text>`;
       });
 
       const patPts = patYears.map((yr, i) => yr ? `${mapX(i)},${mapY(yr)}` : null).filter(Boolean).join(" ");
@@ -17823,7 +20344,7 @@ function renderAnalysisLineages() {
         const x = mapX(i);
         if (patYears[i]) html += `<circle cx="${x}" cy="${mapY(patYears[i])}" r="4" fill="var(--blue)"/>`;
         if (matYears[i]) html += `<circle cx="${x}" cy="${mapY(matYears[i])}" r="4" fill="var(--amber)"/>`;
-        html += `<text x="${x}" y="152" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--text-secondary)">G${g}</text>`;
+        html += `<text x="${x}" y="152" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-secondary)">G${g}</text>`;
       });
       renewalSvg.innerHTML = html;
     }
@@ -17914,16 +20435,17 @@ function renderAnalysisDemo() {
 
   if (svg) {
     if (!mTotal) {
-      svg.innerHTML = `<text x="210" y="85" text-anchor="middle" font-size="12" fill="var(--text-secondary)">Ajoutez des dates de mariage (AAAA-MM-JJ) pour visualiser la saisonnalité.</text>`;
+      svg.innerHTML = `<text x="210" y="85" text-anchor="middle" font-size="12" fill="var(--text-secondary)">Ajoutez des dates de mariage (JJ-MM-AAAA, JJ/MM/AAAA ou AAAA-MM-JJ).</text>`;
     } else {
       const max = Math.max(1, ...mCounts);
       svg.innerHTML = mCounts.map((v, i) => {
         const h = v ? Math.max(6, Math.round((v / max) * 105)) : 2;
         const pct = Math.round((v / mTotal) * 100);
-        const color = v === max ? "var(--amber)" : v === 0 ? "var(--separator)" : "var(--blue)";
+        const color = v === max ? "var(--c-demo-4)" : v === 0 ? "var(--separator)" : "var(--c-demo-1)";
+        const op = v === max ? "1" : v === 0 ? "1" : "0.45";
         return `
-          <rect x="${15 + i * 33}" y="${125 - h}" width="22" height="${h}" rx="6" fill="${color}"/>
-          ${v ? `<text x="${26 + i * 33}" y="${120 - h}" text-anchor="middle" font-size="9" font-weight="800" fill="var(--text-primary)">${pct}%</text>` : ''}
+          <rect x="${15 + i * 33}" y="${125 - h}" width="22" height="${h}" rx="6" fill="${color}" fill-opacity="${op}"/>
+          ${v ? `<text x="${26 + i * 33}" y="${120 - h}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${pct}%</text>` : ''}
           <text x="${26 + i * 33}" y="145" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${months[i]}</text>
         `;
       }).join("");
@@ -18015,7 +20537,7 @@ function renderAnalysisDemo() {
           const pct = Math.round((cnt / c.nodes.length) * 100);
           html += `
             <rect x="${x}" y="${curY}" width="${colW}" height="${h - 3}" rx="6" fill="${secColors[sec] || 'var(--blue)'}"/>
-            <text x="${x + colW / 2}" y="${curY + (h - 3) / 2 + 4}" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">${secShort[sec] || sec} ${pct}%</text>
+            <text x="${x + colW / 2}" y="${curY + (h - 3) / 2 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${secShort[sec] || sec} ${pct}%</text>
           `;
           curY += h;
         });
@@ -18104,11 +20626,11 @@ function renderAnalysisHistory(key = '1914') {
         const rW = Math.round(row.rPct * 2.6);
         const uW = Math.round(row.uPct * 2.6);
         return `
-          <text x="8" y="${y + 14}" font-size="11.5" font-weight="700" fill="var(--text-primary)">${row.label}</text>
+          <text x="8" y="${y + 14}" font-size="12" font-weight="700" fill="var(--text-primary)">${row.label}</text>
           ${rW > 0 ? `<rect x="70" y="${y}" width="${rW}" height="20" rx="6" fill="var(--green)"/>` : ''}
-          ${row.rPct >= 22 ? `<text x="78" y="${y + 14}" font-size="10" font-weight="700" fill="#fff">Rural ${row.rPct}%</text>` : ''}
+          ${row.rPct >= 22 ? `<text x="78" y="${y + 14}" font-size="11" font-weight="700" fill="#fff">Rural ${row.rPct}%</text>` : ''}
           ${uW > 0 ? `<rect x="${73 + rW}" y="${y}" width="${uW}" height="20" rx="6" fill="var(--purple)"/>` : ''}
-          ${row.uPct >= 22 ? `<text x="${79 + rW}" y="${y + 14}" font-size="10" font-weight="700" fill="#fff">Urbain ${row.uPct}%</text>` : ''}
+          ${row.uPct >= 22 ? `<text x="${79 + rW}" y="${y + 14}" font-size="11" font-weight="700" fill="#fff">Urbain ${row.uPct}%</text>` : ''}
         `;
       }).join("");
     }
@@ -18225,7 +20747,7 @@ function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix) {
     const y = mapY(val);
     html += `
       <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-dasharray="${s === 0 ? 'none' : '3 3'}"/>
-      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--text-secondary)">${Math.round(val)}</text>
+      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${Math.round(val)}</text>
     `;
   }
 
@@ -18245,7 +20767,7 @@ function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix) {
         <circle cx="${x.toFixed(1)}" cy="${fy.toFixed(1)}" r="4.5" fill="var(--blue)" stroke="var(--card)" stroke-width="1.5">
           <title>${lbl} : Votre arbre ${fam[i]}${suffix} vs France ${nat[i]}${suffix}</title>
         </circle>
-        <text x="${x.toFixed(1)}" y="${(fy - 9).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--blue)">${String(fam[i]).replace('.', ',')}</text>
+        <text x="${x.toFixed(1)}" y="${(fy - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--blue)">${String(fam[i]).replace('.', ',')}</text>
       `;
     }
     html += `<text x="${x.toFixed(1)}" y="240" text-anchor="middle" font-size="${labels.length > 14 ? '9' : '10.5'}" font-weight="600" fill="var(--text-secondary)">${lbl}</text>`;
@@ -18255,9 +20777,9 @@ function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix) {
 
 function getPaletteGenericAvatarSvg(person) {
   const isF = (person && person.gender === 'F');
-  const bgTop = isF ? '#E6F6EC' : '#DFF3E6';
-  const bgBot = isF ? '#C8ECD5' : '#BEE8CE';
-  const fg = isF ? '#28A745' : '#1F8A3B';
+  const bgTop = isF ? '#EFEFFE' : '#E5E4FC';
+  const bgBot = isF ? '#DCDCFB' : '#CECDF8';
+  const fg = isF ? '#5E5CE6' : '#4845C4';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
     <defs>
       <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
@@ -18439,7 +20961,7 @@ function buildPaletteGridDom() {
     const imgSrc = portraitSrc || fallbackSrc;
 
     const sosaBadge = p.sosa != null
-      ? `<span class="palette-sosa-badge" style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:999px;font-size:9.5px;font-weight:700;background:rgba(0,0,0,0.58);color:#fff;">Sosa ${esc(p.sosa)}</span>`
+      ? `<span class="palette-sosa-badge" style="position:absolute;top:6px;left:6px;padding:2px 6px;border-radius:999px;font-size:11px;font-weight:700;background:rgba(0,0,0,0.58);color:#fff;">Sosa ${esc(p.sosa)}</span>`
       : '';
 
     return `
@@ -18663,10 +21185,10 @@ function renderAnalysisTerritoriesPlaces(filterQuery = '') {
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <span class="font-semibold text-[14px] text-[var(--text-primary)]">${escapeEnqueteAttr(item.name)}</span>
-            <span class="text-[11px] font-mono text-[var(--text-tertiary)]">${span}</span>
+            <span class="text-[11px] text-[var(--text-tertiary)]" style="font-variant-numeric: tabular-nums;">${span}</span>
           </div>
           <div class="flex items-center gap-1.5 text-[11px] font-medium">
-            <span class="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-mono font-semibold">${item.total} acte(s)</span>
+            <span class="px-2 py-0.5 rounded-full bg-[var(--blue-soft)] text-[var(--blue)] font-semibold" style="font-variant-numeric: tabular-nums;">${item.total} acte(s)</span>
             ${item.births ? `<span class="px-2 py-0.5 rounded-full bg-[#34C759]/15 text-[#34C759]">${item.births} N</span>` : ''}
             ${item.marriages ? `<span class="px-2 py-0.5 rounded-full bg-[#FF9500]/15 text-[#FF9500]">${item.marriages} M</span>` : ''}
             ${item.deaths ? `<span class="px-2 py-0.5 rounded-full bg-[#AF52DE]/15 text-[#AF52DE]">${item.deaths} D</span>` : ''}
@@ -18899,7 +21421,7 @@ function renderAnalysisHighlights() {
     let labels = '';
     axisLabels.forEach((lbl, idx) => {
       const x = 4 + (idx / Math.max(1, axisLabels.length - 1)) * (W - 24);
-      labels += `<text x="${x.toFixed(1)}" y="${H - 2}" font-size="8.5" font-weight="600" fill="var(--text-tertiary)">${esc(lbl)}</text>`;
+      labels += `<text x="${x.toFixed(1)}" y="${H - 2}" font-size="11" font-weight="600" fill="var(--text-tertiary)">${esc(lbl)}</text>`;
     });
 
     return `<svg class="af-spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${ticks}${bars}${labels}</svg>`;
@@ -18939,7 +21461,7 @@ function renderAnalysisHighlights() {
       const y = heroBottomY - h;
       heroBars += `<rect x="${(cx - mBarW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${mBarW}" height="${h.toFixed(1)}" rx="${mBarW / 2}" fill="${isPeak ? 'var(--af-pink)' : 'var(--af-pink-soft)'}"/>`;
     }
-    heroLabels += `<text x="${cx.toFixed(1)}" y="${heroChartH - 3}" text-anchor="middle" font-size="9.5" font-weight="${isPeak ? '700' : '600'}" fill="${isPeak ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${monthNamesShort[idx]}</text>`;
+    heroLabels += `<text x="${cx.toFixed(1)}" y="${heroChartH - 3}" text-anchor="middle" font-size="11" font-weight="${isPeak ? '700' : '600'}" fill="${isPeak ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${monthNamesShort[idx]}</text>`;
   });
 
   const heroCardHtml = `
@@ -19226,6 +21748,7 @@ window.updateMapYear = updateMapYear;
 window.jumpMapYear = jumpMapYear;
 window.setMapCityFilter = setMapCityFilter;
 window.renderAnalysisCompleteness = renderAnalysisCompleteness;
+window.setCompletenessBranch = setCompletenessBranch;
 window.renderAnalysisSeasons = renderAnalysisSeasons;
 window.setSeasonType = setSeasonType;
 window.setSeasonScale = setSeasonScale;
