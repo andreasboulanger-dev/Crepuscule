@@ -18664,8 +18664,8 @@ function renderMapSedentarityBarChart(svgEl, headlineEl, A) {
     const isBase = v === 0;
     return `
       <line x1="${padL}" y1="${y.toFixed(1)}" x2="${(vbW - padR).toFixed(1)}" y2="${y.toFixed(1)}"
-            stroke="var(--separator)" stroke-width="${isBase ? '1' : '0.8'}"
-            ${isBase ? '' : 'stroke-dasharray="3 3"'} stroke-opacity="${isBase ? '0.9' : '0.65'}"/>
+            stroke="var(--chart-grid, rgba(142, 142, 147, 0.20))" stroke-width="1"
+            ${isBase ? '' : 'stroke-dasharray="3 3"'}/>
       <text x="${(vbW - padR + 6).toFixed(1)}" y="${(y + 3.5).toFixed(1)}"
             font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500"
             fill="var(--text-tertiary)">${v}</text>
@@ -18680,16 +18680,17 @@ function renderMapSedentarityBarChart(svgEl, headlineEl, A) {
     if (val !== null) {
       const h = val > 0 ? Math.max(5, (val / niceMax) * chartH) : 3;
       const y = baseY - h;
-      const rx = Math.min(5, barW / 2);
+      const rx = Math.min(4, barW / 2, h);
+      // Coins arrondis uniquement en haut (border-radius: 4px 4px 0 0 — standard Apple Charts)
+      const barD = `M ${x.toFixed(1)},${baseY.toFixed(1)} L ${x.toFixed(1)},${(y + rx).toFixed(1)} Q ${x.toFixed(1)},${y.toFixed(1)} ${(x + rx).toFixed(1)},${y.toFixed(1)} L ${(x + barW - rx).toFixed(1)},${y.toFixed(1)} Q ${(x + barW).toFixed(1)},${y.toFixed(1)} ${(x + barW).toFixed(1)},${(y + rx).toFixed(1)} L ${(x + barW).toFixed(1)},${baseY.toFixed(1)} Z`;
       barPart = `
-        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}"
-              rx="${rx.toFixed(1)}" fill="var(--c-orig-4)"/>
+        <path d="${barD}" fill="var(--c-orig-4)"/>
         <text x="${cx.toFixed(1)}" y="${Math.max(11, y - 5).toFixed(1)}" text-anchor="middle"
               font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600"
               fill="var(--text-primary)">${val}</text>
       `;
     } else {
-      barPart = `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--separator)" opacity="0.5"/>`;
+      barPart = `<rect x="${x.toFixed(1)}" y="${(baseY - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--chart-grid, rgba(142, 142, 147, 0.20))"/>`;
     }
     return `
       ${barPart}

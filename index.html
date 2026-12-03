@@ -1298,29 +1298,31 @@
               --text-secondary: #6E6E73;
               --text-tertiary: #8E8E93;
               --separator: #E5E5EA;
-              --red: #FF3B30;
-              --amber: #FF9500;
-              --amber-soft: rgba(255, 149, 0, 0.14);
+              --chart-grid: rgba(142, 142, 147, 0.20);
+              /* Tokens système SwiftUI iOS 26/27 (Light Mode sRGB fallback) */
+              --red: #FF383C;
+              --amber: #FF8D28;
+              --amber-soft: rgba(255, 141, 40, 0.18);
               --yellow: #FFCC00;
               --green: #34C759;
-              --mint: #00C7BE;
-              --teal: #30B0C7;
-              --cyan: #32ADE6;
-              --blue: #007AFF;
-              --blue-soft: rgba(0, 122, 255, 0.12);
-              --indigo: #5856D6;
-              --purple: #AF52DE;
+              --mint: #00C8B3;
+              --teal: #00C3D0;
+              --cyan: #00C0E8;
+              --blue: #0088FF;
+              --blue-soft: rgba(0, 136, 255, 0.18);
+              --indigo: #6155F5;
+              --purple: #CB30E0;
               --pink: #FF2D55;
-              --brown: #A2845E;
+              --brown: #AC7F5E;
               --shadow: 0 4px 20px rgba(0,0,0,0.05);
-              /* Nuances harmonisées par catégorie parente (Apple Health) */
-              --c-orig-1: #0F8EA3; --c-orig-2: #30B0C7; --c-orig-3: #0095B6; --c-orig-4: #00B3A4;
-              --c-demo-1: #34C759; --c-demo-2: #1CA95C; --c-demo-3: #248A3D; --c-demo-4: #20A888;
-              --c-soc-1:  #AF52DE; --c-soc-2:  #8944AB; --c-soc-3:  #C445D6;
-              --c-hlth-1: #FF2D55; --c-hlth-2: #D61F4B;
-              --c-cmp-1:  #FF9500; --c-cmp-2:  #D97A00; --c-cmp-3:  #E06200;
-              --c-const-1: #5856D6;
-              --c-terr-1: #007AFF; --c-terr-2: #0062CC; --c-terr-3: #2E86DE;
+              /* Nuances harmonisées par catégorie parente (Apple Health iOS 26/27) */
+              --c-orig-1: #0095A8; --c-orig-2: #00C3D0; --c-orig-3: #00C0E8; --c-orig-4: #00C8B3;
+              --c-demo-1: #34C759; --c-demo-2: #1CA95C; --c-demo-3: #248A3D; --c-demo-4: #00C8B3;
+              --c-soc-1:  #CB30E0; --c-soc-2:  #9A28C4; --c-soc-3:  #6155F5;
+              --c-hlth-1: #FF2D55; --c-hlth-2: #FF383C;
+              --c-cmp-1:  #FF8D28; --c-cmp-2:  #D97214; --c-cmp-3:  #FFCC00;
+              --c-const-1: #6155F5;
+              --c-terr-1: #0088FF; --c-terr-2: #0066CC; --c-terr-3: #00C0E8;
               /* Heatmap 365 jours — 3 niveaux de vert (Clair, Moyen, Sombre) */
               --heat-day-0: rgba(118, 118, 128, 0.11);
               --heat-day-1: #C2F3D0;
@@ -1328,39 +1330,72 @@
               --heat-day-3: #0B5E24;
             }
             .dark .apple-hig-scope {
-              --bg: #1C1C1E;
-              --card: #2C2C2E;
-              --card-secondary: #1C1C1E;
+              --bg: #000000;
+              --card: #1C1C1E;
+              --card-secondary: #2C2C2E;
               --text-primary: #F5F5F7;
               --text-secondary: #8E8E93;
               --text-tertiary: #636366;
               --separator: #38383A;
-              --red: #FF453A;
-              --amber: #FF9F0A;
-              --amber-soft: rgba(255, 159, 10, 0.18);
-              --c-orig-1: #40C8E0; --c-orig-2: #5AC8FA; --c-orig-3: #64D2FF; --c-orig-4: #66D4CF;
-              --c-demo-1: #30D158; --c-demo-2: #34D399; --c-demo-3: #4CD964; --c-demo-4: #5CE0B8;
-              --c-soc-1:  #BF5AF2; --c-soc-2:  #C77DFF; --c-soc-3:  #DA8FFF;
-              --c-hlth-1: #FF375F; --c-hlth-2: #FF6482;
-              --c-cmp-1:  #FF9F0A; --c-cmp-2:  #FFB340; --c-cmp-3:  #FFC46B;
-              --c-const-1: #5E5CE6;
-              --c-terr-1: #0A84FF; --c-terr-2: #5AC8FA; --c-terr-3: #64A8FF;
+              --chart-grid: rgba(142, 142, 147, 0.22);
+              /* Tokens système SwiftUI iOS 26/27 (Dark OLED sRGB fallback) */
+              --red: #FF4245;
+              --amber: #FF9230;
+              --amber-soft: rgba(255, 146, 48, 0.18);
+              --yellow: #FFD600;
+              --green: #30D158;
+              --mint: #00DAC3;
+              --teal: #00D2E0;
+              --cyan: #3CD3FE;
+              --blue: #0091FF;
+              --blue-soft: rgba(0, 145, 255, 0.18);
+              --indigo: #6D7CFF;
+              --purple: #DB34F2;
+              --pink: #FF375F;
+              --brown: #B78A66;
+              --c-orig-1: #00D2E0; --c-orig-2: #3CD3FE; --c-orig-3: #0091FF; --c-orig-4: #00DAC3;
+              --c-demo-1: #30D158; --c-demo-2: #34D399; --c-demo-3: #4CD964; --c-demo-4: #00DAC3;
+              --c-soc-1:  #DB34F2; --c-soc-2:  #C77DFF; --c-soc-3:  #6D7CFF;
+              --c-hlth-1: #FF375F; --c-hlth-2: #FF4245;
+              --c-cmp-1:  #FF9230; --c-cmp-2:  #FFB340; --c-cmp-3:  #FFD600;
+              --c-const-1: #6D7CFF;
+              --c-terr-1: #0091FF; --c-terr-2: #3CD3FE; --c-terr-3: #64A8FF;
               --heat-day-0: rgba(255, 255, 255, 0.08);
               --heat-day-1: #1A4A28;
               --heat-day-2: #30D158;
               --heat-day-3: #A3FFBA;
-              --yellow: #FFD60A;
-              --green: #30D158;
-              --mint: #63E6E2;
-              --teal: #40C8E0;
-              --cyan: #64D2FF;
-              --blue: #0A84FF;
-              --blue-soft: rgba(10, 132, 255, 0.18);
-              --indigo: #5E5CE6;
-              --purple: #BF5AF2;
-              --pink: #FF375F;
-              --brown: #AC8E68;
-              --shadow: 0 4px 20px rgba(0,0,0,0.25);
+              --shadow: 0 4px 20px rgba(0,0,0,0.32);
+            }
+            /* Upgrade Display P3 (gamut large natif iPhone / iPad / Mac) */
+            @supports (color: color(display-p3 1 1 1)) {
+              .apple-hig-scope {
+                --blue:   color(display-p3 0.00 0.53 1.00);
+                --green:  color(display-p3 0.20 0.78 0.35);
+                --amber:  color(display-p3 1.00 0.55 0.16);
+                --purple: color(display-p3 0.80 0.19 0.88);
+                --red:    color(display-p3 1.00 0.22 0.24);
+                --cyan:   color(display-p3 0.00 0.75 0.91);
+                --yellow: color(display-p3 1.00 0.80 0.00);
+                --mint:   color(display-p3 0.00 0.78 0.70);
+                --teal:   color(display-p3 0.00 0.76 0.82);
+                --indigo: color(display-p3 0.38 0.33 0.96);
+                --pink:   color(display-p3 1.00 0.18 0.33);
+                --brown:  color(display-p3 0.67 0.50 0.37);
+              }
+              .dark .apple-hig-scope {
+                --blue:   color(display-p3 0.00 0.57 1.00);
+                --green:  color(display-p3 0.19 0.82 0.35);
+                --amber:  color(display-p3 1.00 0.57 0.19);
+                --purple: color(display-p3 0.86 0.20 0.95);
+                --red:    color(display-p3 1.00 0.26 0.27);
+                --cyan:   color(display-p3 0.24 0.83 1.00);
+                --yellow: color(display-p3 1.00 0.84 0.00);
+                --mint:   color(display-p3 0.00 0.85 0.76);
+                --teal:   color(display-p3 0.00 0.82 0.88);
+                --indigo: color(display-p3 0.43 0.49 1.00);
+                --pink:   color(display-p3 1.00 0.22 0.37);
+                --brown:  color(display-p3 0.72 0.54 0.40);
+              }
             }
             .apple-hig-scope svg text {
               font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
@@ -1486,16 +1521,22 @@
             }
             .apple-hig-scope #ana-view-overview .platter-headline,
             .apple-hig-scope [id^="ana-view-cat-"] .platter-headline {
-              font-size: 14px;
-              font-weight: 400;
-              line-height: 1.32;
+              font-size: 14.5px;
+              font-weight: 500;
+              line-height: 1.34;
               letter-spacing: -0.015em;
-              color: var(--text-secondary);
+              color: var(--text-primary);
               margin: 0;
               display: -webkit-box;
               -webkit-line-clamp: 2;
               -webkit-box-orient: vertical;
               overflow: hidden;
+            }
+            .dark .apple-hig-scope .platter,
+            .dark .apple-hig-scope .stage-card,
+            .dark .apple-hig-scope .af-card {
+              border-color: transparent;
+              box-shadow: none;
             }
             .apple-hig-scope #ana-view-overview .mini-canvas,
             .apple-hig-scope [id^="ana-view-cat-"] .mini-canvas {
@@ -2322,20 +2363,23 @@
             .apple-hig-scope .analysis-push-body.is-timeline-flush {
               padding-top: var(--push-header-h);
             }
-            /* Apple Health : surface blanche (#FFFFFF / #1C1C1E) sous le graphe principal + gris groupé en dessous */
+            /* Apple Health : Light = blanc #FFFFFF en haut + gris #F2F2F7 en bas ; Dark OLED = noir pur #000000 en haut + #0D0D0F en bas avec cartes #1C1C1E */
             .apple-hig-scope .analysis-push-page.is-chart-hero-page.is-scrolled .analysis-push-header {
               background: rgba(255, 255, 255, 0.72);
               border-bottom-color: rgba(60, 60, 67, 0.16);
             }
+            .dark .apple-hig-scope .analysis-push-page.is-chart-hero-page {
+              background: #0D0D0F;
+            }
             .dark .apple-hig-scope .analysis-push-page.is-chart-hero-page.is-scrolled .analysis-push-header {
-              background: rgba(28, 28, 30, 0.72);
+              background: rgba(0, 0, 0, 0.72);
               border-bottom-color: rgba(255, 255, 255, 0.14);
             }
             .apple-hig-scope .analysis-push-page.is-full-chart-bg {
               background: var(--card);
             }
             .dark .apple-hig-scope .analysis-push-page.is-full-chart-bg {
-              background: #1C1C1E;
+              background: #000000;
             }
             .apple-hig-scope .ah-chart-hero-band {
               background: var(--card);
@@ -2347,7 +2391,8 @@
               padding-top: 0;
             }
             .dark .apple-hig-scope .ah-chart-hero-band {
-              background: #1C1C1E;
+              background: #000000;
+              border-bottom-color: rgba(255, 255, 255, 0.08);
             }
             /* Apple Health (copie exacte du sélecteur D|W|M|6M|Y de la page Steps, adapté aux années) */
             .apple-hig-scope .map-steps-segmented {
@@ -4585,7 +4630,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.9"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.156"></script>
+  <script src="app.js?v=2026.157"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
