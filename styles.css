@@ -680,6 +680,11 @@ html.dark .sb-nav-btn.active {
   user-select: none;
 }
 
+.macos-round-btn.hidden,
+#btn-settings-add-tree.hidden {
+  display: none !important;
+}
+
 .macos-round-btn:hover {
   background: linear-gradient(135deg, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.28) 100%) !important;
   border-color: rgba(255, 255, 255, 0.85) !important;
@@ -961,7 +966,9 @@ html.dark .macos-pull-down-btn.active {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   border: none !important;
+  border-bottom: 0.5px solid transparent !important;
   box-shadow: none !important;
+  transition: background 0.24s ease, border-color 0.24s ease, backdrop-filter 0.24s ease, -webkit-backdrop-filter 0.24s ease;
 }
 
 html.dark .liquid-toolbar {
@@ -969,7 +976,23 @@ html.dark .liquid-toolbar {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
   border: none !important;
+  border-bottom: 0.5px solid transparent !important;
   box-shadow: none !important;
+}
+
+/* Header flouté + fine barre 0.5px au scroll (copie exacte de Origines & Mobilité) */
+.liquid-toolbar.is-scrolled {
+  background: rgba(242, 242, 247, 0.72) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+  backdrop-filter: blur(24px) saturate(190%) !important;
+  border-bottom: 0.5px solid rgba(60, 60, 67, 0.16) !important;
+}
+
+html.dark .liquid-toolbar.is-scrolled {
+  background: rgba(18, 18, 20, 0.72) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+  backdrop-filter: blur(24px) saturate(190%) !important;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.14) !important;
 }
 
 /* Spacer dynamique synchronisé avec le panneau latéral gauche */
@@ -1369,7 +1392,7 @@ html.dark .liquid-macos-submenu {
   z-index: 95 !important;
   overflow: hidden !important;
   user-select: none;
-  padding-top: env(safe-area-inset-top, 0px) !important;
+  padding-top: 0 !important;
   padding-bottom: env(safe-area-inset-bottom, 0px) !important;
   background: #F2F2F7 !important;
   -webkit-backdrop-filter: none !important;
@@ -1409,15 +1432,46 @@ html.dark #right-settings-sidebar {
 /* ==========================================================================
    Contenu Full Page Paramètres (Apple Health iOS 26/27 Inset Grouped)
    ========================================================================== */
+/* Apple HIG iOS 27 Liquid Glass — header transparent au repos, verre dépoli + hairline 0.5px au scroll (identique onglet Analyse) */
 .settings-sheet-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px 12px 16px;
-  min-height: 56px;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px 16px;
+  min-height: calc(env(safe-area-inset-top, 0px) + 54px);
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 0.5px solid transparent;
+  transition: background 0.24s ease, border-color 0.24s ease, backdrop-filter 0.24s ease, -webkit-backdrop-filter 0.24s ease;
+}
+
+#right-settings-sidebar.is-scrolled .settings-sheet-header {
+  background: rgba(242, 242, 247, 0.72);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  border-bottom-color: rgba(60, 60, 67, 0.16);
+}
+
+html.dark #right-settings-sidebar.is-scrolled .settings-sheet-header {
+  background: rgba(18, 18, 20, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
 }
 
 .settings-sheet-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 120px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
   font-size: 17px;
   font-weight: 600;
   letter-spacing: -0.02em;
@@ -1425,6 +1479,122 @@ html.dark #right-settings-sidebar {
   color: #1D1D1F;
   text-align: center;
   margin: 0;
+}
+
+.settings-header-primary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9999px;
+  background: #007AFF;
+  color: #FFFFFF;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 122, 255, 0.28);
+  cursor: pointer;
+  transition: transform 0.16s ease, opacity 0.16s ease, background 0.16s ease;
+}
+
+.settings-header-primary-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.settings-header-primary-btn.hidden {
+  display: none !important;
+}
+
+.settings-header-primary-btn:hover {
+  background: #0066D6;
+}
+
+.settings-header-primary-btn:active {
+  transform: scale(0.95);
+  opacity: 0.88;
+}
+
+html.dark .settings-header-primary-btn {
+  background: #0A84FF;
+  color: #FFFFFF;
+}
+
+html.dark .settings-header-primary-btn:hover {
+  background: #2292FF;
+}
+
+.settings-export-info-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 4px 4px 4px;
+}
+
+.settings-export-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: transparent;
+  border: none;
+  color: #8E8E93;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.settings-export-info-btn:hover {
+  background: rgba(142, 142, 147, 0.14);
+  color: #1D1D1F;
+}
+
+html.dark .settings-export-info-btn:hover {
+  color: #F5F5F7;
+}
+
+.settings-export-info-btn.is-active {
+  color: #007AFF;
+  background: rgba(0, 122, 255, 0.12);
+}
+
+html.dark .settings-export-info-btn.is-active {
+  color: #0A84FF;
+  background: rgba(10, 132, 255, 0.18);
+}
+
+.settings-export-info-btn:active {
+  transform: scale(0.92);
+}
+
+.settings-export-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0 0;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: rgba(142, 142, 147, 0.10);
+  font-size: 13px;
+  line-height: 1.4;
+  color: #8E8E93;
+}
+
+html.dark .settings-export-guide {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-export-guide p {
+  margin: 0;
+}
+
+.settings-export-guide strong {
+  font-weight: 600;
+  color: #636366;
+}
+
+html.dark .settings-export-guide strong {
+  color: #AEAEB2;
 }
 
 html.dark .settings-sheet-title {
@@ -1442,13 +1612,165 @@ html.dark .settings-sheet-title {
 }
 
 .settings-sheet-body {
-  padding: 8px 16px 32px 16px;
+  padding: calc(env(safe-area-inset-top, 0px) + 66px) 16px 32px 16px;
   display: flex;
   flex-direction: column;
   gap: 24px;
   max-width: 600px;
   width: 100%;
   margin: 0 auto;
+}
+
+/* Navigation Push interne Paramètres iOS 27 (Root <-> Sous-page catégorie) */
+.settings-nav-viewport {
+  position: relative;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.settings-nav-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #F2F2F7;
+  -webkit-overflow-scrolling: touch;
+  will-change: transform, opacity;
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+              opacity 0.34s ease;
+}
+
+html.dark .settings-nav-page {
+  background: #000000;
+}
+
+.settings-nav-root {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  z-index: 1;
+}
+
+.settings-nav-viewport.has-subpage .settings-nav-root {
+  transform: translate3d(-28%, 0, 0);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.settings-nav-subpage {
+  transform: translate3d(100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: -14px 0 36px rgba(0, 0, 0, 0.12);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+              visibility 0s linear 0.38s;
+}
+
+html.dark .settings-nav-subpage {
+  box-shadow: -16px 0 42px rgba(0, 0, 0, 0.6);
+}
+
+.settings-nav-subpage.is-active {
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1),
+              visibility 0s linear 0s;
+}
+
+/* Ligne de catégorie style Réglages iOS 27 (Icône squircle + Titre 17pt + Valeur + Chevron ›) */
+.settings-cat-row {
+  width: 100%;
+  min-height: 52px;
+  padding: 10px 14px 10px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 0.15s ease;
+}
+
+.settings-cat-row:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: 58px;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: rgba(60, 60, 67, 0.12);
+}
+
+html.dark .settings-cat-row:not(:last-child)::after {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+.settings-cat-row:active {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+html.dark .settings-cat-row:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.settings-cat-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  corner-shape: squircle;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+}
+
+.settings-cat-icon.is-trees { background: #34C759; }
+.settings-cat-icon.is-appearance { background: #007AFF; }
+.settings-cat-icon.is-gemini { background: #AF52DE; }
+.settings-cat-icon.is-export { background: #FF9500; }
+
+.settings-cat-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+  color: #1D1D1F;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.dark .settings-cat-label {
+  color: #F5F5F7;
+}
+
+.settings-cat-value {
+  font-size: 15px;
+  font-weight: 400;
+  color: #8E8E93;
+  white-space: nowrap;
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}
+
+.settings-cat-chevron {
+  color: rgba(60, 60, 67, 0.32);
+  flex-shrink: 0;
+}
+
+html.dark .settings-cat-chevron {
+  color: rgba(235, 235, 245, 0.32);
 }
 
 .settings-section {
@@ -1590,6 +1912,34 @@ html.dark .settings-tree-icon-btn.is-confirm {
   color: #FF3B30;
 }
 
+.settings-new-tree-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.22, 1.08, 0.36, 1),
+    opacity 0.22s ease;
+}
+
+.settings-new-tree-collapse.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.settings-new-tree-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+  transform: translateY(-10px) scale(0.985);
+  transform-origin: top center;
+  transition: transform 0.38s cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.settings-new-tree-collapse.is-open .settings-new-tree-collapse-inner {
+  transform: translateY(0) scale(1);
+}
+
 .settings-input-row {
   display: flex;
   align-items: center;
@@ -1649,6 +1999,132 @@ html.dark .settings-secondary-pill {
 
 .settings-slider-card {
   padding: 14px 16px 12px 16px;
+}
+
+/* Aperçu en direct du matériau Liquid Glass sous le slider */
+.settings-liquid-preview-stage {
+  position: relative;
+  width: 100%;
+  height: 184px;
+  border-radius: 26px;
+  corner-shape: squircle;
+  overflow: hidden;
+  background: linear-gradient(135deg, #E8EEF9 0%, #F4E9F7 52%, #E6F6F0 100%);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+html.dark .settings-liquid-preview-stage {
+  background: linear-gradient(135deg, #101A2C 0%, #24132E 52%, #0F2620 100%);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.settings-liquid-preview-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.slp-orb {
+  position: absolute;
+  border-radius: 9999px;
+}
+
+.slp-orb-1 {
+  width: 120px;
+  height: 120px;
+  top: -26px;
+  left: -18px;
+  background: radial-gradient(circle, #007AFF 0%, rgba(0, 122, 255, 0) 72%);
+  opacity: 0.72;
+}
+
+.slp-orb-2 {
+  width: 140px;
+  height: 140px;
+  bottom: -36px;
+  right: -20px;
+  background: radial-gradient(circle, #AF52DE 0%, rgba(175, 82, 222, 0) 72%);
+  opacity: 0.68;
+}
+
+.slp-orb-3 {
+  width: 100px;
+  height: 100px;
+  top: 40%;
+  left: 44%;
+  background: radial-gradient(circle, #34C759 0%, rgba(52, 199, 89, 0) 72%);
+  opacity: 0.62;
+}
+
+.slp-bg-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-around;
+  padding: 10px 18px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(29, 29, 31, 0.18);
+  text-align: center;
+  line-height: 1.1;
+}
+
+html.dark .slp-bg-text {
+  color: rgba(255, 255, 255, 0.20);
+}
+
+.settings-liquid-preview-fg {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.settings-preview-round-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px !important;
+  corner-shape: round !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-preview-pill {
+  height: 40px;
+  padding: 0 15px;
+  border-radius: 9999px !important;
+  corner-shape: round !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #1D1D1F;
+}
+
+html.dark .settings-preview-pill {
+  color: #F5F5F7;
+}
+
+.settings-preview-card {
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 20px !important;
+  corner-shape: squircle;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .settings-row-label {
@@ -3672,7 +4148,7 @@ html.dark .mobile-search-bar-close {
     text-overflow: ellipsis !important;
   }
 
-  /* Proportions iOS 26/27 (Zéro blur et zéro fondu blanc/noir, marges strictement symétriques 16px) */
+  /* Proportions iOS 26/27 (Transparent au repos, verre dépoli + hairline 0.5px au scroll comme Origines & Mobilité) */
   .liquid-toolbar {
     padding-top: calc(env(safe-area-inset-top, 0px) + 8px) !important;
     padding-left: calc(16px + env(safe-area-inset-left, 0px)) !important;
@@ -3681,14 +4157,29 @@ html.dark .mobile-search-bar-close {
     background: transparent !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
-    border-bottom: none !important;
+    border-bottom: 0.5px solid transparent !important;
     box-shadow: none !important;
+    transition: background 0.24s ease, border-color 0.24s ease, backdrop-filter 0.24s ease, -webkit-backdrop-filter 0.24s ease;
   }
 
   html.dark .liquid-toolbar {
     background: transparent !important;
-    border-bottom: none !important;
+    border-bottom: 0.5px solid transparent !important;
     box-shadow: none !important;
+  }
+
+  .liquid-toolbar.is-scrolled {
+    background: rgba(242, 242, 247, 0.72) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+    backdrop-filter: blur(24px) saturate(190%) !important;
+    border-bottom: 0.5px solid rgba(60, 60, 67, 0.16) !important;
+  }
+
+  html.dark .liquid-toolbar.is-scrolled {
+    background: rgba(18, 18, 20, 0.72) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(190%) !important;
+    backdrop-filter: blur(24px) saturate(190%) !important;
+    border-bottom: 0.5px solid rgba(255, 255, 255, 0.14) !important;
   }
 
   .liquid-toolbar::before,
@@ -3811,8 +4302,12 @@ html.dark .mobile-search-bar-close {
   }
 
   .settings-sheet-header {
-    padding: 8px 16px 14px 16px !important;
-    min-height: 60px !important;
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px 16px !important;
+    min-height: calc(env(safe-area-inset-top, 0px) + 66px) !important;
+  }
+
+  .settings-sheet-body {
+    padding: calc(env(safe-area-inset-top, 0px) + 78px) 16px 36px 16px !important;
   }
 
   .settings-sheet-close-btn {
@@ -3821,6 +4316,18 @@ html.dark .mobile-search-bar-close {
   }
 
   .settings-sheet-close-btn svg {
+    width: 21px !important;
+    height: 21px !important;
+    stroke-width: 1.95 !important;
+  }
+
+  .settings-header-primary-btn {
+    width: 44px !important;
+    height: 44px !important;
+    padding: 0 !important;
+  }
+
+  .settings-header-primary-btn svg {
     width: 21px !important;
     height: 21px !important;
     stroke-width: 1.95 !important;

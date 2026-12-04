@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.8"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.90" />
+  <link rel="stylesheet" href="styles.css?v=2026.93" />
   <style>
     /* Launch Screen Apple HIG — fondu en 2 temps : logo+barre -> page blanche -> app */
     #app-launch-screen {
@@ -4283,7 +4283,7 @@
             <div class="settings-group-card">
               <!-- Catégorie 1 : Arbres & Sessions -->
               <button type="button" onclick="openSettingsSubpage('trees')" class="settings-cat-row">
-                <span class="settings-cat-icon bg-[#34C759] text-white">
+                <span class="settings-cat-icon is-trees">
                   <i data-lucide="git-fork" class="w-4 h-4"></i>
                 </span>
                 <span class="settings-cat-label">Arbres &amp; Sessions</span>
@@ -4293,7 +4293,7 @@
 
               <!-- Catégorie 2 : Liquid Glass -->
               <button type="button" onclick="openSettingsSubpage('appearance')" class="settings-cat-row">
-                <span class="settings-cat-icon bg-[#007AFF] text-white">
+                <span class="settings-cat-icon is-appearance">
                   <i data-lucide="sparkles" class="w-4 h-4"></i>
                 </span>
                 <span class="settings-cat-label">Liquid Glass</span>
@@ -4303,7 +4303,7 @@
 
               <!-- Catégorie 3 : Clé API Google Gemini -->
               <button type="button" onclick="openSettingsSubpage('gemini')" class="settings-cat-row">
-                <span class="settings-cat-icon bg-[#AF52DE] text-white">
+                <span class="settings-cat-icon is-gemini">
                   <i data-lucide="key-round" class="w-4 h-4"></i>
                 </span>
                 <span class="settings-cat-label">Clé API Gemini</span>
@@ -4313,7 +4313,7 @@
 
               <!-- Catégorie 4 : Format d'export -->
               <button type="button" onclick="openSettingsSubpage('export')" class="settings-cat-row">
-                <span class="settings-cat-icon bg-[#FF9500] text-white">
+                <span class="settings-cat-icon is-export">
                   <i data-lucide="share" class="w-4 h-4"></i>
                 </span>
                 <span class="settings-cat-label">Export</span>
@@ -4886,7 +4886,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.9"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.170"></script>
+  <script src="app.js?v=2026.172"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;

@@ -1488,6 +1488,28 @@ function toggleExportFormatsInfo(forceClose = false) {
 
 window.toggleExportFormatsInfo = toggleExportFormatsInfo;
 
+let settingsScrollHeaderBound = false;
+
+function syncSettingsHeaderScrolled() {
+  const sidebar = document.getElementById('right-settings-sidebar');
+  if (!sidebar) return;
+  const activePage = activeSettingsSubpage
+    ? document.getElementById(`settings-subpage-${activeSettingsSubpage}`)
+    : document.getElementById('settings-page-root');
+  const isScrolled = !!(activePage && activePage.scrollTop > 2);
+  sidebar.classList.toggle('is-scrolled', isScrolled);
+}
+
+function initSettingsScrollHeader() {
+  if (settingsScrollHeaderBound) return;
+  const viewport = document.getElementById('settings-nav-viewport');
+  if (!viewport) return;
+  settingsScrollHeaderBound = true;
+  viewport.querySelectorAll('.settings-nav-page').forEach(pageEl => {
+    pageEl.addEventListener('scroll', syncSettingsHeaderScrolled, { passive: true });
+  });
+}
+
 function openSettingsSubpage(catId) {
   const viewport = document.getElementById('settings-nav-viewport');
   const titleEl = document.getElementById('settings-nav-title');
@@ -1495,9 +1517,12 @@ function openSettingsSubpage(catId) {
   const exportBtn = document.getElementById('btn-settings-export-action');
   if (!viewport) return;
 
+  initSettingsScrollHeader();
   activeSettingsSubpage = catId;
   viewport.querySelectorAll('.settings-nav-subpage').forEach(el => {
-    el.classList.toggle('is-active', el.id === `settings-subpage-${catId}`);
+    const isTarget = el.id === `settings-subpage-${catId}`;
+    el.classList.toggle('is-active', isTarget);
+    if (isTarget) el.scrollTop = 0;
   });
   viewport.classList.add('has-subpage');
 
@@ -1512,6 +1537,7 @@ function openSettingsSubpage(catId) {
   }
   hideSettingsNewTreeRow();
   toggleExportFormatsInfo(true);
+  syncSettingsHeaderScrolled();
   if (window.lucide) lucide.createIcons();
 }
 
@@ -1537,6 +1563,7 @@ function closeSettingsSubpage() {
   hideSettingsNewTreeRow();
   toggleExportFormatsInfo(true);
   updateSettingsCategorySummaries();
+  syncSettingsHeaderScrolled();
 }
 
 async function handleSettingsBackClick() {
@@ -1579,6 +1606,10 @@ function openSettingsSidebar() {
 
     updateSettingsCategorySummaries();
 
+    initSettingsScrollHeader();
+    const rootPage = document.getElementById('settings-page-root');
+    if (rootPage) rootPage.scrollTop = 0;
+    sidebar.classList.remove('is-scrolled');
     sidebar.classList.add('is-open');
     if (window.lucide) lucide.createIcons();
   }
@@ -1586,7 +1617,7 @@ function openSettingsSidebar() {
 
 function closeSettingsSidebar() {
   const sidebar = document.getElementById('right-settings-sidebar');
-  if (sidebar) sidebar.classList.remove('is-open');
+  if (sidebar) sidebar.classList.remove('is-open', 'is-scrolled');
   setTimeout(() => {
     if (!sidebar || !sidebar.classList.contains('is-open')) {
       closeSettingsSubpage();
@@ -1909,6 +1940,33 @@ function handleToolbarMainTitleClick() {
 
 window.updateSearchToolbarTitle = updateSearchToolbarTitle;
 window.handleToolbarMainTitleClick = handleToolbarMainTitleClick;
+let mainToolbarScrollBound = false;
+
+function syncMainToolbarScrolled() {
+  const toolbar = document.querySelector('header.liquid-toolbar');
+  if (!toolbar) return;
+  const activeView = document.querySelector('main > section[id^="view-"]:not(.hidden)');
+  const isScrolled = !!(activeView && activeView.scrollTop > 2);
+  toolbar.classList.toggle('is-scrolled', isScrolled);
+}
+
+function initMainToolbarScrollListener() {
+  if (mainToolbarScrollBound) return;
+  const views = document.querySelectorAll('main > section[id^="view-"]');
+  if (!views.length) return;
+  mainToolbarScrollBound = true;
+  views.forEach(sec => {
+    sec.addEventListener('scroll', syncMainToolbarScrolled, { passive: true });
+  });
+  syncMainToolbarScrolled();
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initMainToolbarScrollListener, { once: true });
+} else {
+  initMainToolbarScrollListener();
+}
+
 function switchView(viewName, addToHistory = true) {
   // Unification : Carnet d'enquête & Bac à Sable sont désormais intégrés dans Recherche & Archives
   let autoOpenPersonId = null;
@@ -1995,6 +2053,8 @@ function switchView(viewName, addToHistory = true) {
   if (typeof updateToolbarMenuPill === 'function') {
     updateToolbarMenuPill(viewName);
   }
+  initMainToolbarScrollListener();
+  syncMainToolbarScrolled();
   if (viewName === 'analysis') {
     if (typeof updateAnalysisToolbarTitle === 'function') {
       updateAnalysisToolbarTitle(analysisSubView || 'overview');
