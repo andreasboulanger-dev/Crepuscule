@@ -16185,6 +16185,9 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
   }
 
   if (subView === 'overview') {
+    const seasonFab = document.getElementById('seasonFloatingFab');
+    if (seasonFab) seasonFab.classList.toggle('hidden', subView !== 'seasons');
+
     if (pushPage) {
       pushPage.classList.remove('is-open', 'is-scrolled');
       pushPage.setAttribute('aria-hidden', 'true');
@@ -16210,21 +16213,19 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
     });
 
     const isPalette = subView === 'palette';
-    const isTimeline = subView === 'timeline';
-    const isTimelineStream = subView === 'timeline-stream';
-    const isParenthood = subView === 'parenthood';
-    const isCompleteness = subView === 'completeness';
-    const isSeasons = subView === 'seasons';
     const isMap = subView === 'map';
-    const isSession = subView === 'session';
-    const isNoScrollFit = isPalette || isParenthood;
-    const isFullWidth = isPalette || isTimeline || isTimelineStream || isSeasons || isMap || isCompleteness || isSession;
-    const isChartHeroPage = isTimeline || isTimelineStream || isSeasons || isPalette || isMap || isCompleteness || isSession;
+    const isCatHub = subView.startsWith('cat-') || subView === 'highlights';
+    const isNoScrollFit = isPalette;
+    const isFullWidth = !isCatHub;
+    const isChartHeroPage = !isCatHub;
     const isFullChartBg = isPalette;
 
     if (isMap && prevSubView !== 'map') {
       mapShouldAnimateIntro = true;
     }
+
+    const seasonFab = document.getElementById('seasonFloatingFab');
+    if (seasonFab) seasonFab.classList.toggle('hidden', subView !== 'seasons');
 
     if (pushPage) {
       pushPage.classList.toggle('is-chart-hero-page', isChartHeroPage);
@@ -16283,9 +16284,10 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
   } else if (subView === 'completeness') {
     renderAnalysisCompleteness();
   } else if (subView === 'seasons') {
+    selectedSeasonDay = null;
     requestAnimationFrame(() => {
-      renderAnalysisSeasons();
-      syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), false);
+      renderAnalysisSeasons(false);
+      syncLiquidGlassToggles(document.getElementById('seasonFloatingFab'), false);
     });
   } else if (subView === 'names') {
     renderAnalysisNames();
@@ -16329,7 +16331,113 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
     renderAnalysisTerritoriesPlaces();
   }
 
+  ensureAnalysisAboutCard(subView);
+
   if (window.lucide) lucide.createIcons();
+}
+
+const ANALYSIS_ABOUT_CARDS = {
+  'session': {
+    title: 'À propos de la Session active',
+    body: 'Cette vue résume la composition technique de votre arbre généalogique actif (individus, événements, lieux, liens familiaux et sources) ainsi que les informations liées à votre dernier import GEDCOM ou JSON.'
+  },
+  'timeline': {
+    title: 'À propos de Chronologie des Vies',
+    body: 'La frise chronologique place chaque ancêtre daté selon ses années de naissance et de décès, génération par génération. Elle permet de visualiser les chevauchements de vies et de situer vos aïeux face aux grands repères de l’Histoire.'
+  },
+  'timeline-stream': {
+    title: 'À propos d’Ancêtres en vie',
+    body: 'Ce graphique mesure combien de vos ancêtres Sosa vivaient simultanément à chaque année. L’apogée correspond généralement aux périodes où les registres paroissiaux et d’état civil sont les plus complets dans votre arbre.'
+  },
+  'map': {
+    title: 'À propos de Carte des Migrations',
+    body: 'La carte trace les déplacements géographiques de vos ancêtres d’une commune à l’autre (trajets supérieurs à 15 km) à travers les siècles, afin de révéler les grands bassins de vie et les mouvements migratoires de votre lignée.'
+  },
+  'completeness': {
+    title: 'À propos de Complétude de l’Arbre',
+    body: 'Les trois anneaux mesurent la part d’ancêtres Sosa identifiés (nom et prénom), datés (naissance ou décès) et localisés (commune renseignée), globalement ou génération par génération. Le taux d’implexe signale les ancêtres communs présents dans plusieurs branches.'
+  },
+  'seasons': {
+    title: 'À propos de Calendrier Saisonnier',
+    body: 'Cette analyse croise les dates exactes de naissance (et les conceptions estimées 9 mois plus tôt) pour faire apparaître les pics saisonniers liés aux rythmes agricoles, climatiques et religieux de vos ancêtres.'
+  },
+  'parenthood': {
+    title: 'À propos d’Âge au premier enfant',
+    body: 'Cet indicateur calcule l’âge moyen auquel vos ancêtres ont eu leur premier enfant recensé, génération par génération. Il met en lumière l’évolution des mariages précoces ou tardifs au fil du temps.'
+  },
+  'siblings': {
+    title: 'À propos de Pyramide des Fratries',
+    body: 'La pyramide des fratries mesure le nombre moyen d’enfants par couple selon les périodes de 20 ans. Elle reflète la transition démographique et la taille des foyers dans votre histoire familiale.'
+  },
+  'demo': {
+    title: 'À propos de Démographie & Unions',
+    body: 'Cette page regroupe la saisonnalité des mariages, les écarts d’âge entre époux, les remariages ainsi que l’évolution socio-professionnelle des générations de votre arbre.'
+  },
+  'names': {
+    title: 'À propos de Prénoms & Patronymes',
+    body: 'Ce classement recense les prénoms et noms de famille les plus fréquemment transmis dans votre lignée, révélant les traditions de parrainage et les patronymes dominants.'
+  },
+  'occupations': {
+    title: 'À propos de Métiers & Professions',
+    body: 'Les professions mentionnées dans les actes sont regroupées par grands secteurs d’activité afin d’observer le passage du monde agricole et artisanal vers l’industrie ou les services.'
+  },
+  'literacy': {
+    title: 'À propos d’Alphabétisation',
+    body: 'Cet indicateur s’appuie sur les mentions de signature dans les actes d’état civil et paroissiaux pour suivre la progression de l’instruction chez les hommes et les femmes de votre arbre.'
+  },
+  'longevity': {
+    title: 'À propos de Longévité',
+    body: 'La distribution des âges au décès distingue la mortalité infantile et l’espérance de vie adulte afin d’offrir une lecture fidèle de la durée de vie réelle de vos ancêtres.'
+  },
+  'sedentarity': {
+    title: 'À propos d’Indice de Sédentarité',
+    body: 'L’indice mesure la distance moyenne entre le lieu de naissance et le lieu de décès de chaque ancêtre, permettant de distinguer les lignées fortement ancrées dans un terroir des branches plus mobiles.'
+  },
+  'sources': {
+    title: 'À propos de Fiabilité des Sources',
+    body: 'Chaque événement est évalué selon son niveau de preuve documentaire (preuve directe par acte original, preuve indirecte ou hypothèse) pour guider vos prochaines vérifications d’archives.'
+  },
+  'lineages': {
+    title: 'À propos de Duel des Lignées',
+    body: 'Cette comparaison oppose votre branche paternelle et votre branche maternelle sur la profondeur générationnelle, la vitesse de renouvellement et la proximité géographique des conjoints.'
+  },
+  'history': {
+    title: 'À propos d’Histoire & Conflits',
+    body: 'Cette vue recense les ancêtres en âge d’être mobilisés lors des grands conflits, les décès survenus pendant les crises sanitaires majeures et l’équilibre entre communes rurales et urbaines.'
+  },
+  'benchmark': {
+    title: 'À propos de Benchmark National',
+    body: 'Les indicateurs de votre arbre (espérance de vie, taille des fratries) sont mis en regard des moyennes historiques françaises (INED / INSEE) pour situer votre famille dans le contexte national.'
+  },
+  'territories-map': {
+    title: 'À propos de Carte des Territoires',
+    body: 'Cette carte interactive projette l’ensemble des communes géolocalisées de votre arbre et permet d’explorer les foyers familiaux directement sur le territoire.'
+  },
+  'territories-places': {
+    title: 'À propos de Communes & Lieux',
+    body: 'Ce répertoire liste l’ensemble des communes et paroisses mentionnées dans vos actes afin de filtrer rapidement un lieu et d’accéder aux individus qui y sont rattachés.'
+  }
+};
+
+function ensureAnalysisAboutCard(subView) {
+  const info = ANALYSIS_ABOUT_CARDS[subView];
+  if (!info) return;
+  const viewEl = document.getElementById(`ana-view-${subView}`);
+  if (!viewEl) return;
+
+  let wrap = viewEl.querySelector('.analysis-about-wrap');
+  if (!wrap) {
+    const maxWClass = subView === 'timeline' ? 'max-w-5xl' : (subView === 'timeline-stream' ? 'max-w-3xl' : 'max-w-4xl');
+    wrap = document.createElement('div');
+    wrap.className = `analysis-about-wrap w-full ${maxWClass} mx-auto pt-2`;
+    wrap.innerHTML = `
+      <h3 style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; color: var(--text-primary); margin: 0 4px 10px;">${info.title}</h3>
+      <div class="stage-card">
+        <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14px; font-weight: 400; line-height: 1.48; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">${info.body}</p>
+      </div>
+    `;
+    viewEl.appendChild(wrap);
+  }
 }
 
 function jumpTimelineToEvent(year, name) {
@@ -17230,17 +17338,45 @@ function renderAnalysisOverviewMinis() {
 
   const miniSib = document.getElementById("miniSibSvg");
   if (miniSib) {
-    const sampleC = A.couples.slice(0, 5);
-    const maxK = Math.max(1, ...sampleC.map(c => c.children.length));
-    miniSib.innerHTML = sampleC.length
-      ? `<svg width="240" height="48" viewBox="0 0 240 48">
-          ${sampleC.map((c, i) => {
-            const h = Math.max(8, Math.round((c.children.length / maxK) * 34));
-            return `<rect x="${12 + i * 24}" y="${40 - h}" width="16" height="${h}" rx="4" fill="var(--c-demo-3)" opacity="${(0.45 + (c.children.length / maxK) * 0.55).toFixed(2)}"/>`;
-          }).join('')}
-          <text x="142" y="26" font-size="11" font-weight="600" fill="var(--text-secondary)">Max : ${A.recordCouple.children.length} enf.</text>
-        </svg>`
-      : `<div class="text-[11px] text-[var(--text-tertiary)]">Aucune fratrie</div>`;
+    const datedC = A.couples.map(c => {
+      const yrs = c.children.map(ch => ch.birthYear).filter(Boolean);
+      const refYr = yrs.length ? Math.min(...yrs) : (c.father?.birthYear ? c.father.birthYear + 28 : (c.mother?.birthYear ? c.mother.birthYear + 26 : null));
+      return refYr !== null ? { ...c, refYr } : null;
+    }).filter(Boolean);
+    const sibBins = [];
+    if (datedC.length) {
+      const minY = Math.floor(Math.min(...datedC.map(c => c.refYr)) / 20) * 20;
+      const maxY = Math.floor(Math.max(...datedC.map(c => c.refYr)) / 20) * 20;
+      for (let y = minY; y <= maxY; y += 20) {
+        const grp = datedC.filter(c => c.refYr >= y && c.refYr < y + 20);
+        if (!grp.length) continue;
+        const avg = +(grp.reduce((s, c) => s + c.children.length, 0) / grp.length).toFixed(1);
+        sibBins.push({ year: y, avg });
+      }
+    }
+    if (sibBins.length) {
+      const W = 240, H = 64, padX = 6, topY = 16, botY = 58, usableH = botY - topY;
+      const maxVal = Math.max(1, ...sibBins.map(b => b.avg));
+      const peakIdx = sibBins.reduce((bi, b, i) => (b.avg > sibBins[bi].avg ? i : bi), 0);
+      const step = (W - padX * 2) / sibBins.length;
+      const barW = Math.max(6, Math.min(18, Math.floor(step * 0.62)));
+      const bars = sibBins.map((b, i) => {
+        const cx = padX + i * step + step / 2;
+        const h = Math.max(5, Math.round((b.avg / maxVal) * usableH));
+        const y = botY - h;
+        const isPeak = i === peakIdx;
+        const r = Math.min(3.5, barW / 2, h);
+        const x = cx - barW / 2;
+        const d = `M ${x.toFixed(1)} ${botY} V ${(y + r).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H ${(x + barW - r).toFixed(1)} Q ${(x + barW).toFixed(1)} ${y.toFixed(1)} ${(x + barW).toFixed(1)} ${(y + r).toFixed(1)} V ${botY} Z`;
+        return `
+          <path d="${d}" fill="${isPeak ? 'var(--c-demo-3)' : 'color-mix(in srgb, var(--c-demo-3) 45%, transparent)'}"/>
+          ${isPeak ? `<text x="${cx.toFixed(1)}" y="${Math.max(11, y - 4).toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="700" fill="var(--c-demo-3)">${String(b.avg).replace('.', ',')}</text>` : ''}
+        `;
+      }).join('');
+      miniSib.innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;max-height:68px;">${bars}</svg>`;
+    } else {
+      miniSib.innerHTML = `<div class="text-[11px] text-[var(--text-tertiary)]">Aucune fratrie</div>`;
+    }
   }
 
   const miniSources = document.getElementById("miniSourcesBar");
@@ -17920,65 +18056,130 @@ function renderAnalysisTimeline() {
   const hlWrap = document.getElementById('timelineHighlightsCards');
   if (hlWrap) {
     const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const withLife = nodes.filter(n => n.lifespan !== null);
-    const oldest = [...withLife].sort((a, b) => b.lifespan - a.lifespan)[0] || null;
+    const nowYear = new Date().getFullYear();
+    const withAge = nodes.map(n => {
+      if (n.lifespan !== null) return { ...n, calcAge: n.lifespan, isLivingAge: false };
+      if (n.birthYear && !n.deathYear) {
+        const curAge = nowYear - n.birthYear;
+        if (curAge >= 0 && curAge <= 115) return { ...n, calcAge: curAge, isLivingAge: true };
+      }
+      return null;
+    }).filter(Boolean);
+
+    const oldest = [...withAge].sort((a, b) => b.calcAge - a.calcAge)[0] || null;
+    const top10Oldest = [...withAge].sort((a, b) => b.calcAge - a.calcAge).slice(0, 10);
 
     const refYear = hasEventHighlight ? currentTimelineYear : 1789;
     const refLabel = hasEventHighlight ? activeTimelineEventName : 'la Révolution de 1789';
     const witnessesCount = intervals.filter(iv => refYear >= iv.b && refYear <= iv.d).length;
 
-    const before1850 = withLife.filter(n => n.birthYear && n.birthYear < 1850);
-    const after1850 = withLife.filter(n => n.birthYear && n.birthYear >= 1850);
-    const avgBefore = before1850.length ? +(before1850.reduce((s, n) => s + n.lifespan, 0) / before1850.length).toFixed(1) : null;
-    const avgAfter = after1850.length ? +(after1850.reduce((s, n) => s + n.lifespan, 0) / after1850.length).toFixed(1) : null;
-    const maxAvg = Math.max(1, avgBefore || 0, avgAfter || 0, 80);
-    const deltaStr = (avgBefore !== null && avgAfter !== null)
-      ? `${avgAfter - avgBefore >= 0 ? '+' : ''}${(avgAfter - avgBefore).toFixed(1).replace('.', ',')} ans après 1850`
-      : 'Comparatif avant / après 1850';
+    // Durée de vie moyenne par génération (vivants inclus jusqu'à aujourd'hui, Axe X = Génération, Axe Y = Âge)
+    const genLifeMap = new Map();
+    withAge.forEach(n => {
+      if (!n.gen || n.gen < 1) return;
+      if (!genLifeMap.has(n.gen)) genLifeMap.set(n.gen, { sum: 0, cnt: 0 });
+      const g = genLifeMap.get(n.gen);
+      g.sum += n.calcAge;
+      g.cnt += 1;
+    });
+    const maxLifeGen = Math.max(1, ...Array.from(genLifeMap.keys()));
+    const genLifeSeries = [];
+    for (let g = maxLifeGen; g >= 1; g--) {
+      const entry = genLifeMap.get(g);
+      genLifeSeries.push({ gen: g, label: `G${g}`, avg: entry && entry.cnt ? +(entry.sum / entry.cnt).toFixed(1) : 0, cnt: entry ? entry.cnt : 0 });
+    }
+    const overallAvgLife = withAge.length
+      ? (withAge.reduce((s, n) => s + n.calcAge, 0) / withAge.length).toFixed(1).replace('.', ',')
+      : null;
+
+    const W = 460, H = 166;
+    const padL = 32, padR = 10, padT = 16, padB = 26;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxYVal = Math.max(80, Math.ceil(Math.max(0, ...genLifeSeries.map(d => d.avg)) / 20) * 20);
+    const yTicks = [0, Math.round(maxYVal / 2), maxYVal];
+    let lifeSvg = '';
+    yTicks.forEach(t => {
+      const y = padT + plotH - (t / maxYVal) * plotH;
+      lifeSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>`;
+      lifeSvg += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
+    });
+    const nCols = Math.max(1, genLifeSeries.length);
+    const colW = plotW / nCols;
+    const barW = Math.max(8, Math.min(26, colW * 0.58));
+    const labelStep = nCols > 9 ? 2 : 1;
+    genLifeSeries.forEach((d, i) => {
+      const cx = padL + i * colW + colW / 2;
+      const x = cx - barW / 2;
+      const h = d.avg > 0 ? Math.max(3, (d.avg / maxYVal) * plotH) : 0;
+      const y = padT + plotH - h;
+      const r = Math.min(4, barW / 2, h);
+      if (h > 0) {
+        const pathD = `M ${x.toFixed(1)} ${(y + h).toFixed(1)} V ${(y + r).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H ${(x + barW - r).toFixed(1)} Q ${(x + barW).toFixed(1)} ${y.toFixed(1)} ${(x + barW).toFixed(1)} ${(y + r).toFixed(1)} V ${(y + h).toFixed(1)} Z`;
+        lifeSvg += `<path d="${pathD}" fill="var(--blue)"><title>${d.label} : ${String(d.avg).replace('.', ',')} ans (${d.cnt} pers.)</title></path>`;
+      }
+      if (i % labelStep === 0 || i === nCols - 1) {
+        lifeSvg += `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${d.label}</text>`;
+      }
+    });
 
     const ringLongevity = activeTimelineHighlightMode === 'longevity' ? 'border-color: var(--c-orig-1); box-shadow: 0 0 0 1.5px var(--c-orig-1);' : '';
     const ringWitnesses = activeTimelineHighlightMode === 'witnesses' ? 'border-color: var(--pink); box-shadow: 0 0 0 1.5px var(--pink);' : '';
-    const ringLifespan  = activeTimelineHighlightMode === 'lifespan'  ? 'border-color: #007AFF; box-shadow: 0 0 0 1.5px #007AFF;' : '';
 
     hlWrap.innerHTML = `
-      <div class="stage-card cursor-pointer transition-all" style="${ringLongevity}" onclick="${oldest ? `toggleTimelineHighlightCard('longevity', '${oldest.id}')` : ''}">
+      <div class="stage-card !py-3.5">
         <div class="ah-card-head !mb-1.5">
-          <span class="ah-card-title" style="color: var(--c-orig-1);">Record de longévité</span>
+          <span class="ah-card-title" style="color: var(--blue);">Durée de vie moyenne</span>
+          <span class="ah-card-desc">${overallAvgLife !== null ? `Durée de vie moyenne totale : ${overallAvgLife} ans` : 'Ajoutez des dates de naissance et de décès.'}</span>
         </div>
-        <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
-          ${oldest ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(oldest.name)}</strong> a vécu <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--c-orig-1); font-weight: 700;">${oldest.lifespan} ans</strong> (${oldest.birthYear}–${oldest.deathYear}).` : 'Ajoutez des dates de naissance et de décès pour afficher ce record.'}
-        </p>
+        <div class="w-full overflow-hidden">
+          <svg width="100%" viewBox="0 0 ${W} ${H}" style="display: block; width: 100%; height: auto; max-height: 176px;" aria-label="Durée de vie moyenne par génération">${lifeSvg}</svg>
+        </div>
       </div>
 
-      <div class="stage-card cursor-pointer transition-all" style="${ringWitnesses}" onclick="toggleTimelineHighlightCard('witnesses')">
-        <div class="ah-card-head !mb-1.5">
-          <span class="ah-card-title" style="color: var(--pink);">Témoins de l'Histoire</span>
+      <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="stage-card cursor-pointer transition-all" style="${ringLongevity}" onclick="${oldest ? `toggleTimelineHighlightCard('longevity', '${oldest.id}')` : ''}">
+          <div class="ah-card-head !mb-1.5">
+            <span class="ah-card-title" style="color: var(--c-orig-1);">Record de longévité</span>
+          </div>
+          <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
+            ${oldest ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(oldest.name)}</strong> ${oldest.isLivingAge ? 'a' : 'a vécu'} <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--c-orig-1); font-weight: 700;">${oldest.calcAge} ans</strong> (${oldest.isLivingAge ? `né${oldest.sex === 'F' ? 'e' : ''} en ${oldest.birthYear}` : `${oldest.birthYear}–${oldest.deathYear}`}).` : 'Ajoutez des dates de naissance et de décès pour afficher ce record.'}
+          </p>
         </div>
-        <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
-          <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--pink); font-weight: 700;">${witnessesCount} ancêtre${witnessesCount > 1 ? 's' : ''}</strong> ${witnessesCount > 1 ? 'ont' : 'a'} traversé ${esc(refLabel)}.
-        </p>
+
+        <div class="stage-card cursor-pointer transition-all" style="${ringWitnesses}" onclick="toggleTimelineHighlightCard('witnesses')">
+          <div class="ah-card-head !mb-1.5">
+            <span class="ah-card-title" style="color: var(--pink);">Témoins de l'Histoire</span>
+          </div>
+          <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
+            <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--pink); font-weight: 700;">${witnessesCount} ancêtre${witnessesCount > 1 ? 's' : ''}</strong> ${witnessesCount > 1 ? 'ont' : 'a'} traversé ${esc(refLabel)}.
+          </p>
+        </div>
       </div>
 
       <div class="stage-card">
         <div class="ah-card-head !mb-2.5">
-          <span class="ah-card-title" style="color: #007AFF;">Durée de vie moyenne</span>
-          <p class="ah-card-desc">${deltaStr}</p>
+          <span class="ah-card-title" style="color: var(--blue);">Top 10 des personnes les plus vieilles</span>
+          <p class="ah-card-desc">Âge au décès ou âge actuel pour les personnes vivantes</p>
         </div>
-        <div class="space-y-2.5 text-[12px]" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;">
-          <div class="flex items-center gap-2.5">
-            <span class="w-16 text-[var(--text-secondary)] font-medium shrink-0">Avant 1850</span>
-            <div class="flex-1 h-2.5 rounded-full overflow-hidden" style="background: var(--separator);">
-              <div class="h-full rounded-full" style="width:${avgBefore ? Math.round((avgBefore / maxAvg) * 100) : 0}%; background:#00C7BE;"></div>
-            </div>
-            <span class="w-12 text-right font-bold text-[var(--text-primary)]" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${avgBefore !== null ? String(avgBefore).replace('.', ',') + ' a' : '—'}</span>
-          </div>
-          <div class="flex items-center gap-2.5">
-            <span class="w-16 text-[var(--text-secondary)] font-medium shrink-0">Après 1850</span>
-            <div class="flex-1 h-2.5 rounded-full overflow-hidden" style="background: var(--separator);">
-              <div class="h-full rounded-full" style="width:${avgAfter ? Math.round((avgAfter / maxAvg) * 100) : 0}%; background:#007AFF;"></div>
-            </div>
-            <span class="w-12 text-right font-bold text-[var(--text-primary)]" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${avgAfter !== null ? String(avgAfter).replace('.', ',') + ' a' : '—'}</span>
-          </div>
+        <div class="space-y-2.5">
+          ${top10Oldest.length ? top10Oldest.map((p, idx) => {
+            const pct = Math.max(10, Math.round((p.calcAge / Math.max(1, top10Oldest[0].calcAge)) * 100));
+            const subYr = p.isLivingAge ? `${p.birthYear}–auj.` : `${p.birthYear}–${p.deathYear}`;
+            return `
+              <div class="flex items-center" style="gap: 10px;">
+                <span style="width: 24px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11px; font-weight: 700; color: var(--text-tertiary);">#${idx + 1}</span>
+                <div style="width: 132px; flex-shrink: 0; min-width: 0;">
+                  <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${esc(p.name)}</div>
+                  <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11px; color: var(--text-tertiary);">${subYr}</div>
+                </div>
+                <div style="flex: 1 1 auto; height: 10px; border-radius: 9999px; overflow: hidden; background: rgba(120, 120, 128, 0.14);">
+                  <div style="height: 100%; border-radius: 9999px; width: ${pct}%; background: ${idx === 0 ? 'var(--blue)' : 'color-mix(in srgb, var(--blue) 68%, transparent)'};"></div>
+                </div>
+                <span style="width: 48px; flex-shrink: 0; text-align: right; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${p.calcAge} ans</span>
+              </div>
+            `;
+          }).join('') : `<div class="text-[13px] text-[var(--text-secondary)]">Aucune date de naissance disponible.</div>`}
         </div>
       </div>
     `;
@@ -18276,9 +18477,9 @@ function renderAnalysisTimelineStream() {
   };
   positionCallout(data.peakIdx);
 
-  // Pills de légende colorées (ordre du haut vers le bas : Gén. 1–4, 5–7, 8–10, 11+)
+  // Pills de légende colorées (ordre chronologique inversé : Gén. 11+, 8–10, 5–7, 1–4)
   if (legendEl) {
-    const legendOrder = [...data.series].reverse();
+    const legendOrder = [...data.series];
     legendEl.innerHTML = legendOrder.map(s => `
       <span class="px-3 py-1 rounded-full text-[12px] font-semibold text-white shadow-2xs" style="background:${s.color};">${s.label}</span>
     `).join('');
@@ -18730,7 +18931,8 @@ function bindMapSegmentedDrag(segEl) {
     const hi = Math.max(i1, i2);
     const startC = mapCenturyStops[lo].century;
     const endC = mapCenturyStops[hi].century;
-    if (!mapSelectedCenturyRange || mapSelectedCenturyRange.startC !== startC || mapSelectedCenturyRange.endC !== endC) {
+    if (!mapSelectedCenturyRange || mapSelectedCenturyRange.startC !== startC || mapSelectedCenturyRange.endC !== endC || mapHighlightMaxMig) {
+      mapHighlightMaxMig = false;
       mapSelectedCenturyRange = { startC, endC };
       renderAnalysisMap();
     }
@@ -18837,6 +19039,7 @@ function jumpMapYear(val) {
 }
 
 function setMapCityFilter(cityId) {
+  mapHighlightMaxMig = false;
   mapSelectedCity = (mapSelectedCity === cityId) ? 'all' : cityId;
   renderAnalysisMap();
 }
@@ -18929,6 +19132,19 @@ function renderMapSedentarityBarChart(svgEl, headlineEl, A) {
   svgEl.innerHTML = gridHtml + barsHtml;
 }
 
+let mapHighlightMaxMig = false;
+
+function toggleMapMaxMigrationHighlight() {
+  mapHighlightMaxMig = !mapHighlightMaxMig;
+  if (mapHighlightMaxMig) {
+    mapSelectedCity = 'all';
+    const body = document.getElementById('analysis-push-body');
+    if (body) body.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  renderAnalysisMap();
+}
+window.toggleMapMaxMigrationHighlight = toggleMapMaxMigrationHighlight;
+
 function renderAnalysisMap() {
   const A = computeTreeAnalytics();
   const svg = document.getElementById("mapSvg");
@@ -19009,14 +19225,50 @@ function renderAnalysisMap() {
   const animateIntro = !!mapShouldAnimateIntro;
   if (animateIntro) mapShouldAnimateIntro = false;
 
+  // Détermine le trajet « Plus grande migration » pour la mise en évidence au clic sur la carte
+  const maxMigGlobal = A.distances.reduce((best, d) => (!best || d.km > best.km) ? d : best, null);
+  let maxMigFlow = null;
+  let maxMigFromHub = null;
+  let maxMigToHub = null;
+  if (maxMigGlobal) {
+    const normStr = (s) => (s || '').split(',')[0].split('(')[0].trim().toLowerCase();
+    const mFrom = normStr(maxMigGlobal.from);
+    const mTo = normStr(maxMigGlobal.to);
+    maxMigFlow = flows.find(f => {
+      const h1 = hubById.get(f.from);
+      const h2 = hubById.get(f.to);
+      if (!h1 || !h2) return false;
+      const n1 = normStr(h1.name);
+      const n2 = normStr(h2.name);
+      return (n1 === mFrom && n2 === mTo) || (n1 === mTo && n2 === mFrom);
+    }) || null;
+    if (!maxMigFlow && flows.length) {
+      // Fallback : trajet le plus long parmi les flows affichables
+      let bestDist = -1;
+      flows.forEach(f => {
+        const h1 = hubById.get(f.from);
+        const h2 = hubById.get(f.to);
+        if (!h1 || !h2) return;
+        const d2 = Math.hypot(h1.x - h2.x, h1.y - h2.y);
+        if (d2 > bestDist) { bestDist = d2; maxMigFlow = f; }
+      });
+    }
+    if (maxMigFlow) {
+      maxMigFromHub = hubById.get(maxMigFlow.from) || null;
+      maxMigToHub = hubById.get(maxMigFlow.to) || null;
+    }
+  }
+  const isMaxMigFocus = !!(mapHighlightMaxMig && maxMigFlow && maxMigFromHub && maxMigToHub);
+
   // 1. Trajets des autres siècles en grisé à l'arrière-plan
   inactiveFlows.forEach(f => {
+    if (isMaxMigFocus && f.id === maxMigFlow.id) return;
     const fromHub = hubById.get(f.from);
     const toHub = hubById.get(f.to);
     if (!fromHub || !toHub) return;
     const routeD = getOrFetchRoadRouteD(f.id, fromHub, toHub);
     if (!routeD) return;
-    html += `<path class="${animateIntro ? 'map-inactive-flow-anim' : ''}" d="${routeD}" fill="none" stroke="var(--text-tertiary)" stroke-opacity="${animateIntro ? '0' : '0.18'}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    html += `<path class="${animateIntro ? 'map-inactive-flow-anim' : ''}" d="${routeD}" fill="none" stroke="var(--text-tertiary)" stroke-opacity="${animateIntro ? '0' : (isMaxMigFocus ? '0.13' : '0.18')}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`;
   });
 
   // 2. Trajets actifs du siècle / de la tranche sélectionnée en couleur au premier plan
@@ -19027,37 +19279,47 @@ function renderAnalysisMap() {
 
   const orderedActiveFlows = [...activeFlows].sort((a, b) => (a.year || 1900) - (b.year || 1900));
   orderedActiveFlows.forEach(f => {
+    if (isMaxMigFocus && f.id === maxMigFlow.id) return;
     const fromHub = hubById.get(f.from);
     const toHub = hubById.get(f.to);
     if (!fromHub || !toHub) return;
-    const isMatch = (mapSelectedCity === 'all' || mapSelectedCity === f.from || mapSelectedCity === f.to);
+    const isMatch = !isMaxMigFocus && (mapSelectedCity === 'all' || mapSelectedCity === f.from || mapSelectedCity === f.to);
     const routeD = getOrFetchRoadRouteD(f.id, fromHub, toHub);
     if (!routeD) return;
     const progress = Math.max(0, Math.min(1, ((f.year || minAnimYr) - minAnimYr) / animSpan));
     const delaySec = (0.05 + progress * 1.85).toFixed(2);
-    const targetStrokeOp = isMatch ? '0.86' : '0.18';
-    html += `<path class="${animateIntro ? 'map-flow-anim' : ''}" data-anim-delay="${delaySec}" data-target-op="${targetStrokeOp}" d="${routeD}" fill="none" stroke="${isMatch ? f.col : 'var(--text-tertiary)'}" stroke-opacity="${animateIntro ? '0' : targetStrokeOp}" stroke-width="${isMatch ? '2.5' : '1.3'}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    const targetStrokeOp = isMatch ? '0.86' : (isMaxMigFocus ? '0.14' : '0.18');
+    html += `<path class="${animateIntro ? 'map-flow-anim' : ''}" data-anim-delay="${delaySec}" data-target-op="${targetStrokeOp}" d="${routeD}" fill="none" stroke="${isMatch ? f.col : 'var(--text-tertiary)'}" stroke-opacity="${animateIntro ? '0' : targetStrokeOp}" stroke-width="${isMatch ? '2.5' : '1.2'}" stroke-linecap="round" stroke-linejoin="round"/>`;
   });
 
-  // 3. Points des foyers : grisés hors tranche, colorés dans la tranche sélectionnée
+  // Trajet « Plus grande migration » mis en avant au premier plan
+  if (isMaxMigFocus) {
+    const routeD = getOrFetchRoadRouteD(maxMigFlow.id, maxMigFromHub, maxMigToHub);
+    if (routeD) {
+      html += `<path d="${routeD}" fill="none" stroke="var(--blue)" stroke-opacity="0.96" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+  }
+
+  // 3. Points des foyers : grisés hors tranche (ou hors trajet focus), colorés dans la tranche sélectionnée
   hubs.forEach(h => {
-    const inRange = setHasRange(h.centuries);
-    const isSelected = (mapSelectedCity === 'all' || mapSelectedCity === h.id);
+    const isMaxMigHub = isMaxMigFocus && (h.id === maxMigFromHub.id || h.id === maxMigToHub.id);
+    const inRange = isMaxMigFocus ? isMaxMigHub : setHasRange(h.centuries);
+    const isSelected = isMaxMigFocus ? isMaxMigHub : (mapSelectedCity === 'all' || mapSelectedCity === h.id);
     const safeTitle = h.name.replace(/'/g, "\\'");
     if (inRange) {
-      const dotR = Math.max(5.5, Math.min(8.5, 5 + h.count * 0.25));
+      const dotR = isMaxMigHub ? 7.5 : Math.max(5.5, Math.min(8.5, 5 + h.count * 0.25));
       const hProgress = Math.max(0, Math.min(1, ((h.startYear || minAnimYr) - minAnimYr) / animSpan));
       const hDelay = (0.02 + hProgress * 1.75).toFixed(2);
       const targetOp = isSelected ? '1' : '0.26';
       html += `
         <g class="cursor-pointer ${animateIntro ? 'map-hub-anim' : ''}" data-target-op="${targetOp}" data-anim-delay="${hDelay}" onclick="setMapCityFilter('${h.id}')" opacity="${animateIntro ? '0' : targetOp}">
           <title>${safeTitle} · ${h.count} pers.</title>
-          <circle cx="${h.x}" cy="${h.y}" r="${dotR.toFixed(1)}" fill="${isSelected ? h.col : 'var(--text-tertiary)'}" stroke="var(--card)" stroke-width="1.8"/>
+          <circle cx="${h.x}" cy="${h.y}" r="${dotR.toFixed(1)}" fill="${isMaxMigHub ? 'var(--blue)' : (isSelected ? h.col : 'var(--text-tertiary)')}" stroke="var(--card)" stroke-width="1.8"/>
         </g>
       `;
     } else {
       html += `
-        <g opacity="0.26">
+        <g opacity="${isMaxMigFocus ? '0.20' : '0.26'}">
           <title>${safeTitle} · ${h.count} pers.</title>
           <circle cx="${h.x}" cy="${h.y}" r="3.6" fill="var(--text-tertiary)" stroke="var(--card)" stroke-width="1"/>
         </g>
@@ -19139,8 +19401,9 @@ function renderAnalysisMap() {
       ? `${sedPct} % de vos ancêtres Sosa ne se sont jamais déplacés de plus de 15 km.`
       : `Ajoutez des lieux de naissance et de décès pour calculer le taux de sédentarité.`;
 
+    const maxMigRing = isMaxMigFocus ? 'box-shadow: 0 0 0 1.5px var(--blue);' : '';
     mapCardsEl.innerHTML = `
-      <div class="stage-card flex flex-col justify-between">
+      <div class="stage-card flex flex-col justify-between cursor-pointer transition-all" style="${maxMigRing}" onclick="${maxMig ? 'toggleMapMaxMigrationHighlight()' : ''}">
         <div class="ah-card-head !mb-2.5">
           <span class="ah-card-title" style="color: var(--blue);">Plus grande migration</span>
           <span class="ah-card-desc">${maxMigRoute}</span>
@@ -19594,37 +19857,28 @@ function syncLiquidGlassToggles(rootEl, animate = true) {
   });
 }
 
+let prevSeasonTrendYs = null;
+let seasonTrendAnimRaf = null;
+let prevSeasonMonthBars = null;
+let seasonMonthAnimRaf = null;
+
 function setSeasonType(type) {
+  if (currentSeasonType === type) return;
   currentSeasonType = type;
   document.getElementById("btn-season-type-conception")?.classList.toggle("active", type === "conception");
   document.getElementById("btn-season-type-birth")?.classList.toggle("active", type === "birth");
-  syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), true);
+  syncLiquidGlassToggles(document.getElementById('seasonFloatingFab'), true);
 
   const badge = document.getElementById("seasonTypeBadge");
   if (badge) {
     badge.textContent = type === "conception" ? "Conceptions" : "Naissances";
   }
-  renderAnalysisSeasons();
+  renderAnalysisSeasons(true);
 }
 
 function setSeasonScale(scale) {
-  currentSeasonScale = scale;
-  document.getElementById("btn-season-scale-month")?.classList.toggle("active", scale === "month");
-  document.getElementById("btn-season-scale-day")?.classList.toggle("active", scale === "day");
-  syncLiquidGlassToggles(document.getElementById('ana-view-seasons'), true);
-
-  const monthCont = document.getElementById("seasonMonthContainer");
-  const dayCont = document.getElementById("seasonDayContainer");
-  if (monthCont && dayCont) {
-    monthCont.classList.toggle("hidden", scale !== "month");
-    dayCont.classList.toggle("hidden", scale !== "day");
-  }
-
-  const badge = document.getElementById("seasonScaleBadge");
-  if (badge) {
-    badge.textContent = scale === "month" ? "12 mois" : "365 jours";
-  }
-  requestAnimationFrame(() => renderAnalysisSeasons());
+  currentSeasonScale = 'day';
+  renderAnalysisSeasons();
 }
 
 function selectSeasonDay(mIdx, d) {
@@ -19645,13 +19899,16 @@ function selectSeasonDay(mIdx, d) {
     return aM === mIdx && aD === d;
   });
 
-  const titleEl = document.getElementById("seasonDayInspectorTitle");
-  const descEl = document.getElementById("seasonDayInspectorDesc");
-  if (titleEl && descEl) {
-    titleEl.textContent = `${d} ${MONTH_NAMES_FR[mIdx]} • ${matches.length} ${isConcep ? "conception(s) estimée(s)" : "naissance(s)"}`;
-    descEl.textContent = matches.length > 0
-      ? `Individus : ` + matches.map(m => `${m.name} (${m.birthYear || '?'})`).join(", ")
-      : `Aucun individu répertorié pour ce jour précis dans votre arbre.`;
+  const countKpiEl = document.getElementById("seasonHeroCountKpi");
+  const dateKpiEl = document.getElementById("seasonHeroDateKpi");
+  if (countKpiEl) {
+    const n = matches.length;
+    const word = isConcep ? (n > 1 ? 'conceptions' : 'conception') : (n > 1 ? 'naissances' : 'naissance');
+    countKpiEl.textContent = `${n} ${word}`;
+  }
+  if (dateKpiEl) {
+    const monthLower = (MONTH_NAMES_FR[mIdx] || '').toLowerCase();
+    dateKpiEl.textContent = `${d} ${monthLower}`;
   }
 }
 
@@ -19663,7 +19920,7 @@ function selectSeasonMonth(mIdx) {
 }
 window.selectSeasonMonth = selectSeasonMonth;
 
-function renderAnalysisSeasons() {
+function renderAnalysisSeasons(animateMorph = false) {
   const A = computeTreeAnalytics();
   const isConcep = currentSeasonType === "conception";
   const dated = A.nodes.filter(a => typeof (isConcep ? a.conceptionMonth : a.month) === 'number');
@@ -19682,7 +19939,6 @@ function renderAnalysisSeasons() {
       ? selectedSeasonMonth
       : peakIdx;
     const activeCnt = monthCounts[activeIdx] || 0;
-    const unitLabel = isConcep ? 'CONCEP.' : 'NAISS.';
     const monthLetters = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
 
     const W = 360, H = 190, topY = 22, bottomY = 158, usableH = bottomY - topY;
@@ -19690,44 +19946,101 @@ function renderAnalysisSeasons() {
     const step = (W - padX * 2) / 12;
     const barW = 12;
 
-    // Lignes verticales alignées sur les séparations des 12 mois + base horizontale fine
-    let ticks = `<line x1="${padX}" y1="${bottomY}" x2="${W - padX}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
-    for (let i = 0; i <= 12; i++) {
-      const x = padX + i * step;
-      ticks += `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+    const monthTitleEl = document.getElementById("seasonMonthCardTitle");
+    const monthDescEl = document.getElementById("seasonMonthCardDesc");
+    if (monthTitleEl) monthTitleEl.textContent = isConcep ? 'Conceptions par mois' : 'Naissances par mois';
+    if (monthDescEl) {
+      const wordM = isConcep ? (activeCnt > 1 ? 'conceptions' : 'conception') : (activeCnt > 1 ? 'naissances' : 'naissance');
+      monthDescEl.textContent = dated.length > 0 ? `${MONTH_NAMES_FR[activeIdx]} : ${activeCnt} ${wordM}.` : 'Ajoutez des dates de naissance complètes.';
     }
 
-    let bars = '';
-    let labels = '';
-    monthCounts.forEach((cnt, idx) => {
-      const cx = padX + idx * step + step / 2;
-      const isActive = dated.length > 0 && idx === activeIdx;
-      const barH = cnt > 0 ? Math.max(10, (cnt / maxMonthCount) * usableH) : 0;
-      const barY = bottomY - barH;
-      const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
-
-      bars += `<g style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">`;
-      bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${topY}" width="${step.toFixed(1)}" height="${H - topY}" fill="transparent"/>`;
-      if (cnt > 0) {
-        bars += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${barW / 2}" fill="${barFill}"/>`;
-        bars += `<text x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}">${cnt}</text>`;
+    // Si le SVG existe déjà, anime les barres en place (remplissage/vidage fluide)
+    const existingSvg = grid.querySelector('svg[data-season-month-svg="1"]');
+    if (!existingSvg) {
+      let ticks = `<line x1="${padX}" y1="${bottomY}" x2="${W - padX}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
+      for (let i = 0; i <= 12; i++) {
+        const x = padX + i * step;
+        ticks += `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
       }
-      labels += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
-      bars += `</g>`;
-    });
-
-    grid.innerHTML = `
-      <div class="w-full px-1 mb-4">
-        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 36px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--af-pink);">
-          ${dated.length > 0 ? `${MONTH_NAMES_FR[activeIdx]} · ${activeCnt}<span style="font-size: 18px; font-weight: 700; margin-left: 5px; letter-spacing: 0.01em;">${unitLabel}</span>` : '—'}
+      let bars = '';
+      let labels = '';
+      monthCounts.forEach((cnt, idx) => {
+        const cx = padX + idx * step + step / 2;
+        const isActive = dated.length > 0 && idx === activeIdx;
+        const barH = cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0;
+        const barY = bottomY - barH;
+        const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
+        bars += `<g style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">`;
+        bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${topY}" width="${step.toFixed(1)}" height="${H - topY}" fill="transparent"/>`;
+        bars += `<rect class="season-month-bar" data-m="${idx}" x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${barW / 2}" fill="${barFill}" style="transition: y 0.52s cubic-bezier(0.32, 0.72, 0, 1), height 0.52s cubic-bezier(0.32, 0.72, 0, 1), fill 0.32s ease;"/>`;
+        bars += `<text class="season-month-val" data-m="${idx}" x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="transition: y 0.52s cubic-bezier(0.32, 0.72, 0, 1), fill 0.32s ease;">${cnt > 0 ? cnt : ''}</text>`;
+        labels += `<text class="season-month-lbl" data-m="${idx}" x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
+        bars += `</g>`;
+      });
+      grid.innerHTML = `
+        <div class="w-full flex items-center">
+          <svg data-season-month-svg="1" class="w-full" viewBox="0 0 ${W} ${H}" style="display: block; width: 100%; height: auto; max-height: 200px;" preserveAspectRatio="xMidYMid meet" aria-label="Répartition mensuelle">
+            ${ticks}${bars}${labels}
+          </svg>
         </div>
-      </div>
-      <div class="w-full flex-1 min-h-0 flex items-center">
-        <svg class="w-full h-full max-h-[340px]" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" aria-label="Répartition mensuelle">
-          ${ticks}${bars}${labels}
-        </svg>
-      </div>
-    `;
+      `;
+    } else {
+      const targetBarHs = monthCounts.map(cnt => (cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0));
+      const startBarHs = (animateMorph && Array.isArray(prevSeasonMonthBars) && prevSeasonMonthBars.length === 12)
+        ? [...prevSeasonMonthBars]
+        : [...targetBarHs];
+      prevSeasonMonthBars = [...targetBarHs];
+
+      const applyMonthFrame = (curHs) => {
+        monthCounts.forEach((cnt, idx) => {
+          const isActive = dated.length > 0 && idx === activeIdx;
+          const barH = Math.max(0, curHs[idx]);
+          const barY = bottomY - barH;
+          const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
+          const barEl = existingSvg.querySelector(`.season-month-bar[data-m="${idx}"]`);
+          const valEl = existingSvg.querySelector(`.season-month-val[data-m="${idx}"]`);
+          const lblEl = existingSvg.querySelector(`.season-month-lbl[data-m="${idx}"]`);
+          if (barEl) {
+            barEl.setAttribute('y', barY.toFixed(1));
+            barEl.setAttribute('height', barH.toFixed(1));
+            barEl.setAttribute('fill', barFill);
+          }
+          if (valEl) {
+            valEl.setAttribute('y', (barY - 6).toFixed(1));
+            valEl.setAttribute('font-weight', isActive ? '700' : '600');
+            valEl.setAttribute('fill', isActive ? 'var(--af-pink)' : 'var(--text-tertiary)');
+            valEl.textContent = cnt > 0 ? String(cnt) : '';
+          }
+          if (lblEl) {
+            lblEl.setAttribute('font-weight', isActive ? '700' : '600');
+            lblEl.setAttribute('fill', isActive ? 'var(--af-pink)' : 'var(--text-tertiary)');
+          }
+        });
+      };
+
+      if (seasonMonthAnimRaf) { cancelAnimationFrame(seasonMonthAnimRaf); seasonMonthAnimRaf = null; }
+      if (animateMorph) {
+        const t0 = performance.now();
+        const dur = 620;
+        const stepM = (now) => {
+          const p = Math.min(1, (now - t0) / dur);
+          const ease = 1 - Math.pow(1 - p, 4);
+          const curHs = startBarHs.map((sh, i) => sh + (targetBarHs[i] - sh) * ease);
+          applyMonthFrame(curHs);
+          if (p < 1) {
+            seasonMonthAnimRaf = requestAnimationFrame(stepM);
+          } else {
+            seasonMonthAnimRaf = null;
+          }
+        };
+        seasonMonthAnimRaf = requestAnimationFrame(stepM);
+      } else {
+        applyMonthFrame(targetBarHs);
+      }
+    }
+    if (!existingSvg) {
+      prevSeasonMonthBars = monthCounts.map(cnt => (cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0));
+    }
   }
 
   const quartersContainer = document.getElementById("seasonSummaryQuarters");
@@ -19797,23 +20110,49 @@ function renderAnalysisSeasons() {
     const radius = Math.max(3, Math.min(7, Math.round(bestSize * 0.24)));
 
     const maxDayCnt = Math.max(1, ...allDays.map(x => x.cnt));
-    const tilesHtml = allDays.map(({ mIdx, mName, d, cnt }) => {
-      let bg = "var(--heat-day-0)";
-      if (cnt > 0) {
-        if (maxDayCnt <= 2) {
-          bg = cnt >= 2 ? "var(--heat-day-3)" : "var(--heat-day-1)";
-        } else {
-          const ratio = cnt / maxDayCnt;
-          if (cnt === maxDayCnt || ratio > 0.68) bg = "var(--heat-day-3)";
-          else if (ratio > 0.35 && cnt > 1) bg = "var(--heat-day-2)";
-          else bg = "var(--heat-day-1)";
-        }
-      }
-      const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
-      return `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="width:${bestSize}px;height:${bestSize}px;border-radius:${radius}px;background:${bg};" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
-    }).join("");
+    const computeTileBg = (cnt) => {
+      if (cnt <= 0) return "var(--heat-day-0)";
+      if (maxDayCnt <= 2) return cnt >= 2 ? "var(--heat-day-3)" : "var(--heat-day-1)";
+      const ratio = cnt / maxDayCnt;
+      if (cnt === maxDayCnt || ratio > 0.68) return "var(--heat-day-3)";
+      if (ratio > 0.35 && cnt > 1) return "var(--heat-day-2)";
+      return "var(--heat-day-1)";
+    };
 
-    matrixContainer.innerHTML = `<div class="season-mosaic-grid" style="grid-template-columns: repeat(${bestCols}, ${bestSize}px); gap: ${gap}px;">${tilesHtml}</div>`;
+    // Sélectionne toujours le jour pic à l'ouverture (ou quand selectedSeasonDay est null / vide)
+    const curDayKey = selectedSeasonDay ? `${selectedSeasonDay.month}-${selectedSeasonDay.day}` : '';
+    if (!selectedSeasonDay || !dayMap[curDayKey]) {
+      const peakDay = allDays.reduce((best, x) => (!best || x.cnt > best.cnt) ? x : best, null);
+      if (peakDay && peakDay.cnt > 0) {
+        selectedSeasonDay = { month: peakDay.mIdx, day: peakDay.d };
+      } else if (!selectedSeasonDay) {
+        selectedSeasonDay = { month: 0, day: 1 };
+      }
+    }
+
+    const existingCells = matrixContainer.querySelectorAll('.day-cell');
+    if (animateMorph && existingCells.length === allDays.length) {
+      // Morph fluide en place des 365 tuiles avec onde douce
+      allDays.forEach(({ mIdx, mName, d, cnt }, idx) => {
+        const cell = existingCells[idx];
+        const newBg = computeTileBg(cnt);
+        const delayMs = Math.round((idx / allDays.length) * 140);
+        cell.style.transition = `background-color 0.48s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`;
+        cell.style.background = newBg;
+        cell.title = `${d} ${mName} : ${cnt}`;
+        if (cnt > 0) {
+          cell.style.transform = 'scale(1.12)';
+          setTimeout(() => { cell.style.transform = ''; }, 240 + delayMs);
+        }
+      });
+    } else {
+      const tilesHtml = allDays.map(({ mIdx, mName, d, cnt }) => {
+        const bg = computeTileBg(cnt);
+        const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
+        return `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="width:${bestSize}px;height:${bestSize}px;border-radius:${radius}px;background:${bg};transition:background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s ease;" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
+      }).join("");
+      matrixContainer.innerHTML = `<div class="season-mosaic-grid" style="grid-template-columns: repeat(${bestCols}, ${bestSize}px); gap: ${gap}px;">${tilesHtml}</div>`;
+    }
     selectSeasonDay(selectedSeasonDay.month, selectedSeasonDay.day);
 
     // --- GRAPHE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) ---
@@ -19831,20 +20170,36 @@ function renderAnalysisSeasons() {
         topDaysEl.innerHTML = `<div class="text-[12.5px] text-[var(--text-secondary)]">Aucune date complète (jour et mois) renseignée.</div>`;
       } else {
         const topMax = Math.max(1, top10[0].cnt);
-        topDaysEl.innerHTML = top10.map((item, idx) => {
-          const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
-          const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
-          return `
-            <button type="button" onclick="selectSeasonDay(${item.mIdx}, ${item.d})" class="w-full flex items-center gap-3 text-left group cursor-pointer bg-transparent border-0 p-0">
-              <span class="w-5 text-[11px] font-bold text-[var(--text-tertiary)] shrink-0" style="font-variant-numeric: tabular-nums;">#${idx + 1}</span>
-              <span class="w-24 text-[12.5px] font-semibold text-[var(--text-primary)] truncate shrink-0 group-hover:text-[var(--c-demo-1)] transition-colors">${item.d} ${item.mName}</span>
-              <div class="flex-1 h-3 rounded-full overflow-hidden" style="background: var(--heat-day-0);">
-                <div class="h-full rounded-full transition-all duration-300" style="width:${pct}%; background:${barCol};"></div>
-              </div>
-              <span class="w-8 text-right text-[12.5px] font-bold text-[var(--text-primary)] shrink-0" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${item.cnt}</span>
-            </button>
-          `;
-        }).join('');
+        const existingRows = topDaysEl.querySelectorAll('.season-top-row');
+        if (animateMorph && existingRows.length === top10.length) {
+          top10.forEach((item, idx) => {
+            const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
+            const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
+            const row = existingRows[idx];
+            row.setAttribute('onclick', `selectSeasonDay(${item.mIdx}, ${item.d})`);
+            const lbl = row.querySelector('.season-top-lbl');
+            const fill = row.querySelector('.season-top-fill');
+            const val = row.querySelector('.season-top-val');
+            if (lbl) lbl.textContent = `${item.d} ${item.mName}`;
+            if (fill) { fill.style.width = `${pct}%`; fill.style.background = barCol; }
+            if (val) val.textContent = String(item.cnt);
+          });
+        } else {
+          topDaysEl.innerHTML = top10.map((item, idx) => {
+            const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
+            const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
+            return `
+              <button type="button" onclick="selectSeasonDay(${item.mIdx}, ${item.d})" class="season-top-row w-full flex items-center text-left group cursor-pointer bg-transparent border-0 p-0" style="gap: 10px;">
+                <span style="width: 24px; flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--text-tertiary); font-variant-numeric: tabular-nums;">#${idx + 1}</span>
+                <span class="season-top-lbl" style="width: 96px; flex-shrink: 0; font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.d} ${item.mName}</span>
+                <div style="flex: 1 1 auto; height: 11px; border-radius: 9999px; overflow: hidden; background: var(--heat-day-0);">
+                  <div class="season-top-fill" style="height: 100%; border-radius: 9999px; width:${pct}%; background:${barCol}; transition: width 0.52s cubic-bezier(0.32, 0.72, 0, 1), background 0.3s ease;"></div>
+                </div>
+                <span class="season-top-val" style="width: 28px; flex-shrink: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--text-primary); font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${item.cnt}</span>
+              </button>
+            `;
+          }).join('');
+        }
       }
     }
 
@@ -19892,37 +20247,43 @@ function renderAnalysisSeasons() {
         const peakMonthName = MONTH_NAMES_FR[Math.min(11, Math.floor((peakPt.i / 52) * 12))];
         if (trendMeta) trendMeta.textContent = `Pic en ${peakMonthName} • lissage hebdo`;
 
-        // Courbe Bézier cubique fluide (Catmull-Rom -> Bézier)
-        let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
-        for (let i = 0; i < pts.length - 1; i++) {
-          const p0 = pts[Math.max(0, i - 1)];
-          const p1 = pts[i];
-          const p2 = pts[i + 1];
-          const p3 = pts[Math.min(pts.length - 1, i + 2)];
-          const cp1x = p1.x + (p2.x - p0.x) / 6;
-          const cp1y = Math.max(padT, Math.min(padT + chartH, p1.y + (p2.y - p0.y) / 6));
-          const cp2x = p2.x - (p3.x - p1.x) / 6;
-          const cp2y = Math.max(padT, Math.min(padT + chartH, p2.y - (p3.y - p1.y) / 6));
-          lineD += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-        }
-        const areaD = `${lineD} L ${(padL + chartW).toFixed(1)} ${(padT + chartH).toFixed(1)} L ${padL.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`;
+        const buildTrendPaths = (ysArr) => {
+          let lD = `M ${pts[0].x.toFixed(1)} ${ysArr[0].toFixed(1)}`;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const i0 = Math.max(0, i - 1);
+            const i3 = Math.min(pts.length - 1, i + 2);
+            const cp1x = pts[i].x + (pts[i + 1].x - pts[i0].x) / 6;
+            const cp1y = Math.max(padT, Math.min(padT + chartH, ysArr[i] + (ysArr[i + 1] - ysArr[i0]) / 6));
+            const cp2x = pts[i + 1].x - (pts[i3].x - pts[i].x) / 6;
+            const cp2y = Math.max(padT, Math.min(padT + chartH, ysArr[i + 1] - (ysArr[i3] - ysArr[i]) / 6));
+            lD += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${ysArr[i + 1].toFixed(1)}`;
+          }
+          const aD = `${lD} L ${(padL + chartW).toFixed(1)} ${(padT + chartH).toFixed(1)} L ${padL.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`;
+          return { lD, aD };
+        };
 
-        // Grille horizontale + repères des 12 mois
+        const targetYs = pts.map(p => p.y);
+        const startYs = (animateMorph && Array.isArray(prevSeasonTrendYs) && prevSeasonTrendYs.length === targetYs.length)
+          ? [...prevSeasonTrendYs]
+          : [...targetYs];
+        prevSeasonTrendYs = [...targetYs];
+
         let gridLines = '';
         [0, 0.5, 1].forEach(frac => {
           const y = padT + chartH * (1 - frac);
           const lbl = Math.round(maxW * frac);
-          gridLines += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-width="1" stroke-dasharray="${frac === 0 ? '' : '3 3'}"/>`;
-          gridLines += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
+          gridLines += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${frac === 0 ? '' : '3 3'}"/>`;
+          gridLines += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
         });
 
         const shortM = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
         let monthLabels = '';
         for (let m = 0; m < 12; m++) {
           const x = padL + ((m + 0.5) / 12) * chartW;
-          monthLabels += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-tertiary)">${shortM[m]}</text>`;
+          monthLabels += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="var(--text-tertiary)">${shortM[m]}</text>`;
         }
 
+        const initPaths = buildTrendPaths(startYs);
         trendSvg.innerHTML = `
           <defs>
             <linearGradient id="seasonTrendFill" x1="0" y1="0" x2="0" y2="1">
@@ -19931,12 +20292,39 @@ function renderAnalysisSeasons() {
             </linearGradient>
           </defs>
           ${gridLines}
-          <path d="${areaD}" fill="url(#seasonTrendFill)"/>
-          <path d="${lineD}" fill="none" stroke="var(--c-demo-1)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle cx="${peakPt.x.toFixed(1)}" cy="${peakPt.y.toFixed(1)}" r="4.8" fill="var(--heat-day-3)" stroke="var(--card)" stroke-width="2"/>
-          <text x="${Math.min(W - 44, Math.max(44, peakPt.x)).toFixed(1)}" y="${Math.max(13, peakPt.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--c-demo-1)">Pic · ${peakMonthName}</text>
+          <path id="seasonTrendAreaPath" d="${initPaths.aD}" fill="url(#seasonTrendFill)"/>
+          <path id="seasonTrendLinePath" d="${initPaths.lD}" fill="none" stroke="var(--c-demo-1)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle id="seasonTrendPeakDot" cx="${peakPt.x.toFixed(1)}" cy="${startYs[peakPt.i].toFixed(1)}" r="4.8" fill="var(--heat-day-3)" stroke="var(--card)" stroke-width="2"/>
+          <text id="seasonTrendPeakLbl" x="${Math.min(W - 44, Math.max(44, peakPt.x)).toFixed(1)}" y="${Math.max(13, startYs[peakPt.i] - 9).toFixed(1)}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="700" fill="var(--c-demo-1)">Pic · ${peakMonthName}</text>
           ${monthLabels}
         `;
+
+        if (seasonTrendAnimRaf) { cancelAnimationFrame(seasonTrendAnimRaf); seasonTrendAnimRaf = null; }
+        if (animateMorph) {
+          const areaEl = trendSvg.querySelector('#seasonTrendAreaPath');
+          const lineEl = trendSvg.querySelector('#seasonTrendLinePath');
+          const dotEl = trendSvg.querySelector('#seasonTrendPeakDot');
+          const lblEl = trendSvg.querySelector('#seasonTrendPeakLbl');
+          const t0 = performance.now();
+          const dur = 640;
+          const stepAnim = (now) => {
+            const p = Math.min(1, (now - t0) / dur);
+            const ease = 1 - Math.pow(1 - p, 4);
+            const curYs = startYs.map((sy, idx) => sy + (targetYs[idx] - sy) * ease);
+            const { lD, aD } = buildTrendPaths(curYs);
+            if (areaEl) areaEl.setAttribute('d', aD);
+            if (lineEl) lineEl.setAttribute('d', lD);
+            const py = curYs[peakPt.i];
+            if (dotEl) dotEl.setAttribute('cy', py.toFixed(1));
+            if (lblEl) lblEl.setAttribute('y', Math.max(13, py - 9).toFixed(1));
+            if (p < 1) {
+              seasonTrendAnimRaf = requestAnimationFrame(stepAnim);
+            } else {
+              seasonTrendAnimRaf = null;
+            }
+          };
+          seasonTrendAnimRaf = requestAnimationFrame(stepAnim);
+        }
       }
     }
   }
@@ -19990,14 +20378,18 @@ function setNameMode(mode) {
   currentNameMode = mode;
   document.getElementById("btn-name-first")?.classList.toggle("active", mode === "first");
   document.getElementById("btn-name-last")?.classList.toggle("active", mode === "last");
-  syncLiquidGlassToggles(document.getElementById('ana-view-names'), true);
-  renderAnalysisNames();
+  const thumb = document.getElementById("namesSegThumb");
+  if (thumb) thumb.style.transform = mode === "last" ? "translateX(100%)" : "translateX(0%)";
+  renderAnalysisNames(true);
 }
 
-function renderAnalysisNames() {
+function renderAnalysisNames(animateMorph = false) {
   const A = computeTreeAnalytics();
   const container = document.getElementById("fullNamesBars");
   if (!container) return;
+  const thumb = document.getElementById("namesSegThumb");
+  if (thumb) thumb.style.transform = currentNameMode === "last" ? "translateX(100%)" : "translateX(0%)";
+
   const counts = {};
   A.nodes.forEach(a => {
     const key = currentNameMode === "first" ? a.firstName.split(/[\s-]+/)[0] : a.lastName;
@@ -20007,26 +20399,38 @@ function renderAnalysisNames() {
   const list = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 12);
   const maxVal = list.length ? list[0][1] : 1;
 
-  const catEl = document.getElementById("namesDetailCategory");
-  const hlEl = document.getElementById("namesDetailHeadline");
-  if (catEl) catEl.textContent = currentNameMode === "first" ? "Top des prénoms" : "Top des patronymes";
-  if (hlEl) hlEl.textContent = list.length ? `#1 : ${list[0][0]} (${list[0][1]} ×) sur ${A.nodes.length} individus` : "Aucun nom renseigné";
+  if (!list.length) {
+    container.innerHTML = `<div class="text-[13px] text-[var(--text-secondary)]">Aucune donnée disponible.</div>`;
+    return;
+  }
 
-  container.innerHTML = list.length
-    ? list.map(([name, cnt], idx) => {
-        const pct = Math.round((cnt / maxVal) * 100);
-        return `
-          <div class="flex items-center gap-3">
-            <div class="w-8 text-[12px] font-bold text-[var(--text-secondary)]">#${idx + 1}</div>
-            <div class="w-32 font-semibold text-[13px] text-[var(--text-primary)] truncate">${name}</div>
-            <div class="flex-1 h-3.5 bg-[var(--card-secondary)] rounded-full overflow-hidden">
-              <div style="width: ${pct}%; background: var(--amber);" class="h-full rounded-full transition-all duration-300"></div>
-            </div>
-            <div class="w-12 text-right font-bold text-[12.5px] text-[var(--text-primary)]">${cnt} ×</div>
+  const existingRows = container.querySelectorAll('.name-bar-row');
+  if (animateMorph && existingRows.length === list.length) {
+    list.forEach(([name, cnt], idx) => {
+      const pct = Math.max(4, Math.round((cnt / maxVal) * 100));
+      const row = existingRows[idx];
+      const lbl = row.querySelector('.name-bar-lbl');
+      const fill = row.querySelector('.name-bar-fill');
+      const val = row.querySelector('.name-bar-val');
+      if (lbl) lbl.textContent = name;
+      if (fill) fill.style.width = `${pct}%`;
+      if (val) val.textContent = `${cnt} ×`;
+    });
+  } else {
+    container.innerHTML = list.map(([name, cnt], idx) => {
+      const pct = Math.max(4, Math.round((cnt / maxVal) * 100));
+      return `
+        <div class="name-bar-row flex items-center" style="gap: 10px;">
+          <div style="width: 26px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 11.5px; font-weight: 700; color: var(--text-tertiary);">#${idx + 1}</div>
+          <div class="name-bar-lbl" style="width: 116px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${name}</div>
+          <div style="flex: 1 1 auto; height: 12px; border-radius: 9999px; overflow: hidden; background: rgba(120, 120, 128, 0.14);">
+            <div class="name-bar-fill" style="height: 100%; border-radius: 9999px; width: ${pct}%; background: var(--c-soc-3); transition: width 0.52s cubic-bezier(0.32, 0.72, 0, 1);"></div>
           </div>
-        `;
-      }).join("")
-    : `<div class="text-[13px] text-[var(--text-secondary)]">Aucune donnée disponible.</div>`;
+          <div class="name-bar-val" style="width: 42px; flex-shrink: 0; text-align: right; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${cnt} ×</div>
+        </div>
+      `;
+    }).join("");
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -20036,6 +20440,7 @@ function renderAnalysisParenthood() {
   const A = computeTreeAnalytics();
   const svg = document.getElementById("fullDumbbellSvg");
   const hlEl = document.getElementById("parenthoodHeadline");
+  const kpiEl = document.getElementById("parenthoodHeroKpi");
   const recEl = document.getElementById("parenthoodRecords");
   if (!svg) return;
 
@@ -20045,10 +20450,11 @@ function renderAnalysisParenthood() {
     const grp = ages.filter(p => p.gen === g).map(p => p.age);
     if (!grp.length) continue;
     byGen.push({
-      gen: `Gén. ${g}`,
+      gen: `G${g}`,
       min: Math.min(...grp),
       max: Math.max(...grp),
-      avg: +(grp.reduce((s, v) => s + v, 0) / grp.length).toFixed(1)
+      avg: +(grp.reduce((s, v) => s + v, 0) / grp.length).toFixed(1),
+      count: grp.length
     });
   }
 
@@ -20058,67 +20464,67 @@ function renderAnalysisParenthood() {
       gen: "Arbre",
       min: Math.min(...vals),
       max: Math.max(...vals),
-      avg: +(vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(1)
+      avg: +(vals.reduce((s, v) => s + v, 0) / vals.length).toFixed(1),
+      count: vals.length
     });
   }
 
+  const globalAvg = ages.length
+    ? (ages.reduce((s, p) => s + p.age, 0) / ages.length).toFixed(1).replace('.', ',')
+    : null;
+  if (kpiEl) {
+    kpiEl.textContent = globalAvg !== null ? `${globalAvg} ans` : '—';
+  }
   if (hlEl) {
     if (ages.length) {
-      const globalAvg = (ages.reduce((s, p) => s + p.age, 0) / ages.length).toFixed(1).replace('.', ',');
-      hlEl.textContent = `Âge moyen constaté au premier enfant : ${globalAvg} ans (sur ${ages.length} parent${ages.length > 1 ? 's' : ''} daté${ages.length > 1 ? 's' : ''}, G2 à G${A.maxGen}).`;
+      hlEl.textContent = `Calculé sur ${ages.length} parent${ages.length > 1 ? 's' : ''} daté${ages.length > 1 ? 's' : ''} (G2 à G${A.maxGen}).`;
     } else {
       hlEl.textContent = `Renseignez les années de naissance des parents et enfants pour afficher cet indicateur.`;
     }
   }
 
+  // Bar graph vertical Apple Forme (Axe X = Génération, Axe Y = Âge) — même style que Conceptions par mois
+  const W = 420, H = 220;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   if (byGen.length === 0) {
-    svg.setAttribute('viewBox', '0 0 500 250');
-    svg.innerHTML = `<text x="250" y="128" text-anchor="middle" font-size="12.5" fill="var(--text-secondary)">Pas encore assez de couples parents/enfants datés dans l'arbre.</text>`;
+    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="13" fill="var(--text-secondary)">Pas encore assez de couples parents/enfants datés dans l'arbre.</text>`;
   } else {
-    const clampX = v => Math.max(70, Math.min(530, 70 + (v - 15) * 14));
-    const stepY = 36;
-    const vbH = Math.max(260, 62 + byGen.length * stepY);
-    svg.setAttribute('viewBox', `0 0 560 ${vbH}`);
-    let html = "";
-    [20, 25, 30, 35, 40, 45].forEach(age => {
-      const x = clampX(age);
-      html += `
-        <line x1="${x}" y1="16" x2="${x}" y2="${vbH - 34}" stroke="var(--separator)" stroke-dasharray="3 3"/>
-        <text x="${x}" y="${vbH - 14}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${age} ans</text>
-      `;
+    const padL = 34, padR = 12, topY = 24, bottomY = 186;
+    const plotW = W - padL - padR;
+    const usableH = bottomY - topY;
+    const maxY = Math.max(40, Math.ceil(Math.max(...byGen.map(d => d.avg)) / 10) * 10);
+    const peakAvg = Math.max(...byGen.map(d => d.avg));
+
+    let grid = '';
+    [0, Math.round(maxY / 2), maxY].forEach(t => {
+      const y = bottomY - (t / maxY) * usableH;
+      grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>`;
+      grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
     });
 
-    const avgPoints = byGen.map((d, i) => ({ x: clampX(d.avg), y: 36 + i * stepY }));
+    const n = byGen.length;
+    const step = plotW / n;
+    const barW = Math.max(10, Math.min(20, Math.floor(step * 0.52)));
+    const labelStep = n > 10 ? 2 : 1;
 
+    let bars = '';
     byGen.forEach((d, i) => {
-      const y = 36 + i * stepY;
-      const xMin = clampX(d.min);
-      const xMax = clampX(d.max);
-      html += `
-        <text x="10" y="${y + 4}" font-size="12" font-weight="700" fill="var(--text-primary)">${d.gen}</text>
-        <line x1="${xMin}" y1="${y}" x2="${Math.max(xMin + 4, xMax)}" y2="${y}" stroke="var(--amber-soft)" stroke-width="10" stroke-linecap="round"/>
+      const cx = padL + i * step + step / 2;
+      const barH = Math.max(8, (d.avg / maxY) * usableH);
+      const barY = bottomY - barH;
+      const isPeak = d.avg === peakAvg;
+      const fill = isPeak ? 'var(--c-demo-2)' : 'color-mix(in srgb, var(--c-demo-2) 55%, transparent)';
+      const rx = Math.min(barW / 2, 6);
+      bars += `
+        <g>
+          <title>${d.gen} : ${String(d.avg).replace('.', ',')} ans en moyenne (${d.count} parents)</title>
+          <rect x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${rx}" fill="${fill}"/>
+          ${n <= 9 || isPeak ? `<text x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isPeak ? '700' : '600'}" fill="${isPeak ? 'var(--c-demo-2)' : 'var(--text-secondary)'}">${Math.round(d.avg)}</text>` : ''}
+          ${(i % labelStep === 0 || i === n - 1) ? `<text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? 'var(--c-demo-2)' : 'var(--text-tertiary)'}">${d.gen}</text>` : ''}
+        </g>
       `;
     });
-
-    // Ligne courbe fluide reliant les sommets (moyennes) de chaque génération
-    if (avgPoints.length > 1) {
-      let curveD = `M ${avgPoints[0].x.toFixed(1)} ${avgPoints[0].y.toFixed(1)}`;
-      for (let i = 1; i < avgPoints.length; i++) {
-        const p0 = avgPoints[i - 1], p1 = avgPoints[i];
-        const my = ((p0.y + p1.y) / 2).toFixed(1);
-        curveD += ` C ${p0.x.toFixed(1)} ${my}, ${p1.x.toFixed(1)} ${my}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
-      }
-      html += `<path d="${curveD}" fill="none" stroke="var(--amber)" stroke-width="2.6" stroke-linecap="round" opacity="0.88"/>`;
-    }
-
-    byGen.forEach((d, i) => {
-      const { x: xAvg, y } = avgPoints[i];
-      html += `
-        <circle cx="${xAvg}" cy="${y}" r="6.5" fill="var(--amber)" stroke="var(--card)" stroke-width="1.8"/>
-        <text x="${xAvg}" y="${y - 10}" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--text-primary)">${String(d.avg).replace('.', ',')} ans</text>
-      `;
-    });
-    svg.innerHTML = html;
+    svg.innerHTML = grid + bars;
   }
 
   if (recEl) {
@@ -20143,19 +20549,74 @@ function renderAnalysisParenthood() {
 // -----------------------------------------------------------------------------
 function setOccPeriod(period, btn) {
   currentOccPeriod = period;
-  if (btn) {
-    btn.parentElement.querySelectorAll(".pill-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-  }
   renderAnalysisOccupations(period);
 }
 
 function renderAnalysisOccupations(period = 'all') {
   const A = computeTreeAnalytics();
+  const romanC = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
+  const centuriesSet = new Set();
+  A.withOcc.forEach(n => {
+    const yr = n.birthYear || (n.deathYear ? n.deathYear - 50 : null);
+    if (yr && yr >= 1400 && yr <= 2100) {
+      centuriesSet.add(Math.floor(yr / 100) + 1);
+    }
+  });
+  const sortedCenturies = Array.from(centuriesSet).sort((a, b) => a - b);
+  const stops = [
+    { key: 'all', label: 'Toutes' },
+    ...sortedCenturies.map(c => ({ key: `c${c}`, century: c, label: romanC[c] || `${c}ᵉ` }))
+  ];
+  if (!stops.some(s => s.key === period)) period = 'all';
+  currentOccPeriod = period;
+
+  // Slider segmenté Apple HIG iOS 27 avec toutes les époques de l'arbre
+  const segEl = document.getElementById("occEraSegmented");
+  if (segEl) {
+    const count = stops.length;
+    const activeIdx = Math.max(0, stops.findIndex(s => s.key === period));
+    segEl.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+    let thumb = document.getElementById("occSegThumb");
+    if (!thumb) {
+      thumb = document.createElement('div');
+      thumb.id = 'occSegThumb';
+      thumb.className = 'map-steps-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      segEl.appendChild(thumb);
+    }
+    thumb.style.width = `calc((100% - 6px) / ${count})`;
+    thumb.style.transform = `translateX(${activeIdx * 100}%)`;
+
+    const existingBtns = segEl.querySelectorAll('.map-steps-seg-btn');
+    if (existingBtns.length !== count) {
+      existingBtns.forEach(b => b.remove());
+      stops.forEach((s, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `map-steps-seg-btn${i === activeIdx ? ' active' : ''}`;
+        btn.setAttribute('role', 'tab');
+        btn.setAttribute('aria-selected', i === activeIdx ? 'true' : 'false');
+        btn.textContent = s.label;
+        btn.onclick = () => setOccPeriod(s.key, btn);
+        segEl.appendChild(btn);
+      });
+    } else {
+      existingBtns.forEach((btn, i) => {
+        const s = stops[i];
+        btn.textContent = s.label;
+        btn.classList.toggle('active', i === activeIdx);
+        btn.setAttribute('aria-selected', i === activeIdx ? 'true' : 'false');
+        btn.onclick = () => setOccPeriod(s.key, btn);
+      });
+    }
+  }
+
+  const activeStop = stops.find(s => s.key === period);
   const filtered = A.withOcc.filter(n => {
-    if (period === '1800') return n.birthYear && n.birthYear < 1900;
-    if (period === '1900') return n.birthYear && n.birthYear >= 1900;
-    return true;
+    if (!activeStop || activeStop.key === 'all') return true;
+    const yr = n.birthYear || (n.deathYear ? n.deathYear - 50 : null);
+    if (!yr) return false;
+    return (Math.floor(yr / 100) + 1) === activeStop.century;
   });
 
   const sectors = [
@@ -20164,6 +20625,7 @@ function renderAnalysisOccupations(period = 'all') {
     { label: "Commerce & Transport", color: "#007AFF" },
     { label: "Services, Cadres & Autres", color: "#AF52DE" }
   ];
+  const sectorColorMap = Object.fromEntries(sectors.map(s => [s.label, s.color]));
 
   const total = filtered.length;
   const data = sectors.map(s => {
@@ -20176,18 +20638,33 @@ function renderAnalysisOccupations(period = 'all') {
     };
   }).filter(d => d.count > 0).sort((a, b) => b.count - a.count);
 
-  const headline = document.getElementById("occHeadline");
-  if (headline) {
-    headline.textContent = data.length
-      ? `${data[0].pct} % en ${data[0].label} sur ${total} profession(s) renseignée(s)`
-      : `Aucune profession renseignée pour cette période dans votre arbre`;
-  }
-
+  // Graphe principal : barres horizontales Nom du métier - Barre - Nombre de personnes
   const fullBar = document.getElementById("fullOccBar");
   if (fullBar) {
-    fullBar.innerHTML = data.length
-      ? data.map(d => `<div class="storage-seg" style="width:${d.pct}%;background:${d.color};" title="${d.label} (${d.pct}%)"></div>`).join("")
-      : `<div class="storage-seg" style="width:100%;background:var(--separator);"></div>`;
+    const jobCounts = new Map();
+    filtered.forEach(n => {
+      const raw = (n.occ || '').trim();
+      if (!raw) return;
+      const key = raw.charAt(0).toUpperCase() + raw.slice(1).toLowerCase();
+      if (!jobCounts.has(key)) jobCounts.set(key, { name: key, count: 0, color: sectorColorMap[n.occSector] || 'var(--c-soc-1)' });
+      jobCounts.get(key).count++;
+    });
+    const topJobs = Array.from(jobCounts.values()).sort((a, b) => b.count - a.count).slice(0, 12);
+    const maxJob = topJobs.length ? topJobs[0].count : 1;
+    fullBar.innerHTML = topJobs.length
+      ? topJobs.map(j => {
+          const pct = Math.max(5, Math.round((j.count / maxJob) * 100));
+          return `
+            <div class="flex items-center" style="gap: 10px;">
+              <div style="width: 128px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${j.name}">${j.name}</div>
+              <div style="flex: 1 1 auto; height: 12px; border-radius: 9999px; overflow: hidden; background: rgba(120, 120, 128, 0.14);">
+                <div style="height: 100%; border-radius: 9999px; width: ${pct}%; background: ${j.color}; transition: width 0.5s cubic-bezier(0.32, 0.72, 0, 1);"></div>
+              </div>
+              <div style="width: 34px; flex-shrink: 0; text-align: right; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${j.count}</div>
+            </div>
+          `;
+        }).join("")
+      : `<div class="text-[13px] text-[var(--text-secondary)] py-2">Aucune profession renseignée pour cette période.</div>`;
   }
 
   const legendList = document.getElementById("occLegendList");
@@ -20213,79 +20690,246 @@ function renderAnalysisOccupations(period = 'all') {
 }
 
 // -----------------------------------------------------------------------------
-// 8. SIGNATURES & ALPHABÉTISATION (100 % LIVE)
+// 8. SIGNATURES & ÉPOQUES (BARRES EMPILÉES 100 % + COURBE H/F + 3 CARTES)
 // -----------------------------------------------------------------------------
 function setLitFilter(mode, btn) {
-  currentLitMode = mode;
-  if (btn) {
-    btn.parentElement.querySelectorAll(".pill-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-  }
-  renderAnalysisLiteracy(mode);
+  currentLitMode = (mode === 'era') ? 'era' : 'gen';
+  document.getElementById("btn-lit-gen")?.classList.toggle("active", currentLitMode === "gen");
+  document.getElementById("btn-lit-era")?.classList.toggle("active", currentLitMode === "era");
+  const thumb = document.getElementById("litSegThumb");
+  if (thumb) thumb.style.transform = currentLitMode === "era" ? "translateX(100%)" : "translateX(0%)";
+  renderAnalysisLiteracy(currentLitMode);
 }
 
-function renderAnalysisLiteracy(mode = 'all') {
+function classifyPersonLiteracy(n) {
+  const txtParts = [n.raw?.notes || ''];
+  (n.events || []).forEach(ev => {
+    txtParts.push(ev.notes || '', ev.transcription || '', JSON.stringify(ev.ext || ''));
+  });
+  const txt = normAnalysisStr(txtParts.join(' '));
+  if (/ne sav|ne sait signer|ne signe|illettr|marque d'une croix/.test(txt)) return 'unsigned';
+  if (/a signe|ont signe|sait signer|signature/.test(txt)) return 'signed';
+  return 'unknown';
+}
+
+function renderAnalysisLiteracy(mode = 'gen') {
   const A = computeTreeAnalytics();
-  const svg = document.getElementById("literacyChartSvg");
-  if (!svg) return;
+  const activeMode = (mode === 'era' || currentLitMode === 'era') ? 'era' : 'gen';
+  const thumb = document.getElementById("litSegThumb");
+  if (thumb) thumb.style.transform = activeMode === "era" ? "translateX(100%)" : "translateX(0%)";
+  document.getElementById("btn-lit-gen")?.classList.toggle("active", activeMode === "gen");
+  document.getElementById("btn-lit-era")?.classList.toggle("active", activeMode === "era");
 
-  const people = A.nodes.filter(n => {
-    if (mode === 'men') return n.sex === 'M';
-    if (mode === 'women') return n.sex === 'F';
-    return true;
-  });
+  const classified = A.nodes.map(n => ({
+    ...n,
+    litStatus: classifyPersonLiteracy(n),
+    refYear: n.birthYear || (n.deathYear ? n.deathYear - 50 : null)
+  }));
 
-  const rangeLbl = document.getElementById("literacyGenRangeLabel");
-  if (rangeLbl) rangeLbl.textContent = `G${A.maxGen} à G1`;
-
-  // Détection réelle des mentions de signature dans notes, événements & sources (toutes générations)
-  const gens = [];
-  for (let g = A.maxGen; g >= 1; g--) gens.push(g);
-  const stats = gens.map(g => {
-    const grp = people.filter(n => n.gen === g);
-    let signed = 0, unsigned = 0;
-    grp.forEach(n => {
-      const txtParts = [n.raw?.notes || ''];
-      n.events.forEach(ev => {
-        txtParts.push(ev.notes || '', ev.transcription || '', JSON.stringify(ev.ext || ''));
-      });
-      const txt = normAnalysisStr(txtParts.join(' '));
-      if (/ne sav|ne sait signer|ne signe|illettr|marque d'une croix/.test(txt)) unsigned++;
-      else if (/a signe|ont signe|sait signer|signature/.test(txt)) signed++;
-    });
-    const known = signed + unsigned;
-    return { g: `G${g}`, pct: known ? Math.round((signed / known) * 100) : null, known };
-  });
-
-  const anyKnown = stats.some(s => s.known > 0);
-  if (!anyKnown) {
-    svg.setAttribute('viewBox', '0 0 460 240');
-    svg.innerHTML = `
-      <text x="230" y="108" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--text-primary)">Aucune mention de signature détectée dans vos actes</text>
-      <text x="230" y="130" text-anchor="middle" font-size="11" fill="var(--text-secondary)">Ajoutez « a signé » ou « ne sait signer » dans les notes ou transcriptions d'actes.</text>
-    `;
-    return;
+  // Construction des tranches temporelles (Générations Gmax..G1 ou tranches de 50 ans / siècles)
+  let buckets = [];
+  if (activeMode === 'gen') {
+    const startGen = Math.min(10, Math.max(1, A.maxGen));
+    for (let g = startGen; g >= 1; g--) {
+      const grp = classified.filter(n => n.gen === g);
+      buckets.push({ label: `G${g}`, nodes: grp, isLatest: g === 1 });
+    }
+  } else {
+    const eras = [
+      { label: '1700', min: 1650, max: 1749 },
+      { label: '1750', min: 1750, max: 1799 },
+      { label: '1800', min: 1800, max: 1849 },
+      { label: '1850', min: 1850, max: 1899 },
+      { label: '1900', min: 1900, max: 1949 },
+      { label: String(new Date().getFullYear()), min: 1950, max: 2100, isLatest: true }
+    ];
+    buckets = eras.map(e => ({
+      label: e.label,
+      isLatest: !!e.isLatest,
+      nodes: classified.filter(n => n.refYear && n.refYear >= e.min && n.refYear <= e.max)
+    }));
   }
 
-  const colStep = Math.max(46, Math.min(70, Math.floor(420 / Math.max(1, stats.length))));
-  const barW = Math.max(22, Math.min(38, colStep - 14));
-  const vbW = Math.max(460, 40 + stats.length * colStep);
-  svg.setAttribute('viewBox', `0 0 ${vbW} 240`);
-
-  let html = "";
-  stats.forEach((s, i) => {
-    const x = 24 + i * colStep;
-    const v = s.pct !== null ? s.pct : 0;
-    const barH = (v / 100) * 150;
-    const y = 180 - barH;
-    html += `
-      <rect x="${x}" y="30" width="${barW}" height="150" rx="8" fill="var(--card-secondary)"/>
-      ${s.pct !== null ? `<rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="8" fill="var(--green)"/>` : ''}
-      <text x="${x + barW / 2}" y="${s.pct !== null ? y - 6 : 110}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${s.pct !== null ? `${v}%` : '—'}</text>
-      <text x="${x + barW / 2}" y="206" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-secondary)">${s.g}</text>
-    `;
+  const stats = buckets.map(b => {
+    const total = b.nodes.length;
+    const signed = b.nodes.filter(n => n.litStatus === 'signed').length;
+    const unsigned = b.nodes.filter(n => n.litStatus === 'unsigned').length;
+    const unknown = Math.max(0, total - signed - unsigned);
+    const men = b.nodes.filter(n => n.sex === 'M');
+    const women = b.nodes.filter(n => n.sex === 'F');
+    const menKnown = men.filter(n => n.litStatus !== 'unknown');
+    const womenKnown = women.filter(n => n.litStatus !== 'unknown');
+    return {
+      label: b.label,
+      isLatest: b.isLatest,
+      total, signed, unsigned, unknown,
+      signedPct: total ? (signed / total) * 100 : 0,
+      unsignedPct: total ? (unsigned / total) * 100 : 0,
+      unknownPct: total ? (unknown / total) * 100 : 100,
+      menPct: menKnown.length ? Math.round((menKnown.filter(n => n.litStatus === 'signed').length / menKnown.length) * 100) : null,
+      womenPct: womenKnown.length ? Math.round((womenKnown.filter(n => n.litStatus === 'signed').length / womenKnown.length) * 100) : null
+    };
   });
-  svg.innerHTML = html;
+
+  // 1. GRAPHIQUE PRINCIPAL : BARRES EMPILÉES À 100 % (Bleu / Corail / Gris clair)
+  const svg = document.getElementById("literacyChartSvg");
+  if (svg) {
+    const W = 420, H = 215, padL = 34, padR = 12, padT = 16, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+    let defs = '';
+    let grid = '';
+    [0, 50, 100].forEach(pct => {
+      const y = padT + plotH - (pct / 100) * plotH;
+      grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${pct === 0 ? '' : '3 3'}"/>`;
+      grid += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
+    });
+
+    const nCols = Math.max(1, stats.length);
+    const colW = plotW / nCols;
+    const barW = Math.max(14, Math.min(34, Math.floor(colW * 0.58)));
+    let bars = '';
+    let lastLblX = -999;
+    const lastColCx = padL + (nCols - 1) * colW + colW / 2;
+
+    stats.forEach((s, i) => {
+      const cx = padL + i * colW + colW / 2;
+      const x = cx - barW / 2;
+      const clipId = `litBarClip-${i}`;
+      defs += `<clipPath id="${clipId}"><rect x="${x.toFixed(1)}" y="${padT}" width="${barW}" height="${plotH}" rx="5"/></clipPath>`;
+
+      const hSigned = (s.signedPct / 100) * plotH;
+      const hUnsigned = (s.unsignedPct / 100) * plotH;
+      const hUnknown = Math.max(0, plotH - hSigned - hUnsigned);
+      const yUnknown = padT;
+      const yUnsigned = padT + hUnknown;
+      const ySigned = padT + hUnknown + hUnsigned;
+
+      bars += `<g clip-path="url(#${clipId})">`;
+      bars += `<title>${s.label} : ${s.signed} sait signer · ${s.unsigned} ne sait signer · ${s.unknown} non renseigné</title>`;
+      if (hUnknown > 0.2) bars += `<rect x="${x.toFixed(1)}" y="${yUnknown.toFixed(1)}" width="${barW}" height="${(hUnknown + 0.5).toFixed(1)}" fill="rgba(120, 120, 128, 0.20)"/>`;
+      if (hUnsigned > 0.2) bars += `<rect x="${x.toFixed(1)}" y="${yUnsigned.toFixed(1)}" width="${barW}" height="${(hUnsigned + 0.5).toFixed(1)}" fill="#FF6B4A"/>`;
+      if (hSigned > 0.2) bars += `<rect x="${x.toFixed(1)}" y="${ySigned.toFixed(1)}" width="${barW}" height="${(hSigned + 0.5).toFixed(1)}" fill="var(--blue)"/>`;
+      bars += `</g>`;
+
+      const isLast = i === nCols - 1;
+      let showLbl = isLast || (cx - lastLblX >= 34 && lastColCx - cx >= 30);
+      if (showLbl) {
+        if (!isLast) lastLblX = cx;
+        bars += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${s.isLatest || isLast ? '700' : '500'}" fill="${s.isLatest || isLast ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${s.label}</text>`;
+      }
+    });
+
+    svg.innerHTML = `<defs>${defs}</defs>${grid}${bars}`;
+  }
+
+  // 2. COURBE COMPARATIVE HOMMES / FEMMES (MULTI-LINE CHART)
+  const curveSvg = document.getElementById("literacyGenderCurveSvg");
+  const curveHl = document.getElementById("literacyCurveHeadline");
+  if (curveSvg) {
+    const W = 420, H = 190, padL = 34, padR = 14, padT = 22, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const nCols = Math.max(1, stats.length);
+    const colW = plotW / nCols;
+
+    const menPts = [];
+    const womenPts = [];
+    stats.forEach((s, i) => {
+      const x = padL + i * colW + colW / 2;
+      if (s.menPct !== null) menPts.push({ x, y: padT + plotH - (s.menPct / 100) * plotH, pct: s.menPct, label: s.label });
+      if (s.womenPct !== null) womenPts.push({ x, y: padT + plotH - (s.womenPct / 100) * plotH, pct: s.womenPct, label: s.label });
+    });
+
+    if (!menPts.length && !womenPts.length) {
+      if (curveHl) curveHl.textContent = `Ajoutez « a signé » ou « ne sait signer » dans les notes d’actes pour tracer les courbes.`;
+      curveSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Aucune mention de signature renseignée pour comparer H / F.</text>`;
+    } else {
+      if (curveHl) curveHl.textContent = `Part des ancêtres sachant signer par sexe (${activeMode === 'gen' ? 'par génération' : 'par époque'}).`;
+      let out = '';
+      [0, 50, 100].forEach(pct => {
+        const y = padT + plotH - (pct / 100) * plotH;
+        out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${pct === 0 ? '' : '3 3'}"/>`;
+        out += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
+      });
+
+      const buildLine = (pts) => pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      if (menPts.length > 1) out += `<path d="${buildLine(menPts)}" fill="none" stroke="var(--blue)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+      if (womenPts.length > 1) out += `<path d="${buildLine(womenPts)}" fill="none" stroke="#FF6B4A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+      menPts.forEach(p => { out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="var(--blue)" stroke="var(--card)" stroke-width="1.5"><title>Hommes ${p.label} : ${p.pct} %</title></circle>`; });
+      womenPts.forEach(p => { out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="#FF6B4A" stroke="var(--card)" stroke-width="1.5"><title>Femmes ${p.label} : ${p.pct} %</title></circle>`; });
+
+      let lastLblX = -999;
+      const lastColCx = padL + (nCols - 1) * colW + colW / 2;
+      stats.forEach((s, i) => {
+        const cx = padL + i * colW + colW / 2;
+        const isLast = i === nCols - 1;
+        if (!isLast && (cx - lastLblX < 34 || lastColCx - cx < 30)) return;
+        lastLblX = cx;
+        out += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${s.isLatest || isLast ? '700' : '500'}" fill="${s.isLatest || isLast ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${s.label}</text>`;
+      });
+
+      out += `<circle cx="${W - 134}" cy="10" r="3.4" fill="var(--blue)"/><text x="${W - 126}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Hommes</text>`;
+      out += `<circle cx="${W - 64}" cy="10" r="3.4" fill="#FF6B4A"/><text x="${W - 56}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Femmes</text>`;
+      curveSvg.innerHTML = out;
+    }
+  }
+
+  // 3. LES 3 CARTES INSIGHTS (100 % LIVE)
+  const cardsEl = document.getElementById("literacyInsightCards");
+  if (cardsEl) {
+    const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const signedPeople = classified.filter(n => n.litStatus === 'signed').sort((a, b) => (a.birthYear || 9999) - (b.birthYear || 9999));
+    const unsignedPeople = classified.filter(n => n.litStatus === 'unsigned').sort((a, b) => (b.deathYear || b.birthYear || 0) - (a.deathYear || a.birthYear || 0));
+    const firstLiterate = signedPeople[0] || null;
+    const lastIlliterate = unsignedPeople[0] || null;
+
+    const c19 = classified.filter(n => n.litStatus !== 'unknown' && n.refYear && n.refYear >= 1800 && n.refYear < 1900);
+    const sampleGap = c19.length >= 2 ? c19 : classified.filter(n => n.litStatus !== 'unknown');
+    const gapScopeLbl = c19.length >= 2 ? 'au XIXᵉ siècle' : 'dans votre arbre';
+    const menG = sampleGap.filter(n => n.sex === 'M');
+    const womenG = sampleGap.filter(n => n.sex === 'F');
+    const menGapPct = menG.length ? Math.round((menG.filter(n => n.litStatus === 'signed').length / menG.length) * 100) : null;
+    const womenGapPct = womenG.length ? Math.round((womenG.filter(n => n.litStatus === 'signed').length / womenG.length) * 100) : null;
+
+    cardsEl.innerHTML = `
+      <div class="stage-card">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--blue);">Premier ancêtre lettré</span>
+        </div>
+        <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 400; line-height: 1.44; color: var(--text-secondary); margin: 0;">
+          ${firstLiterate
+            ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(firstLiterate.name)}</strong>${firstLiterate.birthYear ? ` (né${firstLiterate.sex === 'F' ? 'e' : ''} en ${firstLiterate.birthYear})` : ''} est le plus ancien ancêtre de votre arbre à avoir signé un acte.`
+            : `Aucune mention « a signé » détectée dans vos actes pour l’instant.`}
+        </p>
+      </div>
+
+      <div class="stage-card">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: #FF6B4A;">Dernier « Ne sait signer »</span>
+        </div>
+        <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 400; line-height: 1.44; color: var(--text-secondary); margin: 0;">
+          ${lastIlliterate
+            ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(lastIlliterate.name)}</strong>${lastIlliterate.deathYear ? ` (décédé${lastIlliterate.sex === 'F' ? 'e' : ''} en ${lastIlliterate.deathYear})` : (lastIlliterate.birthYear ? ` (né${lastIlliterate.sex === 'F' ? 'e' : ''} en ${lastIlliterate.birthYear})` : '')} est ${lastIlliterate.sex === 'F' ? 'la dernière ancêtre mentionnée' : 'le dernier ancêtre mentionné'} ne sachant pas signer.`
+            : `Aucune mention « ne sait signer » détectée dans vos actes pour l’instant.`}
+        </p>
+      </div>
+
+      <div class="stage-card">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--text-primary);">Écart Hommes / Femmes</span>
+        </div>
+        <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 400; line-height: 1.44; color: var(--text-secondary); margin: 0;">
+          ${menGapPct !== null && womenGapPct !== null
+            ? `<strong style="color: var(--blue); font-weight: 700;">${menGapPct} %</strong> des hommes signaient leurs actes ${gapScopeLbl} contre <strong style="color: #FF6B4A; font-weight: 700;">${womenGapPct} %</strong> des femmes.`
+            : `Renseignez des mentions de signature sur des fiches masculines et féminines pour calculer l’écart.`}
+        </p>
+      </div>
+    `;
+  }
 }
 
 // -----------------------------------------------------------------------------
@@ -20462,10 +21106,10 @@ function renderAnalysisSiblings() {
   const A = computeTreeAnalytics();
   const svg = document.getElementById("sibChart");
   const hlEl = document.getElementById("sibHeadline");
+  const kpiEl = document.getElementById("sibHeroKpi");
   const statsEl = document.getElementById("sibStatsList");
   if (!svg) return;
 
-  // Pyramide des fratries : tranches précises de 20 ans du début à la fin (large 860x280)
   const datedCouples = A.couples.map(c => {
     const yrs = c.children.map(ch => ch.birthYear).filter(Boolean);
     const refYr = yrs.length ? Math.min(...yrs) : (c.father?.birthYear ? c.father.birthYear + 28 : (c.mother?.birthYear ? c.mother.birthYear + 26 : null));
@@ -20484,47 +21128,70 @@ function renderAnalysisSiblings() {
     }
   }
 
+  if (kpiEl) {
+    kpiEl.textContent = A.couples.length && A.avgSiblings !== null
+      ? `${String(A.avgSiblings).replace('.', ',')} enfants`
+      : '—';
+  }
   if (hlEl) {
     hlEl.textContent = A.couples.length
-      ? `Moyenne globale de ${String(A.avgSiblings).replace('.', ',')} enfant(s) par couple sur ${A.couples.length} foyer(s) (${data.length ? `${data[0].year} à ${data[data.length - 1].year + 19}` : 'toutes époques'}).`
+      ? `Sur ${A.couples.length} foyer${A.couples.length > 1 ? 's' : ''} (${data.length ? `${data[0].year} à ${data[data.length - 1].year + 19}` : 'toutes époques'}).`
       : `Aucun lien parent–enfant recensé dans votre arbre.`;
   }
 
+  // Format mobile-first Apple HIG iOS 27 (viewBox 420×220 -> textes toujours lisibles à 11–12px réels)
+  const vbW = 420, vbH = 220;
+  svg.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
   if (!data.length) {
-    svg.setAttribute('viewBox', '0 0 860 280');
-    svg.innerHTML = `<text x="430" y="140" text-anchor="middle" font-size="13" fill="var(--text-secondary)">Aucune fratrie datée disponible dans l'arbre.</text>`;
+    svg.innerHTML = `<text x="${vbW / 2}" y="${vbH / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="13" fill="var(--text-secondary)">Aucune fratrie datée disponible dans l'arbre.</text>`;
   } else {
-    const vbW = 860, vbH = 280;
-    svg.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
-    const maxAvg = Math.max(2, ...data.map(d => d.avg));
-    const padL = 42, padR = 20, chartW = vbW - padL - padR;
+    const maxAvg = Math.max(2, Math.ceil(Math.max(...data.map(d => d.avg))));
+    const padL = 32, padR = 12, padT = 22, padB = 30;
+    const chartW = vbW - padL - padR;
+    const chartH = vbH - padT - padB;
     const slotW = chartW / data.length;
-    const barW = Math.max(14, Math.min(48, Math.floor(slotW * 0.68)));
+    const barW = Math.max(10, Math.min(24, Math.floor(slotW * 0.60)));
+    const peakVal = Math.max(...data.map(d => d.avg));
+    const currentYear = new Date().getFullYear();
+    const lastIdx = data.length - 1;
+    const lastCx = padL + lastIdx * slotW + slotW / 2;
 
     let gridLines = '';
-    const steps = 4;
-    for (let s = 0; s <= steps; s++) {
-      const val = (maxAvg / steps) * s;
-      const y = 230 - (s / steps) * 185;
+    const yTicks = [0, +(maxAvg / 2).toFixed(1), maxAvg];
+    yTicks.forEach(val => {
+      const y = padT + chartH - (val / maxAvg) * chartH;
       gridLines += `
-        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-dasharray="${s === 0 ? 'none' : '3 3'}"/>
-        <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${val.toFixed(1).replace('.', ',')}</text>
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${val === 0 ? '' : '3 3'}"/>
+        <text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${String(val).replace('.', ',')}</text>
       `;
-    }
+    });
 
+    // Zéro chevauchement sur l'axe X (distance mini 46px) + dernière année / année actuelle en gras
+    let lastDrawnLblX = -999;
     const bars = data.map((d, i) => {
       const cx = padL + i * slotW + slotW / 2;
       const x = cx - barW / 2;
-      const h = Math.max(8, Math.round((d.avg / maxAvg) * 185));
-      const y = 230 - h;
-      const isPeak = d.avg === maxAvg;
+      const h = Math.max(6, (d.avg / maxAvg) * chartH);
+      const y = padT + chartH - h;
+      const r = Math.min(4, barW / 2, h);
+      const isPeak = d.avg === peakVal;
+      const isLatest = i === lastIdx;
+      const pathD = `M ${x.toFixed(1)} ${(y + h).toFixed(1)} V ${(y + r).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H ${(x + barW - r).toFixed(1)} Q ${(x + barW).toFixed(1)} ${y.toFixed(1)} ${(x + barW).toFixed(1)} ${(y + r).toFixed(1)} V ${(y + h).toFixed(1)} Z`;
+      const showVal = data.length <= 9 || isPeak;
+      let showLbl = false;
+      if (isLatest) {
+        showLbl = true;
+      } else if (cx - lastDrawnLblX >= 46 && lastCx - cx >= 44) {
+        showLbl = true;
+        lastDrawnLblX = cx;
+      }
+      const lblText = isLatest && d.year + 20 >= currentYear ? String(currentYear) : String(d.year);
       return `
         <g>
-          <title>${d.era} : ${d.avg} enfant(s)/couple (${d.count} couples)</title>
-          <rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${h}" rx="6" fill="${isPeak ? 'var(--purple)' : 'var(--blue)'}" opacity="${isPeak ? '1' : '0.68'}"/>
-          <text x="${cx.toFixed(1)}" y="${y - 7}" text-anchor="middle" font-size="11" font-weight="800" fill="${isPeak ? 'var(--purple)' : 'var(--text-primary)'}">${String(d.avg).replace('.', ',')}</text>
-          <text x="${cx.toFixed(1)}" y="248" text-anchor="middle" font-size="${data.length > 14 ? '8.5' : '10'}" font-weight="600" fill="var(--text-secondary)">${d.year}</text>
-          <text x="${cx.toFixed(1)}" y="262" text-anchor="middle" font-size="11" fill="var(--text-tertiary)">n=${d.count}</text>
+          <title>${d.era} : ${String(d.avg).replace('.', ',')} enfant(s)/couple (${d.count} couples)</title>
+          <path d="${pathD}" fill="${isPeak ? 'var(--c-demo-3)' : 'color-mix(in srgb, var(--c-demo-3) 55%, transparent)'}"/>
+          ${showVal ? `<text x="${cx.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isPeak ? '700' : '600'}" fill="${isPeak ? 'var(--c-demo-3)' : 'var(--text-secondary)'}">${String(d.avg).replace('.', ',')}</text>` : ''}
+          ${showLbl ? `<text x="${cx.toFixed(1)}" y="${vbH - 9}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isLatest ? '700' : '500'}" fill="${isLatest ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${lblText}</text>` : ''}
         </g>
       `;
     }).join("");
@@ -20777,57 +21444,214 @@ function renderAnalysisDemo() {
 
   if (svg) {
     if (!mTotal) {
-      svg.innerHTML = `<text x="210" y="85" text-anchor="middle" font-size="12" fill="var(--text-secondary)">Ajoutez des dates de mariage (JJ-MM-AAAA, JJ/MM/AAAA ou AAAA-MM-JJ).</text>`;
+      svg.innerHTML = `<text x="210" y="95" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates de mariage (JJ-MM-AAAA, JJ/MM/AAAA ou AAAA-MM-JJ).</text>`;
     } else {
       const max = Math.max(1, ...mCounts);
       svg.innerHTML = mCounts.map((v, i) => {
-        const h = v ? Math.max(6, Math.round((v / max) * 105)) : 2;
-        const pct = Math.round((v / mTotal) * 100);
+        const h = v ? Math.max(8, Math.round((v / max) * 126)) : 3;
         const color = v === max ? "var(--c-demo-4)" : v === 0 ? "var(--separator)" : "var(--c-demo-1)";
         const op = v === max ? "1" : v === 0 ? "1" : "0.45";
         return `
-          <rect x="${15 + i * 33}" y="${125 - h}" width="22" height="${h}" rx="6" fill="${color}" fill-opacity="${op}"/>
-          ${v ? `<text x="${26 + i * 33}" y="${120 - h}" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${pct}%</text>` : ''}
-          <text x="${26 + i * 33}" y="145" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${months[i]}</text>
+          <g>
+            <title>${MONTH_NAMES_FR[i]} : ${v} mariage${v > 1 ? 's' : ''}</title>
+            <rect x="${15 + i * 33}" y="${148 - h}" width="22" height="${h}" rx="6" fill="${color}" fill-opacity="${op}"/>
+            <text x="${26 + i * 33}" y="168" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="${v === max ? '700' : '600'}" fill="${v === max ? 'var(--c-demo-4)' : 'var(--text-secondary)'}">${months[i]}</text>
+          </g>
         `;
       }).join("");
     }
   }
 
-  // Écart d'âge & remariages réels
-  const unionsEl = document.getElementById("demoUnionsList");
-  if (unionsEl) {
-    const gaps19 = [], gaps20 = [];
-    const seenPairs = new Set();
-    A.nodes.forEach(n => {
-      n.spouseIds.forEach(sid => {
-        const key = [n.id, sid].sort().join('|');
-        if (seenPairs.has(key)) return;
-        seenPairs.add(key);
-        const sp = A.byId.get(sid);
-        if (!sp || !n.birthYear || !sp.birthYear) return;
-        const husband = n.sex === 'M' ? n : (sp.sex === 'M' ? sp : n);
-        const wife = husband === n ? sp : n;
-        const diff = wife.birthYear - husband.birthYear; // positif si homme plus âgé
-        if (Math.abs(diff) > 50) return;
-        const avgYr = (n.birthYear + sp.birthYear) / 2;
-        if (avgYr < 1900) gaps19.push(diff);
-        else gaps20.push(diff);
-      });
+  // 2. Graphe schématique Unions & Écarts d'âge (Axe X = Année du début à maintenant, Axe Y = Âge)
+  const nowYear = new Date().getFullYear();
+  const ageGapSvg = document.getElementById("demoAgeGapSvg");
+  const ageGapHl = document.getElementById("demoAgeGapHeadline");
+  const seenPairs = new Set();
+  const unionPoints = [];
+  const marriageDurations = [];
+
+  A.nodes.forEach(n => {
+    n.spouseIds.forEach(sid => {
+      const key = [n.id, sid].sort().join('|');
+      if (seenPairs.has(key)) return;
+      seenPairs.add(key);
+      const sp = A.byId.get(sid);
+      if (!sp) return;
+      const husband = n.sex === 'M' ? n : (sp.sex === 'M' ? sp : n);
+      const wife = husband === n ? sp : n;
+
+      // Cherche l'année de mariage commune
+      let marYr = null;
+      const allM = [...(n.marriages || []), ...(sp.marriages || [])].filter(m => m && m.year);
+      if (allM.length) marYr = Math.min(...allM.map(m => m.year));
+
+      // Durée du mariage (de l'année de mariage au premier décès des époux, ou année actuelle si les deux sont vivants après 1950)
+      if (marYr && marYr >= 1500 && marYr <= nowYear) {
+        const deathYrs = [husband.deathYear, wife.deathYear].filter(y => y && y >= marYr && y <= nowYear);
+        let endYr = deathYrs.length ? Math.min(...deathYrs) : null;
+        if (!endYr && marYr >= 1950 && !husband.deathYear && !wife.deathYear) endYr = nowYear;
+        if (endYr !== null) {
+          const dur = endYr - marYr;
+          if (dur >= 0 && dur <= 90) {
+            marriageDurations.push({
+              dur,
+              marYr,
+              endYr,
+              ongoing: !deathYrs.length,
+              label: `${husband.name} & ${wife.name}`
+            });
+          }
+        }
+      }
+
+      if (husband.birthYear && wife.birthYear) {
+        const refYr = marYr || (Math.max(husband.birthYear, wife.birthYear) + 25);
+        const hAge = refYr - husband.birthYear;
+        const wAge = refYr - wife.birthYear;
+        if (refYr >= 1500 && refYr <= nowYear && hAge >= 14 && hAge <= 75 && wAge >= 14 && wAge <= 75) {
+          unionPoints.push({ year: refYr, hAge, wAge, gap: Math.abs(hAge - wAge) });
+        }
+      }
     });
-    const fmtGap = arr => {
-      if (!arr.length) return '—';
-      const v = (arr.reduce((s, x) => s + x, 0) / arr.length).toFixed(1).replace('.', ',');
-      return `${Number(v.replace(',', '.')) >= 0 ? '+' : ''}${v} ans (${arr.length} couples)`;
-    };
+  });
+
+  if (ageGapSvg) {
+    const W = 420, H = 190, padL = 32, padR = 14, padT = 18, padB = 30;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    if (!unionPoints.length) {
+      if (ageGapHl) ageGapHl.textContent = `Renseignez les dates de naissance et de mariage des conjoints.`;
+      ageGapSvg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Pas assez d'unions datées dans l'arbre.</text>`;
+    } else {
+      const avgGap = (unionPoints.reduce((s, u) => s + u.gap, 0) / unionPoints.length).toFixed(1).replace('.', ',');
+      if (ageGapHl) ageGapHl.textContent = `Écart moyen de ${avgGap} ans entre époux (${unionPoints.length} unions).`;
+
+      const minY = Math.floor(Math.min(...unionPoints.map(u => u.year)) / 25) * 25;
+      const maxY = nowYear;
+      const spanY = Math.max(25, maxY - minY);
+
+      // Agrégation en cohortes chronologiques pour un graphe en aires fluides style « Ancêtres en vie »
+      const binSize = spanY > 240 ? 30 : (spanY > 120 ? 25 : 15);
+      const cohorts = [];
+      for (let y = minY; y <= maxY; y += binSize) {
+        const grp = unionPoints.filter(u => u.year >= y && u.year < y + binSize);
+        if (!grp.length) continue;
+        const hAvg = grp.reduce((s, u) => s + u.hAge, 0) / grp.length;
+        const wAvg = grp.reduce((s, u) => s + u.wAge, 0) / grp.length;
+        cohorts.push({ year: Math.min(maxY, y + binSize / 2), hAvg, wAvg, count: grp.length });
+      }
+      if (cohorts.length === 1) {
+        cohorts.push({ ...cohorts[0], year: maxY });
+      }
+
+      const maxAge = Math.max(45, Math.ceil(Math.max(...cohorts.map(c => Math.max(c.hAvg, c.wAvg))) / 10) * 10);
+      const mapX = yr => padL + ((yr - minY) / spanY) * plotW;
+      const mapY = age => padT + plotH - (age / maxAge) * plotH;
+      const baseY = padT + plotH;
+
+      const buildSmoothCurve = (ptsArr) => {
+        if (!ptsArr.length) return '';
+        let d = `M ${ptsArr[0].x.toFixed(1)} ${ptsArr[0].y.toFixed(1)}`;
+        for (let i = 0; i < ptsArr.length - 1; i++) {
+          const p0 = ptsArr[Math.max(0, i - 1)];
+          const p1 = ptsArr[i];
+          const p2 = ptsArr[i + 1];
+          const p3 = ptsArr[Math.min(ptsArr.length - 1, i + 2)];
+          const cp1x = p1.x + (p2.x - p0.x) / 6;
+          const cp1y = Math.max(padT, Math.min(baseY, p1.y + (p2.y - p0.y) / 6));
+          const cp2x = p2.x - (p3.x - p1.x) / 6;
+          const cp2y = Math.max(padT, Math.min(baseY, p2.y - (p3.y - p1.y) / 6));
+          d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+        }
+        return d;
+      };
+
+      const hPts = cohorts.map(c => ({ x: mapX(c.year), y: mapY(c.hAvg) }));
+      const wPts = cohorts.map(c => ({ x: mapX(c.year), y: mapY(c.wAvg) }));
+      const hLine = buildSmoothCurve(hPts);
+      const wLine = buildSmoothCurve(wPts);
+      const hArea = hPts.length ? `${hLine} L ${hPts[hPts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${hPts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z` : '';
+      const wArea = wPts.length ? `${wLine} L ${wPts[wPts.length - 1].x.toFixed(1)} ${baseY.toFixed(1)} L ${wPts[0].x.toFixed(1)} ${baseY.toFixed(1)} Z` : '';
+
+      let out = `
+        <defs>
+          <linearGradient id="unionHusbandArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#007AFF" stop-opacity="0.48"/>
+            <stop offset="100%" stop-color="#007AFF" stop-opacity="0.04"/>
+          </linearGradient>
+          <linearGradient id="unionWifeArea" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#FF5E7E" stop-opacity="0.46"/>
+            <stop offset="100%" stop-color="#FF5E7E" stop-opacity="0.04"/>
+          </linearGradient>
+        </defs>
+      `;
+
+      [0, Math.round(maxAge / 2), maxAge].forEach(a => {
+        const y = mapY(a);
+        out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${a === 0 ? '' : '3 3'}"/>`;
+        out += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${a}</text>`;
+      });
+
+      if (hArea) out += `<path d="${hArea}" fill="url(#unionHusbandArea)"/>`;
+      if (wArea) out += `<path d="${wArea}" fill="url(#unionWifeArea)"/>`;
+      if (hLine) out += `<path d="${hLine}" fill="none" stroke="#007AFF" stroke-width="2.2" stroke-linecap="round"/>`;
+      if (wLine) out += `<path d="${wLine}" fill="none" stroke="#FF5E7E" stroke-width="2.2" stroke-linecap="round"/>`;
+
+      // Axe X sans chevauchement + année actuelle en gras
+      const ticksX = [minY, Math.round(minY + spanY * 0.33), Math.round(minY + spanY * 0.66), maxY];
+      let lastX = -999;
+      ticksX.forEach((yr, idx) => {
+        const x = mapX(yr);
+        const isLast = idx === ticksX.length - 1;
+        if (!isLast && (x - lastX < 52 || mapX(maxY) - x < 48)) return;
+        lastX = x;
+        out += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${isLast ? 'end' : (idx === 0 ? 'start' : 'middle')}" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isLast ? '700' : '500'}" fill="${isLast ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${yr}</text>`;
+      });
+
+      out += `<circle cx="${W - 118}" cy="10" r="3.4" fill="#007AFF"/><text x="${W - 111}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Époux</text>`;
+      out += `<circle cx="${W - 60}" cy="10" r="3.4" fill="#FF5E7E"/><text x="${W - 53}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Épouse</text>`;
+      ageGapSvg.innerHTML = out;
+    }
+  }
+
+  // 3. Carte Pourcentage de remariage
+  const remCard = document.getElementById("demoRemarriageCard");
+  if (remCard) {
     const remarried = A.nodes.filter(n => n.spouseIds.length > 1).length;
     const withSpouse = A.nodes.filter(n => n.spouseIds.length > 0).length;
     const remPct = withSpouse ? Math.round((remarried / withSpouse) * 100) : 0;
+    remCard.innerHTML = `
+      <div class="ah-card-head !mb-1.5">
+        <span class="ah-card-title" style="color: var(--orange);">Taux de remariage</span>
+      </div>
+      <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--orange);">${remPct} %</div>
+      <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13.5px; font-weight: 400; color: var(--text-secondary); margin: 6px 0 0;">${remarried} individu${remarried > 1 ? 's' : ''} sur ${withSpouse} ayant connu plusieurs unions.</p>
+    `;
+  }
 
-    unionsEl.innerHTML = `
-      <div class="stat-row"><span>Écart moyen d'âge des époux (avant 1900)</span><span class="badge badge-blue">${fmtGap(gaps19)}</span></div>
-      <div class="stat-row"><span>Écart moyen d'âge des époux (XXe–XXIe s.)</span><span class="badge badge-green">${fmtGap(gaps20)}</span></div>
-      <div class="stat-row"><span>Individus avec plusieurs unions recensées</span><span class="badge badge-orange">${remarried} (${remPct} %)</span></div>
+  // 4. Cartes Mariage le plus long & Mariage le plus court
+  const durWrap = document.getElementById("demoMarriageDurationCards");
+  if (durWrap) {
+    const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const sortedDur = [...marriageDurations].sort((a, b) => b.dur - a.dur);
+    const longest = sortedDur[0] || null;
+    const shortest = sortedDur.length > 1 ? sortedDur[sortedDur.length - 1] : null;
+    durWrap.innerHTML = `
+      <div class="stage-card flex flex-col justify-between">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--green);">Mariage le plus long</span>
+          <span class="ah-card-desc">${longest ? `${esc(longest.label)} (${longest.marYr}–${longest.ongoing ? 'aujourd’hui' : longest.endYr})` : 'Dates de mariage et de décès requises.'}</span>
+        </div>
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 700; letter-spacing: -0.025em; color: var(--text-primary);">${longest ? `${longest.dur} ans` : '—'}</div>
+      </div>
+
+      <div class="stage-card flex flex-col justify-between">
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--pink);">Mariage le plus court</span>
+          <span class="ah-card-desc">${shortest ? `${esc(shortest.label)} (${shortest.marYr}–${shortest.endYr})` : 'Dates de mariage et de décès requises.'}</span>
+        </div>
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 700; letter-spacing: -0.025em; color: var(--text-primary);">${shortest ? `${shortest.dur} an${shortest.dur > 1 ? 's' : ''}` : '—'}</div>
+      </div>
     `;
   }
 

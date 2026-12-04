@@ -2481,6 +2481,7 @@
               background: #000000;
             }
             .apple-hig-scope .ah-chart-hero-band {
+              position: relative;
               background: var(--card);
               margin: calc(-1 * (var(--push-header-h) + 16px)) -16px 0;
               padding: calc(var(--push-header-h) + 12px) 16px 18px;
@@ -2631,7 +2632,7 @@
                 rgba(56, 189, 248, 0.42) 6px
               );
             }
-            /* Carrousel Apple Forme des mini 3-anneaux par génération (au-dessus des grands anneaux) */
+            /* Carrousel Apple Forme des mini 3-anneaux par génération (pleine largeur bord à bord) */
             .apple-hig-scope .comp-gen-carousel {
               display: flex;
               align-items: center;
@@ -2640,8 +2641,8 @@
               overflow-y: hidden;
               -webkit-overflow-scrolling: touch;
               scrollbar-width: none;
-              padding: 2px 4px 8px;
-              margin-bottom: 6px;
+              margin: 0 -16px 6px;
+              padding: 2px 16px 8px;
             }
             .apple-hig-scope .comp-gen-carousel::-webkit-scrollbar { display: none; }
             .apple-hig-scope .comp-gen-item {
@@ -2708,7 +2709,7 @@
             }
             .apple-hig-scope .timeline-events-carousel {
               position: absolute;
-              top: calc(var(--push-header-h) + 4px);
+              top: calc(var(--push-header-h) + 2px);
               left: 0;
               right: 0;
               z-index: 25;
@@ -2719,7 +2720,7 @@
               width: 100%;
               overflow-x: auto;
               overflow-y: hidden;
-              padding: 6px 14px 10px;
+              padding: 8px 16px 20px;
               margin: 0;
               background: transparent;
               border: none;
@@ -2757,8 +2758,8 @@
               -webkit-backdrop-filter: blur(28px) saturate(210%);
               box-shadow: inset 0 1.25px 1.25px rgba(255, 255, 255, 0.98),
                           inset 0 -1px 1.25px rgba(255, 255, 255, 0.72),
-                          0 6px 18px rgba(0, 0, 0, 0.09),
-                          0 1.5px 3px rgba(0, 0, 0, 0.05);
+                          0 3px 10px rgba(0, 0, 0, 0.08),
+                          0 1px 2px rgba(0, 0, 0, 0.05);
               cursor: pointer;
               -webkit-tap-highlight-color: transparent;
               transition: background 0.2s cubic-bezier(0.32, 0.72, 0, 1),
@@ -3529,37 +3530,44 @@
               </div>
             </div>
 
-            <!-- VUE TERRITOIRES : CARTE INTERACTIVE LEAFLET (APPLE PLANS STYLE) -->
-            <div id="ana-view-territories-map" class="ana-subview hidden space-y-4">
-              <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-                <div class="lg:col-span-7 bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-5 shadow-apple-sm space-y-3">
-                  <div class="flex items-center justify-between">
+            <!-- VUE TERRITOIRES : CARTE INTERACTIVE LEAFLET (BANDE HÉROÏQUE APPLE PLANS STYLE) -->
+            <div id="ana-view-territories-map" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex items-center justify-between gap-2">
                     <div>
-                      <h2 class="font-semibold text-[15px] text-[var(--text-primary)]">Carte des Foyers & Migrations</h2>
-                      <p class="text-[12px] text-[var(--text-secondary)]">Projection géographique interactive des actes de votre arbre</p>
+                      <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Foyers & Migrations</div>
+                      <p class="ah-card-desc !mb-0">Projection géographique interactive des actes de votre arbre</p>
                     </div>
-                    <span class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-[#34C759]/12 text-[#34C759]">Apple Plans Style</span>
                   </div>
-                  <div class="relative w-full aspect-[4/3] rounded-[14px] overflow-hidden hairline-all">
+                  <div class="relative w-full aspect-[4/3] rounded-[16px] overflow-hidden" style="border: 0.5px solid var(--separator);">
                     <div id="leaflet-map-container" class="w-full h-full"></div>
                   </div>
                 </div>
-                <div class="lg:col-span-5 space-y-3" id="places-list-container"></div>
+              </div>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="space-y-3" id="places-list-container"></div>
               </div>
             </div>
 
             <!-- VUE TERRITOIRES : RÉPERTOIRE DES COMMUNES & LIEUX D'ACTES -->
-            <div id="ana-view-territories-places" class="ana-subview hidden space-y-4">
-              <div id="territories-places-kpis" class="grid grid-cols-1 sm:grid-cols-3 gap-4"></div>
-              <div class="stage-card space-y-4">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h3 class="text-[15.5px] font-semibold text-[var(--text-primary)]">Communes & Paroisses recensées</h3>
-                    <p class="text-[12px] text-[var(--text-secondary)]">Cliquez sur un individu pour ouvrir son dossier dans Recherche & Archives.</p>
-                  </div>
-                  <input type="text" id="territories-places-filter" oninput="renderAnalysisTerritoriesPlaces(this.value)" placeholder="Filtrer une commune ou un nom..." class="px-3.5 py-2 rounded-[11px] bg-[var(--card-secondary)] border border-[var(--separator)] text-[12.5px] text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none w-full sm:w-64" />
+            <div id="ana-view-territories-places" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div id="territories-places-kpis" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
                 </div>
-                <div id="territories-places-list" class="space-y-2.5"></div>
+              </div>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card space-y-4">
+                  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 class="text-[15.5px] font-semibold text-[var(--text-primary)]">Communes & Paroisses recensées</h3>
+                      <p class="text-[12px] text-[var(--text-secondary)]">Cliquez sur un individu pour ouvrir son dossier dans Recherche & Archives.</p>
+                    </div>
+                    <input type="text" id="territories-places-filter" oninput="renderAnalysisTerritoriesPlaces(this.value)" placeholder="Filtrer une commune ou un nom..." class="px-3.5 py-2 rounded-[11px] bg-[var(--card-secondary)] border border-[var(--separator)] text-[12.5px] text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:outline-none w-full sm:w-64" />
+                  </div>
+                  <div id="territories-places-list" class="space-y-2.5"></div>
+                </div>
               </div>
             </div>
 
@@ -3576,29 +3584,29 @@
 
               <!-- ZONE HÉROÏQUE BLANCHE PLEINE LARGEUR SOUS LE GRAPHE -->
               <div class="ah-chart-hero-band is-hero-flush">
+                <!-- CARROUSEL FLOTTANT TRANSPARENT PLEINE LARGEUR ÉCRAN DE PILLS LIQUID GLASS -->
+                <div class="timeline-events-carousel" id="timelineEventsBar">
+                  <button type="button" onclick="jumpTimelineToEvent(1789, 'la Révolution de 1789')" id="btn-evt-1789" class="timeline-event-pill">1789 · Révolution</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1804, 'le Premier Empire (1804)')" id="btn-evt-1804" class="timeline-event-pill">1804 · Empire</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1848, 'la IIᵉ République (1848)')" id="btn-evt-1848" class="timeline-event-pill">1848 · IIᵉ République</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1870, 'la Guerre de 1870')" id="btn-evt-1870" class="timeline-event-pill">1870 · Guerre de 1870</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1889, 'l\'Exposition de 1889')" id="btn-evt-1889" class="timeline-event-pill">1889 · Tour Eiffel</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1905, 'la Loi de 1905')" id="btn-evt-1905" class="timeline-event-pill">1905 · Laïcité</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1914, 'la Première Guerre mondiale (1914)')" id="btn-evt-1914" class="timeline-event-pill">1914 · 1ʳᵉ Guerre</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1936, 'le Front populaire (1936)')" id="btn-evt-1936" class="timeline-event-pill">1936 · Congés payés</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1939, 'la Seconde Guerre mondiale (1939)')" id="btn-evt-1939" class="timeline-event-pill">1939 · 2ⁿᵈᵉ Guerre</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1945, 'la Libération (1945)')" id="btn-evt-1945" class="timeline-event-pill">1945 · Libération</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1968, 'Mai 68')" id="btn-evt-1968" class="timeline-event-pill">1968 · Mai 68</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1969, 'Apollo 11 (1969)')" id="btn-evt-1969" class="timeline-event-pill">1969 · Apollo 11</button>
+                  <button type="button" onclick="jumpTimelineToEvent(1989, 'la Chute du Mur de Berlin (1989)')" id="btn-evt-1989" class="timeline-event-pill">1989 · Mur de Berlin</button>
+                  <button type="button" onclick="jumpTimelineToEvent(2002, 'le Passage à l\'Euro (2002)')" id="btn-evt-2002" class="timeline-event-pill">2002 · Euro</button>
+                </div>
                 <div class="max-w-5xl mx-auto flex flex-col">
 
-                  <!-- GRAPHIQUE PLEINE LARGEUR + PILLS FLOTTANTES LIQUID GLASS AU-DESSUS + BADGES G14..G1 INTÉGRÉS -->
+                  <!-- GRAPHIQUE PLEINE LARGEUR + BADGES G14..G1 INTÉGRÉS -->
                   <div class="w-full flex flex-col">
                     <div id="timelineViewport" class="w-full relative overflow-hidden" style="height: calc(clamp(360px, 58vh, 540px) + var(--push-header-h)); cursor: crosshair; touch-action: none;">
-                      <!-- CARROUSEL FLOTTANT TRANSPARENT DE PILLS LIQUID GLASS -->
-                      <div class="timeline-events-carousel" id="timelineEventsBar">
-                        <button type="button" onclick="jumpTimelineToEvent(1789, 'la Révolution de 1789')" id="btn-evt-1789" class="timeline-event-pill">1789 · Révolution</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1804, 'le Premier Empire (1804)')" id="btn-evt-1804" class="timeline-event-pill">1804 · Empire</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1848, 'la IIᵉ République (1848)')" id="btn-evt-1848" class="timeline-event-pill">1848 · IIᵉ République</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1870, 'la Guerre de 1870')" id="btn-evt-1870" class="timeline-event-pill">1870 · Guerre de 1870</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1889, 'l\'Exposition de 1889')" id="btn-evt-1889" class="timeline-event-pill">1889 · Tour Eiffel</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1905, 'la Loi de 1905')" id="btn-evt-1905" class="timeline-event-pill">1905 · Laïcité</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1914, 'la Première Guerre mondiale (1914)')" id="btn-evt-1914" class="timeline-event-pill">1914 · 1ʳᵉ Guerre</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1936, 'le Front populaire (1936)')" id="btn-evt-1936" class="timeline-event-pill">1936 · Congés payés</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1939, 'la Seconde Guerre mondiale (1939)')" id="btn-evt-1939" class="timeline-event-pill">1939 · 2ⁿᵈᵉ Guerre</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1945, 'la Libération (1945)')" id="btn-evt-1945" class="timeline-event-pill">1945 · Libération</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1968, 'Mai 68')" id="btn-evt-1968" class="timeline-event-pill">1968 · Mai 68</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1969, 'Apollo 11 (1969)')" id="btn-evt-1969" class="timeline-event-pill">1969 · Apollo 11</button>
-                        <button type="button" onclick="jumpTimelineToEvent(1989, 'la Chute du Mur de Berlin (1989)')" id="btn-evt-1989" class="timeline-event-pill">1989 · Mur de Berlin</button>
-                        <button type="button" onclick="jumpTimelineToEvent(2002, 'le Passage à l\'Euro (2002)')" id="btn-evt-2002" class="timeline-event-pill">2002 · Euro</button>
-                      </div>
-                      <div id="timelineScrubCallout" class="stream-callout-lg hidden" style="top: calc(var(--push-header-h) + 50px);">
+                      <div id="timelineScrubCallout" class="stream-callout-lg hidden" style="top: calc(var(--push-header-h) + 52px);">
                         <span id="timelineScrubCalloutText">—</span>
                         <span class="stream-callout-tip" aria-hidden="true"></span>
                       </div>
@@ -3614,7 +3622,7 @@
               </div>
 
               <!-- CARTES « FAITS MARQUANTS » SOUS LA FRISE (SUR FOND GRIS GROUPÉ APPLE SANTÉ) -->
-              <div class="w-full max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-4" id="timelineHighlightsCards">
+              <div class="w-full max-w-5xl mx-auto flex flex-col gap-4" id="timelineHighlightsCards">
                 <!-- Peuplé dynamiquement par renderAnalysisTimeline() -->
               </div>
 
@@ -3701,11 +3709,11 @@
             <!-- VUE COMPLÉTUDE (APPLE FITNESS ANNEAUX D'ACTIVITÉ EN HAUT + GRAPHES DÉTAILLÉS EN DESSOUS) -->
             <div id="ana-view-completeness" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
 
-              <!-- BANDE HÉROÏQUE BLANCHE : CARROUSEL GÉNÉRATIONS + ANNEAUX D'ACTIVITÉ APPLE FORME -->
+              <!-- BANDE HÉROÏQUE BLANCHE : CARROUSEL GÉNÉRATIONS PLEINE LARGEUR + ANNEAUX D'ACTIVITÉ APPLE FORME -->
               <div class="ah-chart-hero-band">
+                <!-- CARROUSEL HORIZONTAL SCROLLABLE PLEINE LARGEUR ÉCRAN DE MINI 3-ANNEAUX PAR GÉNÉRATION -->
+                <div id="completenessGenCarousel" class="comp-gen-carousel" role="tablist" aria-label="Complétude par génération"></div>
                 <div class="max-w-4xl mx-auto flex flex-col gap-3">
-                  <!-- CARROUSEL HORIZONTAL SCROLLABLE DE MINI 3-ANNEAUX PAR GÉNÉRATION -->
-                  <div id="completenessGenCarousel" class="comp-gen-carousel" role="tablist" aria-label="Complétude par génération"></div>
 
                   <div class="flex flex-col md:flex-row items-center justify-center gap-6 md:gap-10 py-1">
                     <div class="shrink-0 flex items-center justify-center">
@@ -3747,31 +3755,35 @@
 
             </div>
 
-            <!-- VUE SAISONS & CONCEPTIONS (PLEINE LARGEUR, BANDE BLANCHE SOUS LE GRAPHE PRINCIPAL) -->
-            <div id="ana-view-seasons" class="ana-subview hidden flex flex-col gap-4 w-full pb-4">
+            <!-- VUE SAISONS & CONCEPTIONS (PLEINE LARGEUR, BANDE BLANCHE SOUS LE GRAPHE PRINCIPAL + CARTE MENSUELLE + TOGGLE FLOTTANT BAS-DROITE) -->
+            <div id="ana-view-seasons" class="ana-subview hidden flex flex-col gap-4 w-full pb-20">
 
-              <!-- AFFICHAGE 1 : GRAPHE MENSUEL APPLE FORME (12 MOIS, FOND BLANC PLEINE LARGEUR) -->
-              <div id="seasonMonthContainer" class="hidden ah-chart-hero-band min-h-[62vh] flex flex-col justify-center">
-                <div id="fullHeatGrid" class="flex-1 min-h-0 flex flex-col justify-center w-full max-w-3xl mx-auto"></div>
-              </div>
-
-              <!-- AFFICHAGE 2 : HEATMAP 365 JOURS (BANDE BLANCHE) + TOP 10 + COURBE LISSÉE (SUR FOND GRIS) -->
-              <div id="seasonDayContainer" class="flex flex-col gap-4">
+              <!-- HEATMAP 365 JOURS (BANDE BLANCHE) + RÉPARTITION MENSUELLE + TOP 10 + COURBE LISSÉE (SUR FOND GRIS) -->
+              <div id="seasonDayContainer" class="flex flex-col gap-4" style="transition: opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1), transform 0.26s cubic-bezier(0.32, 0.72, 0, 1);">
                 <div class="ah-chart-hero-band">
                   <div class="max-w-4xl mx-auto flex flex-col gap-3">
-                    <div id="season365Matrix" class="w-full" style="height: clamp(290px, 50vh, 440px);"></div>
-                    <!-- INSPECTEUR DU JOUR SÉLECTIONNÉ -->
-                    <div class="inspector-bar shrink-0 !mt-0 !py-2.5 !px-3.5" id="seasonDayInspector">
-                      <div class="min-w-0">
-                        <strong id="seasonDayInspectorTitle" class="text-[13px] text-[var(--text-primary)]">—</strong>
-                        <div id="seasonDayInspectorDesc" class="text-[11.5px] text-[var(--text-secondary)] truncate">—</div>
-                      </div>
+                    <!-- BLOC KPI 3 LIGNES APPLE HEALTH (TOTAL / X NAISSANCES / DATE) -->
+                    <div class="flex flex-col gap-0.5 pt-0.5">
+                      <div style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Total</div>
+                      <div id="seasonHeroCountKpi" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--text-primary);">—</div>
+                      <div id="seasonHeroDateKpi" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-secondary);">—</div>
                     </div>
+
+                    <div id="season365Matrix" class="w-full" style="height: clamp(280px, 48vh, 420px);"></div>
                   </div>
                 </div>
 
                 <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
-                  <!-- GRAPHE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) -->
+                  <!-- CARTE 1 : RÉPARTITION PAR MOIS (BAR GRAPH APPLE FORME) -->
+                  <div class="stage-card">
+                    <div class="ah-card-head !mb-2">
+                      <span class="ah-card-title" style="color: var(--af-pink);" id="seasonMonthCardTitle">Répartition par mois</span>
+                      <p class="ah-card-desc" id="seasonMonthCardDesc">—</p>
+                    </div>
+                    <div id="fullHeatGrid" class="w-full"></div>
+                  </div>
+
+                  <!-- CARTE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) -->
                   <div class="stage-card">
                     <div class="ah-card-head">
                       <span class="ah-card-title" style="color: var(--c-demo-1);" id="seasonTopDaysTitle">Jours records</span>
@@ -3780,7 +3792,7 @@
                     <div id="seasonTopDaysChart" class="space-y-2.5"></div>
                   </div>
 
-                  <!-- GRAPHE 3 : TENDANCE ANNUELLE LISSÉE PAR SEMAINE (LINE CHART) -->
+                  <!-- CARTE 3 : TENDANCE ANNUELLE LISSÉE PAR SEMAINE (LINE CHART) -->
                   <div class="stage-card">
                     <div class="ah-card-head">
                       <span class="ah-card-title" style="color: var(--c-demo-1);" id="seasonTrendTitle">Tendance annuelle</span>
@@ -3792,127 +3804,41 @@
                   </div>
                 </div>
               </div>
-
-              <!-- BARRE DE COMMUTATION LIQUID GLASS IOS 27 FLOTTANTE EN BAS DE PAGE (ICÔNES SF SYMBOLS) -->
-              <div class="sticky bottom-2 z-20 flex items-center justify-center flex-wrap gap-3 shrink-0 pt-1" style="padding-bottom: env(safe-area-inset-bottom, 0px);">
-                <div class="liquid-glass-toggle is-icon-only" role="tablist" aria-label="Type d'événement">
-                  <button type="button" id="btn-season-type-birth" class="active" onclick="setSeasonType('birth')" title="Naissances" aria-label="Naissances">
-                    <span class="sf-icon-stack" aria-hidden="true">
-                      <!-- SF Symbol: birthday.cake (outline) -->
-                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M10 3.2c.9 1.1 1.2 1.8 1.2 2.4a1.2 1.2 0 1 1-2.4 0c0-.6.3-1.3 1.2-2.4Z"/>
-                        <path d="M10 6.8v2.2"/>
-                        <rect x="3.5" y="9" width="13" height="7.5" rx="2.2"/>
-                        <path d="M3.5 12.6c1.1.8 2.2.8 3.25 0s2.15-.8 3.25 0 2.2.8 3.25 0 2.15-.8 3.25 0"/>
-                      </svg>
-                      <!-- SF Symbol: birthday.cake.fill -->
-                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
-                        <path d="M10 2.7c1.05 1.25 1.45 2.05 1.45 2.8a1.45 1.45 0 1 1-2.9 0c0-.75.4-1.55 1.45-2.8Z"/>
-                        <rect x="9.25" y="6.6" width="1.5" height="2.4" rx="0.75"/>
-                        <path d="M5.6 8.8h8.8A2.4 2.4 0 0 1 16.8 11.2v.65c-.9-.5-1.85-.45-2.75.15-.95.62-1.85.62-2.8 0-.82-.54-1.68-.54-2.5 0-.95.62-1.85.62-2.8 0-.9-.6-1.85-.65-2.75-.15v-.65A2.4 2.4 0 0 1 5.6 8.8Zm-2.4 4.35c.95.6 2 .62 2.95 0 .75-.5 1.45-.5 2.2 0 1.05.68 2.25.68 3.3 0 .75-.5 1.45-.5 2.2 0 .95.62 2 .6 2.95 0v1.65A2.4 2.4 0 0 1 14.4 17.2H5.6a2.4 2.4 0 0 1-2.4-2.4v-1.65Z"/>
-                      </svg>
-                    </span>
-                  </button>
-                  <button type="button" id="btn-season-type-conception" onclick="setSeasonType('conception')" title="Conceptions" aria-label="Conceptions">
-                    <span class="sf-icon-stack" aria-hidden="true">
-                      <!-- SF Symbol: heart (outline) -->
-                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M10 16.7S3.2 12.6 3.2 7.65A3.75 3.75 0 0 1 6.95 3.9c1.38 0 2.52.72 3.05 1.82.53-1.1 1.67-1.82 3.05-1.82a3.75 3.75 0 0 1 3.75 3.75c0 4.95-6.8 9.05-6.8 9.05Z"/>
-                      </svg>
-                      <!-- SF Symbol: heart.fill -->
-                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
-                        <path d="M10 17.1c-.28 0-.56-.09-.82-.25C7.9 16.05 2.7 12.5 2.7 7.6a4.25 4.25 0 0 1 4.25-4.25c1.27 0 2.38.57 3.05 1.48.67-.91 1.78-1.48 3.05-1.48a4.25 4.25 0 0 1 4.25 4.25c0 4.9-5.2 8.45-6.48 9.25-.26.16-.54.25-.82.25Z"/>
-                      </svg>
-                    </span>
-                  </button>
-                </div>
-
-                <div class="liquid-glass-toggle is-icon-only" role="tablist" aria-label="Échelle">
-                  <button type="button" id="btn-season-scale-day" class="active" onclick="setSeasonScale('day')" title="Jours" aria-label="Jours">
-                    <span class="sf-icon-stack" aria-hidden="true">
-                      <!-- SF Symbol: square.grid.3x3 (outline) -->
-                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round">
-                        <rect x="2.8" y="2.8" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="8.2" y="2.8" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="13.6" y="2.8" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="2.8" y="8.2" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="8.2" y="8.2" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="13.6" y="8.2" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="2.8" y="13.6" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="8.2" y="13.6" width="3.6" height="3.6" rx="0.9"/>
-                        <rect x="13.6" y="13.6" width="3.6" height="3.6" rx="0.9"/>
-                      </svg>
-                      <!-- SF Symbol: square.grid.3x3.fill -->
-                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
-                        <rect x="2.4" y="2.4" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="7.9" y="2.4" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="13.4" y="2.4" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="2.4" y="7.9" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="7.9" y="7.9" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="13.4" y="7.9" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="2.4" y="13.4" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="7.9" y="13.4" width="4.2" height="4.2" rx="1.15"/>
-                        <rect x="13.4" y="13.4" width="4.2" height="4.2" rx="1.15"/>
-                      </svg>
-                    </span>
-                  </button>
-                  <button type="button" id="btn-season-scale-month" onclick="setSeasonScale('month')" title="Mois" aria-label="Mois">
-                    <span class="sf-icon-stack" aria-hidden="true">
-                      <!-- SF Symbol: square.grid.2x2 (outline) -->
-                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
-                        <rect x="3" y="3" width="5.8" height="5.8" rx="1.5"/>
-                        <rect x="11.2" y="3" width="5.8" height="5.8" rx="1.5"/>
-                        <rect x="3" y="11.2" width="5.8" height="5.8" rx="1.5"/>
-                        <rect x="11.2" y="11.2" width="5.8" height="5.8" rx="1.5"/>
-                      </svg>
-                      <!-- SF Symbol: square.grid.2x2.fill -->
-                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
-                        <rect x="2.6" y="2.6" width="6.5" height="6.5" rx="1.8"/>
-                        <rect x="10.9" y="2.6" width="6.5" height="6.5" rx="1.8"/>
-                        <rect x="2.6" y="10.9" width="6.5" height="6.5" rx="1.8"/>
-                        <rect x="10.9" y="10.9" width="6.5" height="6.5" rx="1.8"/>
-                      </svg>
-                    </span>
-                  </button>
-                </div>
-              </div>
             </div>
 
-            <!-- VUE PRÉNOMS & PATRONYMES -->
-            <div id="ana-view-names" class="ana-subview hidden space-y-4">
-
-              <!-- CONTRÔLE SEGMENTÉ LIQUID GLASS IOS 27 APPLE HIG -->
-              <div class="liquid-glass-toggle" role="tablist" aria-label="Mode Prénoms ou Patronymes">
-                <button type="button" id="btn-name-first" class="active" onclick="setNameMode('first')">Prénoms transmis</button>
-                <button type="button" id="btn-name-last" onclick="setNameMode('last')">Patronymes</button>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-soc-3);" id="namesDetailCategory">Top des prénoms</span>
-                  <p class="ah-card-desc" id="namesDetailHeadline">Top des prénoms les plus transmis dans la lignée</p>
+            <!-- VUE PRÉNOMS & PATRONYMES (BANDE HÉROÏQUE APPLE HEALTH + SEGMENTÉ IOS 27) -->
+            <div id="ana-view-names" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-4">
+                  <div class="map-steps-segmented" style="grid-template-columns: repeat(2, minmax(0, 1fr));" role="tablist" aria-label="Mode Prénoms ou Patronymes">
+                    <div class="map-steps-thumb" id="namesSegThumb" style="width: calc((100% - 6px) / 2); transform: translateX(0%);" aria-hidden="true"></div>
+                    <button type="button" id="btn-name-first" class="map-steps-seg-btn active" onclick="setNameMode('first')">Prénoms transmis</button>
+                    <button type="button" id="btn-name-last" class="map-steps-seg-btn" onclick="setNameMode('last')">Patronymes</button>
+                  </div>
+                  <div id="fullNamesBars" class="space-y-3"></div>
                 </div>
-                <div id="fullNamesBars" class="space-y-3 pt-1"></div>
               </div>
             </div>
 
           
 
-            <!-- VUE 6 : ÂGE AU PREMIER ENFANT (DUMBBELL RANGE CHART PLEINE HAUTEUR + RECORDS À DROITE) -->
-            <div id="ana-view-parenthood" class="ana-subview hidden flex-1 min-h-0 flex flex-col">
-              <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0">
-                <div class="stage-card lg:col-span-8 flex flex-col min-h-0">
-                  <div class="ah-card-head shrink-0">
-                    <span class="ah-card-title" style="color: var(--c-demo-2);">Écart générationnel</span>
-                    <p class="ah-card-desc" id="parenthoodHeadline">Évolution de l'âge au premier enfant selon les générations</p>
+            <!-- VUE 6 : ÂGE AU PREMIER ENFANT (BANDE HÉROÏQUE BAR GRAPH GÉNÉRATION/ÂGE + RECORDS SOUS LE GRAPHE) -->
+            <div id="ana-view-parenthood" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5 pt-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Moyenne par génération</div>
+                    <div id="parenthoodHeroKpi" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--c-demo-2);">—</div>
+                    <p class="ah-card-desc !mb-0" id="parenthoodHeadline">Évolution de l'âge au premier enfant selon les générations</p>
                   </div>
-                  <div class="svg-viewport flex-1 min-h-0" style="height: auto; cursor: default;">
-                    <svg id="fullDumbbellSvg" width="100%" height="100%" viewBox="0 0 560 420" preserveAspectRatio="xMidYMid meet"></svg>
+                  <div class="w-full">
+                    <svg id="fullDumbbellSvg" width="100%" viewBox="0 0 420 220" style="display: block; width: 100%; height: auto; max-height: 260px;" preserveAspectRatio="xMidYMid meet"></svg>
                   </div>
-                  <p class="text-[11.5px] text-[var(--text-secondary)] mt-2 shrink-0">Chaque segment relie l'ancêtre le plus jeune et le plus âgé à la naissance de leur premier enfant dans cette génération.</p>
                 </div>
+              </div>
 
-                <div class="stage-card lg:col-span-4 flex flex-col justify-start min-h-0 overflow-y-auto">
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
                   <div class="ah-card-head">
                     <span class="ah-card-title" style="color: var(--c-demo-2);">Records de parentalité</span>
                     <p class="ah-card-desc">Extrêmes et moyenne de votre arbre</p>
@@ -3922,271 +3848,323 @@
               </div>
             </div>
 
-            <!-- VUE 7 : MÉTIERS & ACTIVITÉS (IOS STORAGE PROPORTION BAR) -->
-            <div id="ana-view-occupations" class="ana-subview hidden space-y-4">
-
-              <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
-                <button class="pill-btn active cursor-pointer" onclick="setOccPeriod('all', this)">Toutes époques</button>
-                <button class="pill-btn cursor-pointer" onclick="setOccPeriod('1800', this)">XIXe siècle</button>
-                <button class="pill-btn cursor-pointer" onclick="setOccPeriod('1900', this)">XXe siècle</button>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-soc-1);">Répartition des professions</span>
-                  <p class="ah-card-desc" id="occHeadline">Majorité rurale et agricole avant 1914</p>
-                </div>
-                <div class="storage-bar" id="fullOccBar"></div>
-                <div id="occLegendList" class="mt-4 space-y-1"></div>
-              </div>
-            </div>
-
-            <!-- VUE 8 : SIGNATURES & ALPHABÉTISATION -->
-            <div id="ana-view-literacy" class="ana-subview hidden space-y-4">
-
-              <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
-                <button class="pill-btn active cursor-pointer" onclick="setLitFilter('all', this)">Tous</button>
-                <button class="pill-btn cursor-pointer" onclick="setLitFilter('men', this)">Hommes</button>
-                <button class="pill-btn cursor-pointer" onclick="setLitFilter('women', this)">Femmes</button>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-soc-2);">Signatures dans les actes</span>
-                  <p class="ah-card-desc"><span id="literacyGenRangeLabel">Toutes générations</span> · Progression des signatures dans les registres</p>
-                </div>
-                <div class="svg-viewport" style="height: 240px; cursor: default;">
-                  <svg id="literacyChartSvg" width="100%" height="240" viewBox="0 0 460 240"></svg>
-                </div>
-                <p class="text-[11.5px] text-[var(--text-secondary)] mt-2">Basé sur les mentions « ont signé » vs « ont déclaré ne savoir signer » dans les actes de mariage et de naissance.</p>
-              </div>
-            </div>
-
-            <!-- VUE 9 : LONGÉVITÉ & CAUSES DE DÉCÈS -->
-            <div id="ana-view-longevity" class="ana-subview hidden space-y-4">
-
-              <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
-                <button class="pill-btn active cursor-pointer" onclick="renderAnalysisLongevity('all', this)">Toutes époques</button>
-                <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('19c', this)">XIXe siècle</button>
-                <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('20c', this)">XXe siècle</button>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-hlth-1);">Âges au décès</span>
-                  <p class="ah-card-desc" id="longTakeaway">Isoler la mortalité infantile révèle une espérance adulte de 69,4 ans.</p>
-                </div>
-                <div class="svg-viewport" style="height: 220px; cursor: default;">
-                  <svg id="longChart" width="100%" height="220" viewBox="0 0 400 220"></svg>
+            <!-- VUE 7 : MÉTIERS & ACTIVITÉS (BANDE HÉROÏQUE BARRES HORIZONTALES + SEGMENTÉ IOS 27) -->
+            <div id="ana-view-occupations" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-4">
+                  <div class="map-steps-segmented" id="occEraSegmented" role="tablist" aria-label="Époque des métiers">
+                    <div class="map-steps-thumb" id="occSegThumb" aria-hidden="true"></div>
+                    <!-- Peuplé dynamiquement avec toutes les époques par renderAnalysisOccupations() -->
+                  </div>
+                  <div id="fullOccBar" class="space-y-2.5"></div>
                 </div>
               </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-hlth-1);">Tranches de vie</span>
-                  <p class="ah-card-desc">Répartition constatée dans votre arbre</p>
-                </div>
-                <div id="longevityCausesList"></div>
-              </div>
-            </div>
-
-            <!-- VUE 10 : INDICE DE SÉDENTARITÉ -->
-            <div id="ana-view-sedentarity" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-orig-4);">Distance entre lieux de vie</span>
-                  <p class="ah-card-desc" id="sedHeadline">Rayon géographique moyen calculé depuis vos lieux d'actes.</p>
-                </div>
-                <div class="svg-viewport" style="height: 220px; cursor: default;">
-                  <svg id="sedChart" width="100%" height="220" viewBox="0 0 420 220"></svg>
-                </div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-orig-4);">Rayon par génération</span>
-                  <p class="ah-card-desc">Mobilité moyenne Naissance → Décès</p>
-                </div>
-                <div id="sedGenList"></div>
-              </div>
-            </div>
-
-            <!-- VUE 11 : PYRAMIDE DES FRATRIES -->
-            <div id="ana-view-siblings" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-demo-3);">Enfants par couple</span>
-                  <p class="ah-card-desc" id="sibHeadline">Taille moyenne des fratries calculée depuis votre arbre.</p>
-                </div>
-                <div class="svg-viewport" style="height: 280px; cursor: default;">
-                  <svg id="sibChart" width="100%" height="280" viewBox="0 0 860 280"></svg>
-                </div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-demo-3);">Rang & record familial</span>
-                  <p class="ah-card-desc">Synthèse des fratries recensées</p>
-                </div>
-                <div id="sibStatsList"></div>
-              </div>
-            </div>
-
-            <!-- VUE 12 : FIABILITÉ DES SOURCES -->
-            <div id="ana-view-sources" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-3);">Qualité documentaire</span>
-                  <p class="ah-card-desc" id="sourcesHeadline">Répartition des niveaux de preuve sur vos événements.</p>
-                </div>
-                <div class="flex items-center flex-wrap gap-4 text-[12px] pt-1">
-                  <span style="color:var(--green);font-weight:600;">● Preuve directe (100%)</span>
-                  <span style="color:var(--amber);font-weight:600;">● Preuve indirecte (70%)</span>
-                  <span style="color:var(--pink);font-weight:600;">● Hypothèse / Non sourcé (30%)</span>
-                </div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-3);">Fiches sourcées</span>
-                  <p class="ah-card-desc">Niveau de preuve par individu</p>
-                </div>
-                <div id="sourceList" class="space-y-3"></div>
-              </div>
-            </div>
-
-            <!-- VUE 13 : DUEL DES LIGNÉES -->
-            <div id="ana-view-lineages" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-1);">Duel des lignées</span>
-                  <p class="ah-card-desc" id="duelHeadline">Branche Paternelle vs Branche Maternelle</p>
-                </div>
-                <div class="legend-row mb-3">
-                  <span><i class="dot" style="background:var(--blue)"></i>Branche Paternelle</span>
-                  <span><i class="dot" style="background:var(--amber)"></i>Branche Maternelle</span>
-                </div>
-                <div id="duelContainer"></div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-1);">Vitesse de renouvellement</span>
-                  <p class="ah-card-desc"><span id="renewalRangeLabel">—</span> · <span id="renewalHeadline">Comparaison des années moyennes de naissance par génération.</span></p>
-                </div>
-                <div class="svg-viewport" style="height: 160px; cursor: default;">
-                  <svg id="renewalSvg" width="100%" height="160" viewBox="0 0 420 160"></svg>
-                </div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-1);">Endogamie géographique</span>
-                  <p class="ah-card-desc" id="endogamyHeadline">Proximité géographique des conjoints dans votre arbre.</p>
-                </div>
-                <div class="stacked-bar" id="endogamyBar"></div>
-                <div class="text-[12px] text-[var(--text-secondary)] pt-1" id="endogamyLegend"></div>
-              </div>
-            </div>
-
-            <!-- VUE 14 : DÉMOGRAPHIE & SOCIOLOGIE -->
-            <div id="ana-view-demo" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-demo-4);">Saisonnalité des mariages</span>
-                  <p class="ah-card-desc" id="marriageMonthHeadline">Répartition mensuelle des mariages enregistrés dans votre arbre.</p>
-                </div>
-                <div class="svg-viewport" style="height: 160px; cursor: default;">
-                  <svg id="marriageMonthSvg" width="100%" height="160" viewBox="0 0 420 160"></svg>
-                </div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-demo-4);">Unions & écarts d'âge</span>
-                  <p class="ah-card-desc">Remariages et écarts constatés entre conjoints</p>
-                </div>
-                <div id="demoUnionsList"></div>
-              </div>
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-demo-4);">Mobilité socio-professionnelle</span>
-                  <p class="ah-card-desc" id="mobilityHeadline">Évolution des secteurs professionnels à travers les générations.</p>
-                </div>
-                <div class="svg-viewport" style="height: 160px; cursor: default;">
-                  <svg id="mobilitySvg" width="100%" height="160" viewBox="0 0 420 160"></svg>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-soc-1);">Détail par secteur</span>
+                    <p class="ah-card-desc">Métiers recensés dans votre arbre</p>
+                  </div>
+                  <div id="occLegendList" class="space-y-1"></div>
                 </div>
               </div>
             </div>
 
-            <!-- VUE 15 : HISTOIRE, CONFLITS & EXODE -->
-            <div id="ana-view-history" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-hlth-2);">Impact des conflits</span>
-                  <p class="ah-card-desc" id="warHeadline">Hommes en âge d'être mobilisés (18–45 ans) recensés dans l'arbre.</p>
+            <!-- VUE 8 : SIGNATURES & ÉPOQUES (BARRES EMPILÉES 100 % + COURBE H/F + 3 CARTES INSIGHTS) -->
+            <div id="ana-view-literacy" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="map-steps-segmented" style="grid-template-columns: repeat(2, minmax(0, 1fr));" role="tablist" aria-label="Découpage temporel">
+                    <div class="map-steps-thumb" id="litSegThumb" style="width: calc((100% - 6px) / 2); transform: translateX(0%);" aria-hidden="true"></div>
+                    <button type="button" id="btn-lit-gen" class="map-steps-seg-btn active" onclick="setLitFilter('gen', this)">Générations</button>
+                    <button type="button" id="btn-lit-era" class="map-steps-seg-btn" onclick="setLitFilter('era', this)">Siècles</button>
+                  </div>
+                  <div class="w-full">
+                    <svg id="literacyChartSvg" width="100%" viewBox="0 0 420 215" style="display: block; width: 100%; height: auto; max-height: 250px;"></svg>
+                  </div>
+                  <!-- LÉGENDE 3 ÉTATS -->
+                  <div class="w-full flex items-center justify-between gap-2 pt-0.5" style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11.5px; font-weight: 500; color: var(--text-secondary);">
+                    <span class="inline-flex items-center gap-1.5"><span style="width: 8px; height: 8px; border-radius: 9999px; background: var(--blue);"></span>Sait signer</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="width: 8px; height: 8px; border-radius: 9999px; background: #FF6B4A;"></span>Ne sait signer</span>
+                    <span class="inline-flex items-center gap-1.5"><span style="width: 8px; height: 8px; border-radius: 9999px; background: rgba(120, 120, 128, 0.24);"></span>Non renseigné</span>
+                  </div>
                 </div>
-                <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start mb-3" id="warSeg">
-                  <button class="pill-btn active cursor-pointer" onclick="selectWar('1914', this)">1914–1918</button>
-                  <button class="pill-btn cursor-pointer" onclick="selectWar('1870', this)">Guerre 1870</button>
-                  <button class="pill-btn cursor-pointer" onclick="selectWar('1939', this)">1939–1945</button>
-                </div>
-                <div id="warDetailBox"></div>
               </div>
 
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-hlth-2);">Crises sanitaires</span>
-                  <p class="ah-card-desc">Mortalité lors des grandes épidémies historiques</p>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <!-- COURBE COMPARATIVE HOMMES / FEMMES -->
+                <div class="stage-card">
+                  <div class="ah-card-head !mb-2">
+                    <span class="ah-card-title" style="color: var(--blue);">Comparatif Hommes / Femmes</span>
+                    <p class="ah-card-desc" id="literacyCurveHeadline">Évolution comparée de l'alphabétisation selon le sexe</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="literacyGenderCurveSvg" width="100%" viewBox="0 0 420 190" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                  </div>
                 </div>
-                <div id="sanitaryCrisesList"></div>
+
+                <!-- 3 CARTES INSIGHTS -->
+                <div class="w-full grid grid-cols-1 md:grid-cols-3 gap-4" id="literacyInsightCards"></div>
+              </div>
+            </div>
+
+            <!-- VUE 9 : LONGÉVITÉ & CAUSES DE DÉCÈS (BANDE HÉROÏQUE) -->
+            <div id="ana-view-longevity" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
+                    <button class="pill-btn active cursor-pointer" onclick="renderAnalysisLongevity('all', this)">Toutes époques</button>
+                    <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('19c', this)">XIXe siècle</button>
+                    <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('20c', this)">XXe siècle</button>
+                  </div>
+                  <div class="flex flex-col gap-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-hlth-1);">Âges au décès</div>
+                    <p class="ah-card-desc !mb-0" id="longTakeaway">Isoler la mortalité infantile révèle une espérance adulte de 69,4 ans.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="longChart" width="100%" viewBox="0 0 400 220" style="display: block; width: 100%; height: auto; max-height: 240px;"></svg>
+                  </div>
+                </div>
               </div>
 
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-hlth-2);">Rural vs Urbain</span>
-                  <p class="ah-card-desc" id="ruralUrbanHeadline">Évolution entre communes rurales et centres urbains dans votre arbre.</p>
-                </div>
-                <div class="svg-viewport" style="height: 150px; cursor: default;">
-                  <svg id="ruralUrbanSvg" width="100%" height="150" viewBox="0 0 420 150"></svg>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-hlth-1);">Tranches de vie</span>
+                    <p class="ah-card-desc">Répartition constatée dans votre arbre</p>
+                  </div>
+                  <div id="longevityCausesList"></div>
                 </div>
               </div>
             </div>
 
-            <!-- VUE 16 : BENCHMARK NATIONAL INED -->
-            <div id="ana-view-benchmark" class="ana-subview hidden space-y-4">
-
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-2);">Famille vs Moyenne France</span>
-                  <p class="ah-card-desc" id="benchTakeaway">Comparatif calculé à partir de votre arbre face aux moyennes INED/INSEE.</p>
-                </div>
-                <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start mb-3">
-                  <button class="pill-btn active cursor-pointer" onclick="renderBenchmark('life', this)">Espérance de vie</button>
-                  <button class="pill-btn cursor-pointer" onclick="renderBenchmark('kids', this)">Enfants / couple</button>
-                </div>
-                <div class="svg-viewport" style="height: 260px; cursor: default;">
-                  <svg id="benchSvg" width="100%" height="260" viewBox="0 0 860 260"></svg>
-                </div>
-                <div class="legend-row mt-2">
-                  <span><i class="dot" style="background:var(--blue)"></i>Votre arbre</span>
-                  <span><i class="dot" style="background:var(--text-tertiary)"></i>Moyenne France (INED/INSEE)</span>
+            <!-- VUE 10 : INDICE DE SÉDENTARITÉ (BANDE HÉROÏQUE) -->
+            <div id="ana-view-sedentarity" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-orig-4);">Distance entre lieux de vie</div>
+                    <p class="ah-card-desc !mb-0" id="sedHeadline">Rayon géographique moyen calculé depuis vos lieux d'actes.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="sedChart" width="100%" viewBox="0 0 420 220" style="display: block; width: 100%; height: auto; max-height: 240px;"></svg>
+                  </div>
                 </div>
               </div>
 
-              <div class="stage-card">
-                <div class="ah-card-head">
-                  <span class="ah-card-title" style="color: var(--c-cmp-2);">Tradition des prénoms</span>
-                  <p class="ah-card-desc">Transmission familiale dans votre arbre</p>
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-orig-4);">Rayon par génération</span>
+                    <p class="ah-card-desc">Mobilité moyenne Naissance → Décès</p>
+                  </div>
+                  <div id="sedGenList"></div>
                 </div>
-                <div id="benchNamesList"></div>
+              </div>
+            </div>
+
+            <!-- VUE 11 : PYRAMIDE DES FRATRIES (BANDE HÉROÏQUE APPLE HIG IOS 27) -->
+            <div id="ana-view-siblings" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5 pt-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Moyenne d'enfants par couple</div>
+                    <div id="sibHeroKpi" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--c-demo-3);">—</div>
+                    <p class="ah-card-desc !mb-0" id="sibHeadline">Taille moyenne des fratries calculée depuis votre arbre.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="sibChart" width="100%" viewBox="0 0 420 220" style="display: block; width: 100%; height: auto; max-height: 260px;" preserveAspectRatio="xMidYMid meet"></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-demo-3);">Rang & record familial</span>
+                    <p class="ah-card-desc">Synthèse des fratries recensées</p>
+                  </div>
+                  <div id="sibStatsList"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VUE 12 : FIABILITÉ DES SOURCES (BANDE HÉROÏQUE) -->
+            <div id="ana-view-sources" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-2.5">
+                  <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-cmp-3);">Qualité documentaire</div>
+                  <p class="ah-card-desc !mb-0" id="sourcesHeadline">Répartition des niveaux de preuve sur vos événements.</p>
+                  <div class="flex items-center flex-wrap gap-4 text-[12px] pt-1">
+                    <span style="color:var(--green);font-weight:600;">● Preuve directe (100%)</span>
+                    <span style="color:var(--amber);font-weight:600;">● Preuve indirecte (70%)</span>
+                    <span style="color:var(--pink);font-weight:600;">● Hypothèse / Non sourcé (30%)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-cmp-3);">Fiches sourcées</span>
+                    <p class="ah-card-desc">Niveau de preuve par individu</p>
+                  </div>
+                  <div id="sourceList" class="space-y-3"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VUE 13 : DUEL DES LIGNÉES (BANDE HÉROÏQUE) -->
+            <div id="ana-view-lineages" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-cmp-1);">Duel des lignées</div>
+                    <p class="ah-card-desc !mb-0" id="duelHeadline">Branche Paternelle vs Branche Maternelle</p>
+                  </div>
+                  <div class="legend-row">
+                    <span><i class="dot" style="background:var(--blue)"></i>Branche Paternelle</span>
+                    <span><i class="dot" style="background:var(--amber)"></i>Branche Maternelle</span>
+                  </div>
+                  <div id="duelContainer"></div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-cmp-1);">Vitesse de renouvellement</span>
+                    <p class="ah-card-desc"><span id="renewalRangeLabel">—</span> · <span id="renewalHeadline">Comparaison des années moyennes de naissance par génération.</span></p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="renewalSvg" width="100%" viewBox="0 0 420 160" style="display: block; width: 100%; height: auto; max-height: 190px;"></svg>
+                  </div>
+                </div>
+
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-cmp-1);">Endogamie géographique</span>
+                    <p class="ah-card-desc" id="endogamyHeadline">Proximité géographique des conjoints dans votre arbre.</p>
+                  </div>
+                  <div class="stacked-bar" id="endogamyBar"></div>
+                  <div class="text-[12px] text-[var(--text-secondary)] pt-1" id="endogamyLegend"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VUE 14 : DÉMOGRAPHIE & UNIONS (BANDE HÉROÏQUE SAISONNALITÉ DES MARIAGES + CARTES) -->
+            <div id="ana-view-demo" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5 pt-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Saisonnalité des mariages</div>
+                    <p class="ah-card-desc !mb-0" id="marriageMonthHeadline">Répartition mensuelle des mariages enregistrés dans votre arbre.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="marriageMonthSvg" width="100%" viewBox="0 0 420 180" style="display: block; width: 100%; height: auto; max-height: 220px;" preserveAspectRatio="xMidYMid meet"></svg>
+                  </div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <!-- CARTE 1 : GRAPHE SCHÉMATIQUE UNIONS & ÉCARTS D'ÂGE (AXE X = ANNÉE, AXE Y = ÂGE) -->
+                <div class="stage-card">
+                  <div class="ah-card-head !mb-2">
+                    <span class="ah-card-title" style="color: var(--c-demo-4);">Unions & écarts d'âge</span>
+                    <p class="ah-card-desc" id="demoAgeGapHeadline">Âge des époux à l'union au fil du temps</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="demoAgeGapSvg" width="100%" viewBox="0 0 420 190" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                  </div>
+                </div>
+
+                <!-- CARTE 2 : POURCENTAGE DE REMARIAGE -->
+                <div class="stage-card" id="demoRemarriageCard"></div>
+
+                <!-- CARTES 3 & 4 : MARIAGE LE PLUS LONG & MARIAGE LE PLUS COURT -->
+                <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4" id="demoMarriageDurationCards"></div>
+
+                <!-- CARTE 5 : MOBILITÉ SOCIO-PROFESSIONNELLE -->
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-demo-4);">Mobilité socio-professionnelle</span>
+                    <p class="ah-card-desc" id="mobilityHeadline">Évolution des secteurs professionnels à travers les générations.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="mobilitySvg" width="100%" viewBox="0 0 420 160" style="display: block; width: 100%; height: auto; max-height: 190px;"></svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VUE 15 : HISTOIRE, CONFLITS & EXODE (BANDE HÉROÏQUE) -->
+            <div id="ana-view-history" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-hlth-2);">Impact des conflits</div>
+                    <p class="ah-card-desc !mb-0" id="warHeadline">Hommes en âge d'être mobilisés (18–45 ans) recensés dans l'arbre.</p>
+                  </div>
+                  <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start" id="warSeg">
+                    <button class="pill-btn active cursor-pointer" onclick="selectWar('1914', this)">1914–1918</button>
+                    <button class="pill-btn cursor-pointer" onclick="selectWar('1870', this)">Guerre 1870</button>
+                    <button class="pill-btn cursor-pointer" onclick="selectWar('1939', this)">1939–1945</button>
+                  </div>
+                  <div id="warDetailBox"></div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-hlth-2);">Crises sanitaires</span>
+                    <p class="ah-card-desc">Mortalité lors des grandes épidémies historiques</p>
+                  </div>
+                  <div id="sanitaryCrisesList"></div>
+                </div>
+
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-hlth-2);">Rural vs Urbain</span>
+                    <p class="ah-card-desc" id="ruralUrbanHeadline">Évolution entre communes rurales et centres urbains dans votre arbre.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="ruralUrbanSvg" width="100%" viewBox="0 0 420 150" style="display: block; width: 100%; height: auto; max-height: 180px;"></svg>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- VUE 16 : BENCHMARK NATIONAL INED (BANDE HÉROÏQUE) -->
+            <div id="ana-view-benchmark" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
+              <div class="ah-chart-hero-band">
+                <div class="max-w-4xl mx-auto flex flex-col gap-3">
+                  <div class="flex flex-col gap-0.5">
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-cmp-2);">Famille vs Moyenne France</div>
+                    <p class="ah-card-desc !mb-0" id="benchTakeaway">Comparatif calculé à partir de votre arbre face aux moyennes INED/INSEE.</p>
+                  </div>
+                  <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
+                    <button class="pill-btn active cursor-pointer" onclick="renderBenchmark('life', this)">Espérance de vie</button>
+                    <button class="pill-btn cursor-pointer" onclick="renderBenchmark('kids', this)">Enfants / couple</button>
+                  </div>
+                  <div class="w-full">
+                    <svg id="benchSvg" width="100%" viewBox="0 0 860 260" style="display: block; width: 100%; height: auto; max-height: 260px;"></svg>
+                  </div>
+                  <div class="legend-row">
+                    <span><i class="dot" style="background:var(--blue)"></i>Votre arbre</span>
+                    <span><i class="dot" style="background:var(--text-tertiary)"></i>Moyenne France (INED/INSEE)</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head">
+                    <span class="ah-card-title" style="color: var(--c-cmp-2);">Tradition des prénoms</span>
+                    <p class="ah-card-desc">Transmission familiale dans votre arbre</p>
+                  </div>
+                  <div id="benchNamesList"></div>
+                </div>
               </div>
             </div>
 
@@ -4199,6 +4177,37 @@
 
                 </div><!-- /#analysis-push-inner -->
               </div><!-- /#analysis-push-body -->
+
+              <!-- FAB FLOTTANT LIQUID GLASS IOS 27 NAISSANCES / CONCEPTIONS (ANCRÉ SUR L'ÉCRAN, HORS SCROLL) -->
+              <div id="seasonFloatingFab" class="hidden" style="position: absolute; right: 16px; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); z-index: 45;">
+                <div class="liquid-glass-toggle is-icon-only" role="tablist" aria-label="Type d'événement">
+                  <button type="button" id="btn-season-type-birth" class="active" onclick="setSeasonType('birth')" title="Naissances" aria-label="Naissances">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 3.2c.9 1.1 1.2 1.8 1.2 2.4a1.2 1.2 0 1 1-2.4 0c0-.6.3-1.3 1.2-2.4Z"/>
+                        <path d="M10 6.8v2.2"/>
+                        <rect x="3.5" y="9" width="13" height="7.5" rx="2.2"/>
+                        <path d="M3.5 12.6c1.1.8 2.2.8 3.25 0s2.15-.8 3.25 0 2.2.8 3.25 0 2.15-.8 3.25 0"/>
+                      </svg>
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 2.7c1.05 1.25 1.45 2.05 1.45 2.8a1.45 1.45 0 1 1-2.9 0c0-.75.4-1.55 1.45-2.8Z"/>
+                        <rect x="9.25" y="6.6" width="1.5" height="2.4" rx="0.75"/>
+                        <path d="M5.6 8.8h8.8A2.4 2.4 0 0 1 16.8 11.2v.65c-.9-.5-1.85-.45-2.75.15-.95.62-1.85.62-2.8 0-.82-.54-1.68-.54-2.5 0-.95.62-1.85.62-2.8 0-.9-.6-1.85-.65-2.75-.15v-.65A2.4 2.4 0 0 1 5.6 8.8Zm-2.4 4.35c.95.6 2 .62 2.95 0 .75-.5 1.45-.5 2.2 0 1.05.68 2.25.68 3.3 0 .75-.5 1.45-.5 2.2 0 .95.62 2 .6 2.95 0v1.65A2.4 2.4 0 0 1 14.4 17.2H5.6a2.4 2.4 0 0 1-2.4-2.4v-1.65Z"/>
+                      </svg>
+                    </span>
+                  </button>
+                  <button type="button" id="btn-season-type-conception" onclick="setSeasonType('conception')" title="Conceptions" aria-label="Conceptions">
+                    <span class="sf-icon-stack" aria-hidden="true">
+                      <svg class="sf-outline" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 16.7S3.2 12.6 3.2 7.65A3.75 3.75 0 0 1 6.95 3.9c1.38 0 2.52.72 3.05 1.82.53-1.1 1.67-1.82 3.05-1.82a3.75 3.75 0 0 1 3.75 3.75c0 4.95-6.8 9.05-6.8 9.05Z"/>
+                      </svg>
+                      <svg class="sf-fill" viewBox="0 0 20 20" fill="currentColor">
+                        <path d="M10 17.1c-.28 0-.56-.09-.82-.25C7.9 16.05 2.7 12.5 2.7 7.6a4.25 4.25 0 0 1 4.25-4.25c1.27 0 2.38.57 3.05 1.48.67-.91 1.78-1.48 3.05-1.48a4.25 4.25 0 0 1 4.25 4.25c0 4.9-5.2 8.45-6.48 9.25-.26.16-.54.25-.82.25Z"/>
+                      </svg>
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div><!-- /#analysis-push-page -->
 
           </div>
@@ -4877,7 +4886,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.9"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.167"></script>
+  <script src="app.js?v=2026.170"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
