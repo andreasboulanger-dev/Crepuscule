@@ -9,144 +9,15 @@
  */
 
 // =============================================================================
-// 1. ÉTAT DE L'APPLICATION & SYNCHRONISATION SQLITE
+// 1. ÉTAT DE L'APPLICATION & SYNCHRONISATION SQLITE (VIERGE PAR DÉFAUT)
 // =============================================================================
 const DEFAULT_DEMO_DB = {
-  rootPersonId: 'p-1',
-  selectedPersonId: 'p-1',
-  people: [
-    {
-      id: 'p-1', sosa: 1, firstName: 'Antoine', lastName: 'Moreau', gender: 'M', occupation: 'Maître de poste',
-      fatherId: 'p-2', motherId: 'p-3', spouseIds: ['p-18'],
-      events: [
-        { id: 'e-1', type: 'Naissance', date: '1802-09-14', year: 1802, place: 'Étampes', proof: 'DIRECT' },
-        { id: 'e-2', type: 'Mariage', date: '1826-05-22', year: 1826, place: 'Bouray-sur-Juine', proof: 'DIRECT' }
-      ],
-      witnesses: ['Pierre Delorme (oncle)', 'Jean-Louis Girard (notaire)'],
-      notes: "De Cujus permanent (Sosa 1). Sujet principal de l'étude."
-    },
-    {
-      id: 'p-18', sosa: null, firstName: 'Claire', lastName: 'Boucher', gender: 'F', occupation: 'Propriétaire',
-      fatherId: null, motherId: null, spouseIds: ['p-1'],
-      events: [{ id: 'e-18', type: 'Naissance', date: '1806-03-11', year: 1806, place: 'Bouray-sur-Juine', proof: 'DIRECT' }],
-      witnesses: [], notes: "Épouse d'Antoine Moreau."
-    },
-    {
-      id: 'p-2', sosa: 2, firstName: 'Jean-Baptiste', lastName: 'Moreau', gender: 'M', occupation: 'Marchand grainetier',
-      fatherId: 'p-4', motherId: 'p-5', spouseIds: ['p-3'],
-      events: [
-        { id: 'e-20', type: 'Naissance', date: '1775-11-03', year: 1775, place: 'Étampes', proof: 'DIRECT' },
-        { id: 'e-21', type: 'Mariage', date: '1799-11-05', year: 1799, place: 'Bouray-sur-Juine', proof: 'DIRECT' },
-        { id: 'e-22', type: 'Décès', date: '1841-02-19', year: 1841, place: 'Étampes', proof: 'DIRECT' }
-      ],
-      witnesses: ['Louis Moreau (père)'],
-      notes: 'Né d’une union consanguine entre cousins germains (dispense du 2e degré de 1774).'
-    },
-    {
-      id: 'p-3', sosa: 3, firstName: 'Marie-Victoire', lastName: 'Lefèvre', gender: 'F', occupation: 'Marchande',
-      fatherId: 'p-6', motherId: 'p-7', spouseIds: ['p-2'],
-      events: [{ id: 'e-30', type: 'Naissance', date: '1779-08-24', year: 1779, place: 'Bouray-sur-Juine', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-4', sosa: 4, firstName: 'Louis', lastName: 'Moreau', gender: 'M', occupation: 'Laboureur',
-      fatherId: 'p-8', motherId: 'p-9', spouseIds: ['p-5'],
-      events: [
-        { id: 'e-40', type: 'Naissance', date: '1750-02-12', year: 1750, place: 'Étampes', proof: 'DIRECT' },
-        { id: 'e-41', type: 'Mariage', date: '1774-02-08', year: 1774, place: 'Étampes', proof: 'DIRECT' }
-      ],
-      witnesses: ['Me Jacques Girard, curé d’Étampes'],
-      notes: 'Épouse sa cousine germaine Catherine Moreau en 1774 après dispense de l’Archevêché de Sens.'
-    },
-    {
-      id: 'p-5', sosa: 5, firstName: 'Catherine', lastName: 'Moreau', gender: 'F', occupation: '',
-      fatherId: 'p-10', motherId: 'p-11', spouseIds: ['p-4'],
-      events: [{ id: 'e-50', type: 'Naissance', date: '1753-07-19', year: 1753, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: 'Cousine germaine de son époux Louis Moreau.'
-    },
-    {
-      id: 'p-6', sosa: 6, firstName: 'Étienne', lastName: 'Lefèvre', gender: 'M', occupation: 'Meunier',
-      fatherId: 'p-12', motherId: 'p-13', spouseIds: ['p-7'],
-      events: [{ id: 'e-60', type: 'Naissance', date: '1748-04-04', year: 1748, place: 'Bouray-sur-Juine', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-7', sosa: 7, firstName: 'Geneviève', lastName: 'Thibault', gender: 'F', occupation: 'Meunière',
-      fatherId: null, motherId: null, spouseIds: ['p-6'],
-      events: [{ id: 'e-70', type: 'Naissance', date: '1752-09-28', year: 1752, place: 'Arpajon', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-8', sosa: 8, firstName: 'Pierre', lastName: 'Moreau', gender: 'M', occupation: 'Bourgeois d’Étampes',
-      fatherId: 'p-16', motherId: 'p-17', spouseIds: ['p-9'],
-      events: [{ id: 'e-80', type: 'Naissance', date: '1722-01-16', year: 1722, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: 'Frère aîné de Jacques Moreau (Sosa 10).'
-    },
-    {
-      id: 'p-9', sosa: 9, firstName: 'Jeanne', lastName: 'Proust', gender: 'F', occupation: '',
-      fatherId: null, motherId: null, spouseIds: ['p-8'],
-      events: [{ id: 'e-90', type: 'Naissance', date: '1726-10-12', year: 1726, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-10', sosa: 10, firstName: 'Jacques', lastName: 'Moreau', gender: 'M', occupation: 'Tabellion',
-      fatherId: 'p-16', motherId: 'p-17', spouseIds: ['p-11'],
-      events: [{ id: 'e-100', type: 'Naissance', date: '1725-06-09', year: 1725, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: 'Frère cadet de Pierre Moreau (Sosa 8).'
-    },
-    {
-      id: 'p-11', sosa: 11, firstName: 'Marguerite', lastName: 'Lemaire', gender: 'F', occupation: '',
-      fatherId: null, motherId: null, spouseIds: ['p-10'],
-      events: [{ id: 'e-110', type: 'Naissance', date: '1730-03-25', year: 1730, place: 'Dourdan', proof: 'HYPOTHESIS' }],
-      witnesses: [], notes: 'Filiation à confirmer dans les registres de Dourdan.'
-    },
-    {
-      id: 'p-12', sosa: 12, firstName: 'Nicolas', lastName: 'Lefèvre', gender: 'M', occupation: 'Laboureur',
-      fatherId: null, motherId: null, spouseIds: ['p-13'],
-      events: [{ id: 'e-120', type: 'Naissance', date: '1718-12-02', year: 1718, place: 'Bouray-sur-Juine', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-13', sosa: 13, firstName: 'Anne', lastName: 'Girard', gender: 'F', occupation: '',
-      fatherId: null, motherId: null, spouseIds: ['p-12'],
-      events: [{ id: 'e-130', type: 'Naissance', date: '1721-05-08', year: 1721, place: 'Lardy', proof: 'DIRECT' }],
-      witnesses: [], notes: ''
-    },
-    {
-      id: 'p-16', sosa: 16, firstName: 'François', lastName: 'Moreau', gender: 'M', occupation: 'Échevin d’Étampes',
-      fatherId: null, motherId: null, spouseIds: ['p-17'],
-      events: [{ id: 'e-160', type: 'Naissance', date: '1695-04-11', year: 1695, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: 'Ancêtre commun en implexe (Sosa 16 et 20).'
-    },
-    {
-      id: 'p-17', sosa: 17, firstName: 'Marie', lastName: 'Delacroix', gender: 'F', occupation: '',
-      fatherId: null, motherId: null, spouseIds: ['p-16'],
-      events: [{ id: 'e-170', type: 'Naissance', date: '1698-08-22', year: 1698, place: 'Étampes', proof: 'DIRECT' }],
-      witnesses: [], notes: 'Ancêtre commune en implexe (Sosa 17 et 21).'
-    }
-  ],
-  sources: [
-    {
-      id: 's-1',
-      title: 'Acte de mariage avec dispense Moreau × Moreau (1774)',
-      cote: 'AD91 · 4E/1245 · Paroisse Saint-Basile d’Étampes',
-      date: '1774-02-08',
-      proof: 'DIRECT',
-      transcription: 'L’an mil sept cent soixante-quatorze, le huit février, après la publication des bans et vu la dispense du second degré de consanguinité accordée par Monseigneur l’Archevêque de Sens, ont reçu la bénédiction nuptiale Louis Moreau, fils de Pierre Moreau et de Jeanne Proust, et Catherine Moreau, fille de Jacques Moreau et de Marguerite Lemaire.',
-      personIds: ['p-4', 'p-5', 'p-8', 'p-9', 'p-10', 'p-11'],
-      imageDataUrl: null
-    },
-    {
-      id: 's-2',
-      title: 'Acte de naissance d’Antoine Moreau (27 Fructidor An X)',
-      cote: 'AD91 · 4E/1302 · Étampes',
-      date: '1802-09-14',
-      proof: 'DIRECT',
-      transcription: 'Du vingt-septième jour du mois de Fructidor l’an dix de la République française, acte de naissance d’Antoine Moreau, fils légitime de Jean-Baptiste Moreau, marchand grainetier, et de Marie-Victoire Lefèvre.',
-      personIds: ['p-1', 'p-2', 'p-3'],
-      imageDataUrl: null
-    }
-  ]
+  rootPersonId: null,
+  selectedPersonId: null,
+  people: [],
+  sources: [],
+  genealogicalEdges: [],
+  eventRoles: []
 };
 
 let db = JSON.parse(JSON.stringify(DEFAULT_DEMO_DB));
@@ -268,12 +139,10 @@ function renderSettingsTreesList() {
         <div onclick="event.stopPropagation()" class="settings-tree-row">
           <input type="text" id="settings-rename-tree-input-${safeId}" value="${safeName}"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();commitRenameTreeSession('${safeId}');}else if(event.key==='Escape'){event.preventDefault();cancelRenameTreeSession();}"
+                 onblur="handleRenameTreeBlur('${safeId}')"
                  class="settings-field-input flex-1 min-w-0" />
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="commitRenameTreeSession('${safeId}', event)" title="Valider" class="settings-tree-icon-btn is-confirm">
-              <i data-lucide="check" class="w-4 h-4"></i>
-            </button>
-            <button type="button" onclick="cancelRenameTreeSession(event)" title="Annuler" class="settings-tree-icon-btn">
+            <button type="button" onmousedown="event.preventDefault()" onclick="cancelRenameTreeSession(event)" title="Annuler" aria-label="Annuler" class="settings-tree-icon-btn">
               <i data-lucide="x" class="w-4 h-4"></i>
             </button>
           </div>
@@ -306,6 +175,7 @@ function renderSettingsTreesList() {
       inp.select();
     }
   }
+  if (typeof renderSettingsSessionCard === 'function') renderSettingsSessionCard();
 }
 
 function resetPerTreeMemoryState() {
@@ -384,36 +254,55 @@ function cancelRenameTreeSession(evt) {
   renderSettingsTreesList();
 }
 
+let isCommittingTreeRename = false;
+
+function handleRenameTreeBlur(treeId) {
+  setTimeout(() => {
+    if (editingTreeId !== treeId || isCommittingTreeRename) return;
+    const inp = document.getElementById(`settings-rename-tree-input-${treeId}`);
+    if (!inp || document.activeElement === inp) return;
+    commitRenameTreeSession(treeId);
+  }, 40);
+}
+
 async function commitRenameTreeSession(treeId, evt) {
   if (evt) { evt.stopPropagation(); evt.preventDefault(); }
-  const current = availableTrees.find(t => t.id === treeId);
-  const inp = document.getElementById(`settings-rename-tree-input-${treeId}`);
-  const nextName = inp ? inp.value.trim() : '';
-  editingTreeId = null;
-
-  if (!current || !nextName || nextName === current.name) {
-    renderSettingsTreesList();
-    return;
-  }
-
+  if (isCommittingTreeRename) return;
+  isCommittingTreeRename = true;
   try {
-    const res = await StorageAPI.renameTree(treeId, nextName);
-    if (res && res.ok && res.data && Array.isArray(res.data.trees)) {
-      availableTrees = res.data.trees;
-      updateActiveTreeUiLabels();
+    const current = availableTrees.find(t => t.id === treeId);
+    const inp = document.getElementById(`settings-rename-tree-input-${treeId}`);
+    const nextName = inp ? inp.value.trim() : '';
+    editingTreeId = null;
+
+    if (!current || !nextName || nextName === current.name) {
       renderSettingsTreesList();
       return;
     }
-    if (res && (res.status === 404 || res.status === 501)) {
-      showToast('Redémarrez Lignée Pro (app.py) pour activer le renommage');
-    } else {
+
+    try {
+      const res = await StorageAPI.renameTree(treeId, nextName);
+      if (res && res.ok && res.data && Array.isArray(res.data.trees)) {
+        availableTrees = res.data.trees;
+        updateActiveTreeUiLabels();
+        renderSettingsTreesList();
+        return;
+      }
+      if (res && (res.status === 404 || res.status === 501)) {
+        showToast('Redémarrez Lignée Pro (app.py) pour activer le renommage');
+      } else {
+        showToast('Impossible de renommer cet arbre');
+      }
+    } catch (err) {
       showToast('Impossible de renommer cet arbre');
     }
-  } catch (err) {
-    showToast('Impossible de renommer cet arbre');
+    renderSettingsTreesList();
+  } finally {
+    isCommittingTreeRename = false;
   }
-  renderSettingsTreesList();
 }
+
+window.handleRenameTreeBlur = handleRenameTreeBlur;
 
 async function deleteTreeSession(treeId, evt) {
   if (evt) { evt.stopPropagation(); evt.preventDefault(); }
@@ -490,31 +379,43 @@ async function loadDataFromBackend(skipRegistry = false) {
 }
 
 function onDataLoaded(loadedFromServer = false) {
-  if (!db.people || db.people.length === 0) {
+  if (!db || typeof db !== 'object') {
     db = JSON.parse(JSON.stringify(DEFAULT_DEMO_DB));
   }
-  // Identification prioritaire du Sosa 1 (De Cujus permanent)
-  let sosa1 = db.people.find(p => p.sosa === 1) || (db.rootPersonId && db.people.find(p => p.id === db.rootPersonId)) || db.people[0];
-  if (sosa1) {
-    db.rootPersonId = sosa1.id;
+  if (!Array.isArray(db.people)) db.people = [];
+  if (!Array.isArray(db.sources)) db.sources = [];
+
+  if (db.people.length === 0) {
+    db.rootPersonId = null;
+    db.selectedPersonId = null;
+    treeRootPersonId = null;
+    selectionHistory = [];
+    historyIndex = -1;
+    treeDepth = 5;
+  } else {
+    // Identification prioritaire du Sosa 1 (De Cujus permanent)
+    let sosa1 = db.people.find(p => p.sosa === 1) || (db.rootPersonId && db.people.find(p => p.id === db.rootPersonId)) || db.people[0];
+    if (sosa1) {
+      db.rootPersonId = sosa1.id;
+    }
+
+    // Calcul strict de Sosa 1 et classification en 4 cercles de graphe à partir de rootPersonId
+    WrightEngine.recalculateSosa(db.rootPersonId, db.people, db.genealogicalEdges || [], db.eventRoles || []);
+
+    // À l'ouverture de l'application, la personne active est obligatoirement le SOSA 1 (De Cujus)
+    sosa1 = db.people.find(p => p.sosa === 1) || db.people.find(p => p.id === db.rootPersonId) || db.people[0];
+    if (sosa1) {
+      db.selectedPersonId = sosa1.id;
+      treeRootPersonId = sosa1.id;
+    }
+
+    selectionHistory = db.selectedPersonId ? [db.selectedPersonId] : [];
+    historyIndex = selectionHistory.length > 0 ? 0 : -1;
+
+    // Ajuster la profondeur par défaut pour montrer l'arbre complet (jusqu'à 5G par défaut)
+    const maxGen = computeMaxGenerations();
+    treeDepth = Math.min(maxGen, 5);
   }
-
-  // Calcul strict de Sosa 1 et classification en 4 cercles de graphe à partir de rootPersonId
-  WrightEngine.recalculateSosa(db.rootPersonId, db.people, db.genealogicalEdges || [], db.eventRoles || []);
-
-  // À l'ouverture de l'application, la personne active est obligatoirement le SOSA 1 (De Cujus)
-  sosa1 = db.people.find(p => p.sosa === 1) || db.people.find(p => p.id === db.rootPersonId) || db.people[0];
-  if (sosa1) {
-    db.selectedPersonId = sosa1.id;
-    treeRootPersonId = sosa1.id;
-  }
-
-  selectionHistory = [db.selectedPersonId];
-  historyIndex = 0;
-
-  // Ajuster la profondeur par défaut pour montrer l'arbre complet (jusqu'à 5G par défaut)
-  const maxGen = computeMaxGenerations();
-  treeDepth = Math.min(maxGen, 5);
 
   updateTreeDepthSelect();
   renderInspector();
@@ -524,16 +425,16 @@ function onDataLoaded(loadedFromServer = false) {
   }
   loadMissionsFromBackend();
   loadStagingFromBackend();
-  if (!loadedFromServer) {
-    syncDataToBackend(true);
-  } else {
+  if (loadedFromServer) {
     const dot = document.getElementById('folder-status-dot');
     if (dot) dot.className = 'w-2 h-2 rounded-full bg-[#34C759] shrink-0';
+  } else if (db.people.length > 0) {
+    syncDataToBackend(true);
   }
 
-  // Si c'est la toute première ouverture sans de Cujus explicite, demander à l'utilisateur
+  // Si c'est la toute première ouverture avec des fiches sans de Cujus explicite, demander à l'utilisateur
   const hasAskedRoot = localStorage.getItem(treeStorageKey('lignee_asked_de_cujus'));
-  if (!hasAskedRoot) {
+  if (!hasAskedRoot && db.people.length > 0) {
     setTimeout(openRootPersonModal, 500);
   }
 }
@@ -792,6 +693,7 @@ function getNavStateLabel(state) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     session: "Session active",
+    'session-composition': "Composition du fichier",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -1429,6 +1331,9 @@ function handleSettingsNewTreeBlur() {
 }
 
 async function toggleSettingsNewTreeRow() {
+  if (editingTreeId) {
+    await commitRenameTreeSession(editingTreeId);
+  }
   const wrap = document.getElementById('settings-new-tree-wrap');
   const inp = document.getElementById('settings-new-tree-name');
   if (!wrap) return;
@@ -1535,6 +1440,9 @@ function openSettingsSubpage(catId) {
   if (exportBtn) {
     exportBtn.classList.toggle('hidden', catId !== 'export');
   }
+  if (catId === 'trees' && typeof renderSettingsSessionCard === 'function') {
+    renderSettingsSessionCard();
+  }
   hideSettingsNewTreeRow();
   toggleExportFormatsInfo(true);
   syncSettingsHeaderScrolled();
@@ -1566,8 +1474,45 @@ function closeSettingsSubpage() {
   syncSettingsHeaderScrolled();
 }
 
+function renderSettingsSessionCard() {
+  const card = document.getElementById('settings-session-card');
+  if (!card) return;
+  if (typeof computeTreeAnalytics !== 'function' || typeof computeAnalysisSessionStats !== 'function' || typeof buildIosStorageBarHtml !== 'function') return;
+  const A = computeTreeAnalytics();
+  const S = computeAnalysisSessionStats(A);
+  card.innerHTML = `
+    <div class="platter-header">
+      <span class="platter-tag" style="color: var(--blue);">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="width:14px;height:14px;flex-shrink:0;"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+        Session active
+      </span>
+      <span style="color: var(--text-tertiary);">›</span>
+    </div>
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; font-size: 16.5px; font-weight: 600; line-height: 1.26; letter-spacing: -0.02em; color: var(--text-primary); margin-bottom: 10px;">
+      ${S.treeName}${S.sosa1Name && S.sosa1Name !== 'Non défini' ? ` · Sosa 1 : ${S.sosa1Name}` : ''}
+    </div>
+    <div class="pt-2.5" style="border-top: 0.5px solid var(--separator);">
+      ${buildIosStorageBarHtml(S.segments, S.totalRecords, '', 24)}
+    </div>
+  `;
+}
+
+function openSettingsSessionDetail() {
+  closeSettingsSidebar();
+  if (typeof switchView === 'function') switchView('analysis');
+  if (typeof switchAnalysisSubView === 'function') {
+    requestAnimationFrame(() => switchAnalysisSubView('session'));
+  }
+}
+
+window.renderSettingsSessionCard = renderSettingsSessionCard;
+window.openSettingsSessionDetail = openSettingsSessionDetail;
+
 async function handleSettingsBackClick() {
   if (activeSettingsSubpage === 'trees') {
+    if (editingTreeId) {
+      await commitRenameTreeSession(editingTreeId);
+    }
     await commitPendingNewTreeIfAny();
   }
   if (activeSettingsSubpage) {
@@ -1630,25 +1575,29 @@ let liquidGlassRafId = null;
 let pendingLiquidVal = null;
 
 function applyLiquidGlassCssVars(num) {
-  let blur, opacity, saturate;
+  const clamped = Math.max(0, Math.min(100, Number(num) || 0));
+  let blur, saturate, op1, op2, op1_dark, op2_dark, darkBase;
 
-  // Réglages par défaut au milieu (valeur = 50) : 35px flou, 28% opacité, 210% saturation
-  if (num <= 50) {
-    const r = num / 50; // 0 à 1
-    blur = (5 + r * 30).toFixed(1);       // 5px -> 35px
-    opacity = 10 + r * 18;                // 10% -> 28%
-    saturate = Math.round(130 + r * 80);  // 130% -> 210%
+  // 0% = presque transparent | 50% = Liquid Glass équilibré (défaut) | 100% = totalement opaque
+  if (clamped <= 50) {
+    const r = clamped / 50; // 0 -> 1
+    blur = (2 + r * 28).toFixed(1);              // 2px -> 30px
+    saturate = Math.round(110 + r * 90);         // 110% -> 200%
+    op1 = (0.05 + r * 0.37).toFixed(3);          // 0.050 -> 0.420
+    op2 = (0.02 + r * 0.16).toFixed(3);          // 0.020 -> 0.180
+    op1_dark = (0.03 + r * 0.11).toFixed(3);     // 0.030 -> 0.140
+    op2_dark = (0.06 + r * 0.38).toFixed(3);     // 0.060 -> 0.440
+    darkBase = (0.00 + r * 0.08).toFixed(3);     // 0.000 -> 0.080
   } else {
-    const r = (num - 50) / 50; // 0 à 1
-    blur = (35 + r * 30).toFixed(1);      // 35px -> 65px
-    opacity = 28 + r * 27;                // 28% -> 55%
-    saturate = Math.round(210 + r * 80);  // 210% -> 290%
+    const r = (clamped - 50) / 50; // 0 -> 1
+    blur = (30 + r * 30).toFixed(1);             // 30px -> 60px
+    saturate = Math.round(200 - r * 100);        // 200% -> 100% (surface opaque nette)
+    op1 = (0.42 + r * 0.58).toFixed(3);          // 0.420 -> 1.000
+    op2 = (0.18 + r * 0.81).toFixed(3);          // 0.180 -> 0.990
+    op1_dark = (0.14 - r * 0.06).toFixed(3);     // 0.140 -> 0.080 (reflet subtil sur fond opaque)
+    op2_dark = (0.44 + r * 0.54).toFixed(3);     // 0.440 -> 0.980
+    darkBase = (0.08 + r * 0.92).toFixed(3);     // 0.080 -> 1.000 (opaque #1C1C1E)
   }
-
-  const op1 = Math.min(0.95, (opacity * 1.42 / 100)).toFixed(3);
-  const op2 = Math.min(0.85, (opacity * 0.57 / 100)).toFixed(3);
-  const op1_dark = Math.min(0.60, (opacity * 0.43 / 100)).toFixed(3);
-  const op2_dark = Math.min(0.90, (opacity * 1.50 / 100)).toFixed(3);
 
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--liquid-blur', blur + 'px');
@@ -1656,6 +1605,7 @@ function applyLiquidGlassCssVars(num) {
   rootStyle.setProperty('--liquid-opacity-2', op2);
   rootStyle.setProperty('--liquid-dark-opacity-1', op1_dark);
   rootStyle.setProperty('--liquid-dark-opacity-2', op2_dark);
+  rootStyle.setProperty('--liquid-dark-base-alpha', darkBase);
   rootStyle.setProperty('--liquid-saturate', saturate + '%');
   rootStyle.setProperty('--liquid-contrast', '105%');
 }
@@ -1898,7 +1848,7 @@ function updateMobileToolbarBrandState() {
     const confirmPage = document.getElementById('search-person-ai-confirm-page');
     const photoPage = document.getElementById('search-person-photo-indications-page');
     const inSub =
-      (nextPage && !nextPage.classList.contains('hidden')) ||
+      (nextPage && nextPage.classList.contains('is-open') && !nextPage.classList.contains('hidden')) ||
       (confirmPage && !confirmPage.classList.contains('hidden')) ||
       (photoPage && !photoPage.classList.contains('hidden'));
     isMainPage = !inSub;
@@ -5816,93 +5766,13 @@ function saveStagingToLocalStorage() {
 }
 
 function initDefaultMissionsInMemory() {
-  const p1 = (db.people && db.people.find(p => p.sosa === 8)) || (db.people && db.people[0]);
-  const p1Id = p1 ? p1.id : 'p-8';
-  const p1Name = p1 ? `${p1.firstName} ${p1.lastName}` : 'Pierre Moreau';
-
-  const p2 = (db.people && db.people.find(p => p.sosa === 11)) || (db.people && db.people[1]) || p1;
-  const p2Id = p2 ? p2.id : 'p-11';
-  const p2Name = p2 ? `${p2.firstName} ${p2.lastName}` : 'Marguerite Lemaire';
-
-  researchMissions = [
-    {
-      id: 'm-1',
-      targetPersonId: p1Id,
-      targetEventType: 'Décès',
-      question: `Établir la date exacte et le lieu de sépulture de ${p1Name}`,
-      priority: 'HAUTE',
-      status: 'IN_PROGRESS',
-      scopePlaces: ['Étampes', 'Saclas', 'Chalo-Saint-Mars', 'Guillerval'],
-      scopePeriodStart: 1780,
-      scopePeriodEnd: 1805,
-      notes: 'Dernière mention vivante connue dans les registres paroissiaux. Période révolutionnaire à vérifier.',
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: 'm-2',
-      targetPersonId: p2Id,
-      targetEventType: 'Naissance',
-      question: `Confirmer la filiation et l'acte de baptême de ${p2Name}`,
-      priority: 'NORMAL',
-      status: 'IN_PROGRESS',
-      scopePlaces: ['Dourdan', 'Roinville', 'Saint-Arnoult-en-Yvelines'],
-      scopePeriodStart: 1728,
-      scopePeriodEnd: 1734,
-      notes: 'Hypothèse de dispense ecclésiastique mentionnant un cousinage avec la famille Girard.',
-      createdAt: new Date().toISOString()
-    }
-  ];
-
-  negativeSearches = [
-    {
-      id: 'ns-1',
-      mission_id: 'm-1',
-      repository: "Archives départementales de l'Essonne (AD91)",
-      cote: '4E/1250',
-      parish_commune: 'Étampes · Paroisse Saint-Basile',
-      record_type: 'Sépultures',
-      period_checked: '1785–1792',
-      pages_viewed: 92,
-      notes: `Examen minutieux vue par vue. Aucune mention de ${p1Name}. Lacune matérielle de 4 mois constatée entre mai et septembre 1789.`
-    }
-  ];
-
-  saveMissionsToLocalStorage();
+  researchMissions = [];
+  negativeSearches = [];
+  proofVerdicts = [];
 }
 
 function initDefaultStagedRecordInMemory() {
-  const p1 = (db.people && db.people.find(p => p.sosa === 8)) || (db.people && db.people[0]);
-  const p1Id = p1 ? p1.id : 'p-8';
-  const p1Name = p1 ? `${p1.firstName} ${p1.lastName}` : 'Pierre Moreau';
-
-  stagedRecords = [
-    {
-      id: 'stg-1',
-      missionId: 'm-1',
-      title: `Contrat de mariage notarié ${p1Name} (1744)`,
-      actType: 'Acte notarié',
-      dateRaw: "L'an mil sept cent quarante-quatre, le vingt-deux novembre",
-      dateNormalized: '1744-11-22',
-      placeRaw: "En l'étude de Me Girard à Étampes",
-      placeNormalized: 'Étampes',
-      cote: 'AD91 · 2E/4512 · Notariat d’Étampes',
-      repository: 'AD91 Chamarande',
-      transcriptionVerbatim: `Pardevant Me Jacques Girard, notaire royal au bailliage et siège royal d'Étampes, soussigné, furent présents ${p1Name}, fils majeur de François, échevin, et de Marie Delacroix, assisté de son frère puîné, d'une part ; et Jeanne Proust, fille mineure de feu Denis Proust et de Geneviève Lecomte...`,
-      imageUrl: '',
-      status: 'STAGED',
-      createdAt: new Date().toISOString(),
-      assertions: [
-        { id: 'ast-1', staged_record_id: 'stg-1', role: 'ÉPOUX', first_name: p1 ? p1.firstName : 'Pierre', last_name: p1 ? p1.lastName : 'Moreau', gender: 'M', age_raw: 'majeur', occupation: 'Bourgeois d’Étampes', residence: 'Étampes', kinship_declared: 'Époux futur', signature_status: 'SIGNE', matched_individual_id: p1Id, match_confidence: 0.98, validation_decision: 'MERGE' },
-        { id: 'ast-2', staged_record_id: 'stg-1', role: 'ÉPOUSE', first_name: 'Jeanne', last_name: 'Proust', gender: 'F', age_raw: 'mineure', occupation: '', residence: 'Étampes', kinship_declared: 'Épouse future', signature_status: 'SIGNE', matched_individual_id: null, match_confidence: 0.96, validation_decision: 'CREATE_NEW' },
-        { id: 'ast-3', staged_record_id: 'stg-1', role: 'PÈRE_ÉPOUX', first_name: 'François', last_name: 'Moreau', gender: 'M', age_raw: '', occupation: 'Échevin d’Étampes', residence: 'Étampes', kinship_declared: 'Père de l\'époux', signature_status: 'SIGNE', matched_individual_id: null, match_confidence: 0.92, validation_decision: 'IGNORE' },
-        { id: 'ast-4', staged_record_id: 'stg-1', role: 'MÈRE_ÉPOUX', first_name: 'Marie', last_name: 'Delacroix', gender: 'F', age_raw: '', occupation: '', residence: 'Étampes', kinship_declared: 'Mère de l\'époux', signature_status: 'NON_PRECISE', matched_individual_id: null, match_confidence: 0.90, validation_decision: 'IGNORE' },
-        { id: 'ast-5', staged_record_id: 'stg-1', role: 'TÉMOIN', first_name: 'Jacques', last_name: 'Moreau', gender: 'M', age_raw: '', occupation: 'Tabellion', residence: 'Étampes', kinship_declared: 'Frère puîné de l\'époux', signature_status: 'SIGNE', matched_individual_id: null, match_confidence: 0.94, validation_decision: 'IGNORE' },
-        { id: 'ast-6', staged_record_id: 'stg-1', role: 'NOTAIRE', first_name: 'Jacques', last_name: 'Girard', gender: 'M', age_raw: '', occupation: 'Notaire royal', residence: 'Étampes', kinship_declared: 'Officier instrumentaire', signature_status: 'SIGNE', matched_individual_id: null, match_confidence: 0.50, validation_decision: 'IGNORE' }
-      ]
-    }
-  ];
-
-  saveStagingToLocalStorage();
+  stagedRecords = [];
 }
 
 // -----------------------------------------------------------------------------
@@ -7235,46 +7105,17 @@ async function submitPromoteToFamily() {
 // =============================================================================
 // 20. HISTORIQUE & JOURNAL DES ACTIONS UTILISATEUR
 // =============================================================================
-const DEFAULT_ACTIVITY_HISTORY = [
-  {
-    id: "act-1",
-    type: "tree",
-    title: "Initialisation de l'arbre & calcul du De Cujus",
-    desc: "Calcul dynamique des 4 cercles et numérotation Sosa à partir de la souche.",
-    timestamp: Date.now() - 1000 * 60 * 18
-  },
-  {
-    id: "act-2",
-    type: "mission",
-    title: "Mission d'enquête active",
-    desc: "Recherche de la sépulture de Pierre Moreau (Sosa 8) sur Étampes / Saclas.",
-    timestamp: Date.now() - 1000 * 60 * 45
-  },
-  {
-    id: "act-3",
-    type: "archive",
-    title: "Exploration d'archives départementales",
-    desc: "Consultation des tables décennales et registres paroissiaux de l'Essonne (91).",
-    timestamp: Date.now() - 1000 * 60 * 120
-  },
-  {
-    id: "act-4",
-    type: "staging",
-    title: "Dépouillement & Bac à Sable",
-    desc: "Enregistrement de l'acte de baptême Saclas 1782 avec témoins et parrain FAN.",
-    timestamp: Date.now() - 1000 * 60 * 360
-  }
-];
+const DEFAULT_ACTIVITY_HISTORY = [];
 
 function getActivityHistory() {
   try {
     const raw = localStorage.getItem(treeStorageKey("lignee_activity_history"));
     if (raw) {
       const arr = JSON.parse(raw);
-      if (Array.isArray(arr) && arr.length > 0) return arr;
+      if (Array.isArray(arr)) return arr;
     }
   } catch (e) {}
-  return [...DEFAULT_ACTIVITY_HISTORY];
+  return [];
 }
 
 function logActivity(type, title, desc, meta = {}) {
@@ -11565,6 +11406,20 @@ function attachSheetGrabberSwipe(sheetId, onDismiss, grabberSelector = null) {
 }
 
 function initAllSheetGrabbers() {
+  // Bloquer le geste natif iOS "Avancer" depuis le bord droit (qui affiche un écran noir WebKit sur SPA)
+  if (!window.__iosRightEdgeGuardBound) {
+    window.__iosRightEdgeGuardBound = true;
+    document.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      const x = e.touches[0].clientX;
+      if (x >= window.innerWidth - 24) {
+        const target = e.target;
+        if (target && target.closest && target.closest('button, a, input, select, textarea, #view-tree, .leaflet-container')) return;
+        e.preventDefault();
+      }
+    }, { passive: false });
+  }
+
   // Glisser depuis le bord gauche vers la droite (geste Retour natif Apple Health)
   const page = document.getElementById('search-person-page-next');
   if (!page || page.dataset.edgeSwipeBound === '1') return;
@@ -11629,7 +11484,10 @@ function returnToSearchHome() {
   if (nextPage) {
     nextPage.classList.remove('is-open');
     setTimeout(() => {
-      if (!nextPage.classList.contains('is-open')) nextPage.classList.add('hidden');
+      if (!nextPage.classList.contains('is-open')) {
+        nextPage.classList.add('hidden');
+        if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
+      }
     }, 340);
   }
   if (sheetBackdrop) {
@@ -15979,6 +15837,7 @@ const ALL_ANALYSIS_VIEWS = [
 ];
 
 const SUBVIEW_TO_CATEGORY = {
+  'session-composition': 'session',
   timeline: 'cat-origins',
   'timeline-stream': 'cat-origins',
   map: 'cat-origins',
@@ -16018,6 +15877,7 @@ function updateAnalysisToolbarTitle(subView) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     session: "Session active",
+    'session-composition': "Composition du fichier",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -16065,6 +15925,7 @@ function getAnalysisViewTitle(sv) {
     'territories-map': "Carte Interactive & Foyers",
     'territories-places': "Répertoire des Communes",
     session: "Session active",
+    'session-composition': "Composition du fichier",
     timeline: "Chronologie des Vies",
     'timeline-stream': "Ancêtres en vie",
     map: "Carte des Migrations",
@@ -16346,8 +16207,9 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
   } else if (subView === 'seasons') {
     selectedSeasonDay = null;
     requestAnimationFrame(() => {
+      const thumb = document.getElementById('seasonTypeSegThumb');
+      if (thumb) thumb.style.transform = currentSeasonType === 'conception' ? 'translateX(100%)' : 'translateX(0%)';
       renderAnalysisSeasons(false);
-      syncLiquidGlassToggles(document.getElementById('seasonFloatingFab'), false);
     });
   } else if (subView === 'names') {
     renderAnalysisNames();
@@ -16379,6 +16241,8 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
     renderAnalysisHighlights();
   } else if (subView === 'session') {
     renderAnalysisSessionDetail();
+  } else if (subView === 'session-composition') {
+    renderAnalysisSessionCompositionFull();
   } else if (subView === 'territories-map') {
     if (typeof MapEngine !== 'undefined') {
       MapEngine.init('leaflet-map-container');
@@ -16400,6 +16264,10 @@ const ANALYSIS_ABOUT_CARDS = {
   'session': {
     title: 'À propos de la Session active',
     body: 'Cette vue résume la composition technique de votre arbre généalogique actif (individus, événements, lieux, liens familiaux et sources) ainsi que les informations liées à votre dernier import GEDCOM ou JSON.'
+  },
+  'session-composition': {
+    title: 'À propos de la Composition complète',
+    body: 'Liste exhaustive de tous les champs et balises GEDCOM / Lignée Pro présents dans le fichier actif, y compris les champs vides (0), pour repérer rapidement ce qui peut être enrichi.'
   },
   'timeline': {
     title: 'À propos de Chronologie des Vies',
@@ -16701,9 +16569,10 @@ function renderAnalysisSessionDetail() {
     ];
 
     cardsEl.innerHTML = `
-      <div class="stage-card">
+      <div class="stage-card cursor-pointer" onclick="switchAnalysisSubView('session-composition')" style="transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);">
         <div class="ah-card-head !mb-2">
           <span class="ah-card-title" style="color: var(--blue);">Composition du fichier GEDCOM</span>
+          <span style="color: var(--text-tertiary); font-size: 18px; line-height: 1;">›</span>
         </div>
         <div class="flex flex-col">
           ${compRows.map((r, i) => `
@@ -16739,6 +16608,182 @@ function renderAnalysisSessionDetail() {
       </div>
     `;
   }
+}
+
+function renderAnalysisSessionCompositionFull() {
+  const container = document.getElementById('sessionCompositionFullCards');
+  if (!container) return;
+
+  const A = computeTreeAnalytics();
+  const S = computeAnalysisSessionStats(A);
+  const people = Array.isArray(db.people) ? db.people : [];
+  const edges = Array.isArray(db.edges) ? db.edges : [];
+  const sources = Array.isArray(db.sources) ? db.sources : [];
+  const missions = (typeof researchMissions !== 'undefined' && Array.isArray(researchMissions)) ? researchMissions : [];
+  const staged = (typeof stagedRecords !== 'undefined' && Array.isArray(stagedRecords)) ? stagedRecords : [];
+  const verdicts = (typeof proofVerdicts !== 'undefined' && Array.isArray(proofVerdicts)) ? proofVerdicts : [];
+
+  const allEvents = [];
+  people.forEach(p => {
+    if (Array.isArray(p.events)) p.events.forEach(ev => allEvents.push({ p, ev }));
+  });
+
+  const matchEv = (ev, keywords) => {
+    const raw = `${ev.type || ''} ${ev.tag || ''} ${ev.label || ''}`.toLowerCase();
+    return keywords.some(k => raw.includes(k));
+  };
+
+  let unknownSex = 0, nicknames = 0, titles = 0, occupations = 0, religions = 0, nationalities = 0, photos = 0;
+  let birthDates = 0, birthPlaces = 0, deathDates = 0, deathPlaces = 0;
+  let evBirt = 0, evBapm = 0, evMarr = 0, evMarb = 0, evDiv = 0, evDeat = 0, evBuri = 0;
+  let evCens = 0, evResi = 0, evEmig = 0, evMili = 0, evWill = 0, evOther = 0;
+  let addrCount = 0, directProofs = 0, indirectProofs = 0, assoCount = 0;
+
+  people.forEach(p => {
+    if (p.sex !== 'M' && p.sex !== 'F') unknownSex++;
+    if (p.nickname || p.nick || p.aka) nicknames++;
+    if (p.title || p.titl || p.nobility) titles++;
+    if (p.occupation || p.job || p.profession) occupations++;
+    if (p.religion || p.reli) religions++;
+    if (p.nationality || p.nati) nationalities++;
+    if (p.photo || p.avatar || (Array.isArray(p.media) && p.media.length > 0)) photos++;
+    if (p.birthDate || p.birthYear) birthDates++;
+    if (p.birthPlace) birthPlaces++;
+    if (p.deathDate || p.deathYear) deathDates++;
+    if (p.deathPlace) deathPlaces++;
+    if (p.address || p.addr) addrCount++;
+  });
+
+  allEvents.forEach(({ ev }) => {
+    if (ev.proof === 'direct') directProofs++;
+    else if (ev.proof === 'indirect' || ev.proof === 'negative') indirectProofs++;
+    if (ev.address || ev.addr) addrCount++;
+    if (Array.isArray(ev.witnesses) && ev.witnesses.length > 0) assoCount += ev.witnesses.length;
+
+    if (matchEv(ev, ['birt', 'naiss'])) evBirt++;
+    else if (matchEv(ev, ['bapm', 'chr', 'bapt'])) evBapm++;
+    else if (matchEv(ev, ['marr', 'mariage', 'union'])) evMarr++;
+    else if (matchEv(ev, ['marb', 'enga', 'ban', 'fianç', 'fianc'])) evMarb++;
+    else if (matchEv(ev, ['div', 'sépar', 'separ'])) evDiv++;
+    else if (matchEv(ev, ['deat', 'décès', 'deces', 'mort'])) evDeat++;
+    else if (matchEv(ev, ['buri', 'inhum', 'sépult', 'sepult'])) evBuri++;
+    else if (matchEv(ev, ['cens', 'recens'])) evCens++;
+    else if (matchEv(ev, ['resi', 'résid', 'resid', 'domic'])) evResi++;
+    else if (matchEv(ev, ['emig', 'immi', 'migr', 'départ', 'arriv'])) evEmig++;
+    else if (matchEv(ev, ['mili', 'armé', 'arme', 'matricul', 'guerre'])) evMili++;
+    else if (matchEv(ev, ['will', 'prob', 'testament', 'success'])) evWill++;
+    else evOther++;
+  });
+
+  const parentChildEdges = edges.filter(e => e.type === 'parent' || e.type === 'child' || e.relation === 'parent' || (!e.type && e.from && e.to)).length;
+  const spouseEdges = edges.filter(e => e.type === 'spouse' || e.type === 'partner' || e.type === 'marriage' || e.relation === 'spouse').length;
+  const ungeoPlaces = Math.max(0, S.totalPlacesCount - S.geocodedPlacesCount);
+  const reposCount = new Set(sources.map(s => (s.repository || s.archive || s.depot || '').trim()).filter(Boolean)).size;
+
+  const sections = [
+    {
+      title: 'Individus & Identité',
+      color: 'var(--red)',
+      rows: [
+        { label: 'Individus totaux', tag: 'INDI', count: S.totalPeopleCount },
+        { label: 'Ancêtres Sosa', tag: '_SOSA', count: S.sosaCount },
+        { label: 'Collatéraux', tag: '_COLL', count: S.collateralsCount },
+        { label: 'Hommes', tag: 'SEX M', count: S.maleCount },
+        { label: 'Femmes', tag: 'SEX F', count: S.femaleCount },
+        { label: 'Sexe non renseigné', tag: 'SEX U', count: unknownSex },
+        { label: 'Dates de naissance', tag: 'BIRT.DATE', count: birthDates },
+        { label: 'Lieux de naissance', tag: 'BIRT.PLAC', count: birthPlaces },
+        { label: 'Dates de décès', tag: 'DEAT.DATE', count: deathDates },
+        { label: 'Lieux de décès', tag: 'DEAT.PLAC', count: deathPlaces },
+        { label: 'Surnoms / Alias', tag: 'NICK', count: nicknames },
+        { label: 'Titres / Noblesse', tag: 'TITL', count: titles },
+        { label: 'Professions', tag: 'OCCU', count: occupations },
+        { label: 'Religions', tag: 'RELI', count: religions },
+        { label: 'Nationalités', tag: 'NATI', count: nationalities },
+        { label: 'Photos & Médias', tag: 'OBJE', count: photos }
+      ]
+    },
+    {
+      title: 'Événements de vie',
+      color: 'var(--amber)',
+      rows: [
+        { label: 'Naissances', tag: 'BIRT', count: evBirt },
+        { label: 'Baptêmes', tag: 'BAPM', count: evBapm },
+        { label: 'Mariages & Unions', tag: 'MARR', count: evMarr },
+        { label: 'Bans & Fiançailles', tag: 'MARB', count: evMarb },
+        { label: 'Divorces', tag: 'DIV', count: evDiv },
+        { label: 'Décès', tag: 'DEAT', count: evDeat },
+        { label: 'Inhumations / Sépultures', tag: 'BURI', count: evBuri },
+        { label: 'Recensements', tag: 'CENS', count: evCens },
+        { label: 'Résidences', tag: 'RESI', count: evResi },
+        { label: 'Émigrations / Immigrations', tag: 'EMIG', count: evEmig },
+        { label: 'Service militaire', tag: 'MILI', count: evMili },
+        { label: 'Testaments & Successions', tag: 'WILL', count: evWill },
+        { label: 'Autres événements', tag: 'EVEN', count: evOther }
+      ]
+    },
+    {
+      title: 'Lieux & Géographie',
+      color: 'var(--blue)',
+      rows: [
+        { label: 'Lieux uniques', tag: 'PLAC', count: S.totalPlacesCount },
+        { label: 'Communes géolocalisées', tag: 'MAP', count: S.geocodedPlacesCount },
+        { label: 'Lieux sans coordonnées', tag: 'NO-MAP', count: ungeoPlaces },
+        { label: 'Adresses / Lieux-dits', tag: 'ADDR', count: addrCount }
+      ]
+    },
+    {
+      title: 'Familles & Liens',
+      color: 'var(--green)',
+      rows: [
+        { label: 'Liens familiaux totaux', tag: 'FAM', count: S.totalEdgesCount },
+        { label: 'Liens parent–enfant', tag: 'CHIL', count: parentChildEdges },
+        { label: 'Unions / Conjoints', tag: 'HUSB/WIFE', count: spouseEdges },
+        { label: 'Témoins & Parrains', tag: 'ASSO', count: assoCount }
+      ]
+    },
+    {
+      title: 'Sources, Preuves & Notes',
+      color: 'var(--purple)',
+      rows: [
+        { label: 'Sources documentaires', tag: 'SOUR', count: S.totalSourcesCount },
+        { label: 'Dépôts / Archives distincts', tag: 'REPO', count: reposCount },
+        { label: 'Actes en preuve directe', tag: 'QUAY 3', count: directProofs },
+        { label: 'Preuves indirectes / négatives', tag: 'QUAY 1-2', count: indirectProofs },
+        { label: 'Notes & Biographies', tag: 'NOTE', count: S.notesCount },
+        { label: 'Enquêtes actives', tag: '_MISS', count: missions.length },
+        { label: 'Brouillons (Bac à sable)', tag: '_STAG', count: staged.length },
+        { label: 'Verdicts GPS', tag: '_GPS', count: verdicts.length }
+      ]
+    }
+  ];
+
+  container.innerHTML = sections.map(sec => `
+    <div class="stage-card">
+      <div class="ah-card-head !mb-2">
+        <span class="ah-card-title" style="color: ${sec.color};">${sec.title}</span>
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 500; color: var(--text-tertiary);">${sec.rows.length} champs</span>
+      </div>
+      <div class="flex flex-col">
+        ${sec.rows.map((r, idx) => {
+          const isEmpty = !r.count;
+          return `
+            <div class="flex items-center justify-between gap-3 py-2.5" style="${idx > 0 ? 'border-top: 0.5px solid var(--separator);' : ''}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span style="width: 8px; height: 8px; border-radius: 9999px; background: ${isEmpty ? 'var(--separator)' : sec.color}; flex-shrink: 0;"></span>
+                <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: ${isEmpty ? '400' : '600'}; color: ${isEmpty ? 'var(--text-secondary)' : 'var(--text-primary)'};" class="truncate">${r.label}</span>
+                <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 11px; font-weight: 600; color: var(--text-tertiary); flex-shrink: 0;">${r.tag}</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${isEmpty ? '<span style="font-size: 11px; font-weight: 500; color: var(--text-tertiary); background: rgba(142,142,147,0.12); padding: 1px 7px; border-radius: 9999px;">Vide</span>' : ''}
+                <span style="font-family: ui-rounded, \'SF Pro Rounded\', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 15px; font-weight: ${isEmpty ? '500' : '700'}; color: ${isEmpty ? 'var(--text-tertiary)' : 'var(--text-primary)'}; min-width: 24px; text-align: right;">${r.count.toLocaleString('fr-FR')}</span>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `).join('');
 }
 
 function renderAnalysisOverviewMinis() {
@@ -18153,7 +18198,7 @@ function renderAnalysisTimeline() {
       : null;
 
     const W = 460, H = 166;
-    const padL = 32, padR = 10, padT = 16, padB = 26;
+    const padL = 10, padR = 34, padT = 16, padB = 26;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const maxYVal = Math.max(80, Math.ceil(Math.max(0, ...genLifeSeries.map(d => d.avg)) / 20) * 20);
@@ -18162,7 +18207,7 @@ function renderAnalysisTimeline() {
     yTicks.forEach(t => {
       const y = padT + plotH - (t / maxYVal) * plotH;
       lifeSvg += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>`;
-      lifeSvg += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
+      lifeSvg += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
     });
     const nCols = Math.max(1, genLifeSeries.length);
     const colW = plotW / nCols;
@@ -18194,26 +18239,6 @@ function renderAnalysisTimeline() {
         </div>
         <div class="w-full overflow-hidden">
           <svg width="100%" viewBox="0 0 ${W} ${H}" style="display: block; width: 100%; height: auto; max-height: 176px;" aria-label="Durée de vie moyenne par génération">${lifeSvg}</svg>
-        </div>
-      </div>
-
-      <div class="w-full grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="stage-card cursor-pointer transition-all" style="${ringLongevity}" onclick="${oldest ? `toggleTimelineHighlightCard('longevity', '${oldest.id}')` : ''}">
-          <div class="ah-card-head !mb-1.5">
-            <span class="ah-card-title" style="color: var(--c-orig-1);">Record de longévité</span>
-          </div>
-          <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
-            ${oldest ? `<strong style="color: var(--text-primary); font-weight: 600;">${esc(oldest.name)}</strong> ${oldest.isLivingAge ? 'a' : 'a vécu'} <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--c-orig-1); font-weight: 700;">${oldest.calcAge} ans</strong> (${oldest.isLivingAge ? `né${oldest.sex === 'F' ? 'e' : ''} en ${oldest.birthYear}` : `${oldest.birthYear}–${oldest.deathYear}`}).` : 'Ajoutez des dates de naissance et de décès pour afficher ce record.'}
-          </p>
-        </div>
-
-        <div class="stage-card cursor-pointer transition-all" style="${ringWitnesses}" onclick="toggleTimelineHighlightCard('witnesses')">
-          <div class="ah-card-head !mb-1.5">
-            <span class="ah-card-title" style="color: var(--pink);">Témoins de l'Histoire</span>
-          </div>
-          <p style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14.5px; font-weight: 400; line-height: 1.42; letter-spacing: -0.01em; color: var(--text-secondary); margin: 0;">
-            <strong style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; color: var(--pink); font-weight: 700;">${witnessesCount} ancêtre${witnessesCount > 1 ? 's' : ''}</strong> ${witnessesCount > 1 ? 'ont' : 'a'} traversé ${esc(refLabel)}.
-          </p>
         </div>
       </div>
 
@@ -19601,13 +19626,13 @@ function renderAnalysisCompleteness() {
 
   const globalStats = computeCompletenessRingStats(A);
 
-  // Calcule les 3 anneaux pour chaque génération G1..G(maxGen)
+  // Calcule les 3 anneaux pour chaque génération (plus vieille G(max) à gauche -> plus jeune G1 à droite)
   const sosaByNum = new Map();
   A.nodes.forEach(n => {
     if (n.sosa !== null && !sosaByNum.has(n.sosa)) sosaByNum.set(n.sosa, n);
   });
   const genRingItems = [];
-  for (let g = 1; g <= A.maxGen; g++) {
+  for (let g = A.maxGen; g >= 1; g--) {
     const start = Math.pow(2, g - 1);
     const maxSlots = Math.pow(2, g - 1);
     const genNodes = [];
@@ -19927,12 +19952,8 @@ function setSeasonType(type) {
   currentSeasonType = type;
   document.getElementById("btn-season-type-conception")?.classList.toggle("active", type === "conception");
   document.getElementById("btn-season-type-birth")?.classList.toggle("active", type === "birth");
-  syncLiquidGlassToggles(document.getElementById('seasonFloatingFab'), true);
-
-  const badge = document.getElementById("seasonTypeBadge");
-  if (badge) {
-    badge.textContent = type === "conception" ? "Conceptions" : "Naissances";
-  }
+  const thumb = document.getElementById("seasonTypeSegThumb");
+  if (thumb) thumb.style.transform = type === "conception" ? "translateX(100%)" : "translateX(0%)";
   renderAnalysisSeasons(true);
 }
 
@@ -20290,7 +20311,7 @@ function renderAnalysisSeasons(animateMorph = false) {
         trendSvg.innerHTML = `<text x="280" y="96" text-anchor="middle" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates complètes pour visualiser la tendance annuelle.</text>`;
         if (trendMeta) trendMeta.textContent = 'Lissée par semaine';
       } else {
-        const W = 560, H = 190, padL = 28, padR = 14, padT = 22, padB = 26;
+        const W = 560, H = 190, padL = 12, padR = 32, padT = 22, padB = 26;
         const chartW = W - padL - padR;
         const chartH = H - padT - padB;
 
@@ -20333,7 +20354,7 @@ function renderAnalysisSeasons(animateMorph = false) {
           const y = padT + chartH * (1 - frac);
           const lbl = Math.round(maxW * frac);
           gridLines += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${frac === 0 ? '' : '3 3'}"/>`;
-          gridLines += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
+          gridLines += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
         });
 
         const shortM = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
@@ -20506,7 +20527,7 @@ function renderAnalysisParenthood() {
 
   const ages = A.parenthoodAges;
   const byGen = [];
-  for (let g = 2; g <= A.maxGen; g++) {
+  for (let g = A.maxGen; g >= 2; g--) {
     const grp = ages.filter(p => p.gen === g).map(p => p.age);
     if (!grp.length) continue;
     byGen.push({
@@ -20549,7 +20570,7 @@ function renderAnalysisParenthood() {
   if (byGen.length === 0) {
     svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="13" fill="var(--text-secondary)">Pas encore assez de couples parents/enfants datés dans l'arbre.</text>`;
   } else {
-    const padL = 34, padR = 12, topY = 24, bottomY = 186;
+    const padL = 10, padR = 34, topY = 24, bottomY = 186;
     const plotW = W - padL - padR;
     const usableH = bottomY - topY;
     const maxY = Math.max(40, Math.ceil(Math.max(...byGen.map(d => d.avg)) / 10) * 10);
@@ -20559,7 +20580,7 @@ function renderAnalysisParenthood() {
     [0, Math.round(maxY / 2), maxY].forEach(t => {
       const y = bottomY - (t / maxY) * usableH;
       grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>`;
-      grid += `<text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
+      grid += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${t}</text>`;
     });
 
     const n = byGen.length;
@@ -20605,8 +20626,53 @@ function renderAnalysisParenthood() {
 }
 
 // -----------------------------------------------------------------------------
-// 7. MÉTIERS & ACTIVITÉS (100 % LIVE)
+// 7. MÉTIERS & ACTIVITÉS (SLIDER DRAGGABLE IDENTIQUE À CARTE DES MIGRATIONS + BARRES ANIMÉES)
 // -----------------------------------------------------------------------------
+let occCenturyStops = [];
+let occSelectedCenturyRange = null;
+
+function bindOccSegmentedDrag(segEl) {
+  if (!segEl || segEl.__occSegDragBound) return;
+  segEl.__occSegDragBound = true;
+  let dragging = false;
+  let anchorIdx = null;
+
+  const idxAtClientX = (clientX) => {
+    if (!occCenturyStops.length) return 0;
+    const rect = segEl.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+    return Math.min(occCenturyStops.length - 1, Math.floor(ratio * occCenturyStops.length));
+  };
+
+  const applyIndices = (i1, i2) => {
+    const lo = Math.min(i1, i2);
+    const hi = Math.max(i1, i2);
+    const startC = occCenturyStops[lo].century;
+    const endC = occCenturyStops[hi].century;
+    if (!occSelectedCenturyRange || occSelectedCenturyRange.startC !== startC || occSelectedCenturyRange.endC !== endC) {
+      occSelectedCenturyRange = { startC, endC };
+      renderAnalysisOccupations();
+    }
+  };
+
+  segEl.addEventListener('pointerdown', (e) => {
+    if (!occCenturyStops.length) return;
+    dragging = true;
+    anchorIdx = idxAtClientX(e.clientX);
+    try { segEl.setPointerCapture(e.pointerId); } catch (_) {}
+    applyIndices(anchorIdx, anchorIdx);
+  });
+  segEl.addEventListener('pointermove', (e) => {
+    if (!dragging || anchorIdx === null) return;
+    const curIdx = idxAtClientX(e.clientX);
+    applyIndices(anchorIdx, curIdx);
+  });
+  const endDrag = () => { dragging = false; anchorIdx = null; };
+  segEl.addEventListener('pointerup', endDrag);
+  segEl.addEventListener('pointercancel', endDrag);
+}
+
 function setOccPeriod(period, btn) {
   currentOccPeriod = period;
   renderAnalysisOccupations(period);
@@ -20614,27 +20680,36 @@ function setOccPeriod(period, btn) {
 
 function renderAnalysisOccupations(period = 'all') {
   const A = computeTreeAnalytics();
-  const romanC = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
-  const centuriesSet = new Set();
-  A.withOcc.forEach(n => {
-    const yr = n.birthYear || (n.deathYear ? n.deathYear - 50 : null);
-    if (yr && yr >= 1400 && yr <= 2100) {
-      centuriesSet.add(Math.floor(yr / 100) + 1);
-    }
-  });
-  const sortedCenturies = Array.from(centuriesSet).sort((a, b) => a - b);
-  const stops = [
-    { key: 'all', label: 'Toutes' },
-    ...sortedCenturies.map(c => ({ key: `c${c}`, century: c, label: romanC[c] || `${c}ᵉ` }))
-  ];
-  if (!stops.some(s => s.key === period)) period = 'all';
-  currentOccPeriod = period;
+  const nowYear = new Date().getFullYear();
+  const allYrs = A.nodes.map(n => n.birthYear).filter(y => Number.isFinite(y) && y >= 1500 && y <= nowYear);
+  const minYr = allYrs.length ? Math.max(1500, Math.min(1820, Math.floor(Math.min(...allYrs) / 10) * 10)) : 1700;
+  const romanMap = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
+  const maxC = Math.max(21, Math.floor(nowYear / 100) + 1);
+  const minC = Math.max(15, Math.min(17, Math.floor(minYr / 100) + 1));
+  const stopObjs = [];
+  for (let c = minC; c <= maxC; c++) {
+    const lbl = romanMap[c] || `${c}ᵉ`;
+    stopObjs.push({ century: c, label: lbl });
+  }
+  const finalStops = stopObjs.length > 5 ? stopObjs.slice(stopObjs.length - 5) : stopObjs;
+  occCenturyStops = finalStops;
 
-  // Slider segmenté Apple HIG iOS 27 avec toutes les époques de l'arbre
+  const count = finalStops.length;
+  if (!occSelectedCenturyRange) {
+    occSelectedCenturyRange = { startC: finalStops[0].century, endC: finalStops[count - 1].century };
+  }
+  let startIdx = finalStops.findIndex(s => s.century >= occSelectedCenturyRange.startC);
+  let endIdx = -1;
+  for (let i = count - 1; i >= 0; i--) {
+    if (finalStops[i].century <= occSelectedCenturyRange.endC) { endIdx = i; break; }
+  }
+  if (startIdx < 0) startIdx = 0;
+  if (endIdx < startIdx) endIdx = startIdx;
+
+  // Slider segmenté draggable identique à Carte des Migrations (sans « Toutes »)
   const segEl = document.getElementById("occEraSegmented");
   if (segEl) {
-    const count = stops.length;
-    const activeIdx = Math.max(0, stops.findIndex(s => s.key === period));
+    bindOccSegmentedDrag(segEl);
     segEl.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
     let thumb = document.getElementById("occSegThumb");
     if (!thumb) {
@@ -20644,39 +20719,47 @@ function renderAnalysisOccupations(period = 'all') {
       thumb.setAttribute('aria-hidden', 'true');
       segEl.appendChild(thumb);
     }
-    thumb.style.width = `calc((100% - 6px) / ${count})`;
-    thumb.style.transform = `translateX(${activeIdx * 100}%)`;
+    const spanCount = endIdx - startIdx + 1;
+    const innerW = segEl.clientWidth ? (segEl.clientWidth - 6) : 0;
+    if (innerW > 0) {
+      const cellW = innerW / count;
+      thumb.style.width = `${(cellW * spanCount).toFixed(2)}px`;
+      thumb.style.transform = `translate3d(${(cellW * startIdx).toFixed(2)}px, 0, 0)`;
+    } else {
+      thumb.style.width = `calc((100% - 6px) * ${spanCount} / ${count})`;
+      thumb.style.transform = `translateX(${(startIdx / spanCount) * 100}%)`;
+    }
 
     const existingBtns = segEl.querySelectorAll('.map-steps-seg-btn');
     if (existingBtns.length !== count) {
       existingBtns.forEach(b => b.remove());
-      stops.forEach((s, i) => {
+      finalStops.forEach((s, i) => {
+        const isIn = i >= startIdx && i <= endIdx;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `map-steps-seg-btn${i === activeIdx ? ' active' : ''}`;
-        btn.setAttribute('role', 'tab');
-        btn.setAttribute('aria-selected', i === activeIdx ? 'true' : 'false');
+        btn.className = `map-steps-seg-btn${isIn ? ' active' : ''}`;
+        btn.setAttribute('role', 'radio');
+        btn.setAttribute('aria-checked', isIn ? 'true' : 'false');
         btn.textContent = s.label;
-        btn.onclick = () => setOccPeriod(s.key, btn);
         segEl.appendChild(btn);
       });
     } else {
       existingBtns.forEach((btn, i) => {
-        const s = stops[i];
-        btn.textContent = s.label;
-        btn.classList.toggle('active', i === activeIdx);
-        btn.setAttribute('aria-selected', i === activeIdx ? 'true' : 'false');
-        btn.onclick = () => setOccPeriod(s.key, btn);
+        const isIn = i >= startIdx && i <= endIdx;
+        btn.textContent = finalStops[i].label;
+        btn.classList.toggle('active', isIn);
+        btn.setAttribute('aria-checked', isIn ? 'true' : 'false');
       });
     }
   }
 
-  const activeStop = stops.find(s => s.key === period);
+  const rangeStart = occSelectedCenturyRange.startC;
+  const rangeEnd = occSelectedCenturyRange.endC;
   const filtered = A.withOcc.filter(n => {
-    if (!activeStop || activeStop.key === 'all') return true;
     const yr = n.birthYear || (n.deathYear ? n.deathYear - 50 : null);
-    if (!yr) return false;
-    return (Math.floor(yr / 100) + 1) === activeStop.century;
+    if (!yr) return rangeStart === finalStops[0].century && rangeEnd === finalStops[count - 1].century;
+    const c = Math.floor(yr / 100) + 1;
+    return c >= rangeStart && c <= rangeEnd;
   });
 
   const sectors = [
@@ -20698,7 +20781,7 @@ function renderAnalysisOccupations(period = 'all') {
     };
   }).filter(d => d.count > 0).sort((a, b) => b.count - a.count);
 
-  // Graphe principal : barres horizontales Nom du métier - Barre - Nombre de personnes
+  // Graphe principal animé (barres grandissent, réduisent jusqu'à disparaître + hauteur conteneur douce)
   const fullBar = document.getElementById("fullOccBar");
   if (fullBar) {
     const jobCounts = new Map();
@@ -20711,20 +20794,88 @@ function renderAnalysisOccupations(period = 'all') {
     });
     const topJobs = Array.from(jobCounts.values()).sort((a, b) => b.count - a.count).slice(0, 12);
     const maxJob = topJobs.length ? topJobs[0].count : 1;
-    fullBar.innerHTML = topJobs.length
-      ? topJobs.map(j => {
-          const pct = Math.max(5, Math.round((j.count / maxJob) * 100));
-          return `
-            <div class="flex items-center" style="gap: 10px;">
-              <div style="width: 128px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${j.name}">${j.name}</div>
-              <div style="flex: 1 1 auto; height: 12px; border-radius: 9999px; overflow: hidden; background: rgba(120, 120, 128, 0.14);">
-                <div style="height: 100%; border-radius: 9999px; width: ${pct}%; background: ${j.color}; transition: width 0.5s cubic-bezier(0.32, 0.72, 0, 1);"></div>
-              </div>
-              <div style="width: 34px; flex-shrink: 0; text-align: right; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${j.count}</div>
+
+    const prevH = fullBar.getBoundingClientRect().height;
+    const activeKeys = new Set(topJobs.map(j => j.name));
+    const existingMap = new Map();
+    fullBar.querySelectorAll('.occ-job-row').forEach(row => {
+      const k = row.getAttribute('data-job-key');
+      if (k) existingMap.set(k, row);
+    });
+    const emptyMsg = fullBar.querySelector('.occ-empty-msg');
+    if (emptyMsg && topJobs.length > 0) emptyMsg.remove();
+
+    // 1. Fait disparaître en douceur les métiers absents de la tranche sélectionnée
+    existingMap.forEach((row, k) => {
+      if (!activeKeys.has(k)) {
+        const fill = row.querySelector('.occ-bar-fill');
+        const val = row.querySelector('.occ-bar-val');
+        if (fill) fill.style.width = '0%';
+        if (val) val.textContent = '0';
+        row.style.opacity = '0';
+        row.style.maxHeight = '0px';
+        row.style.marginTop = '0px';
+        row.style.marginBottom = '0px';
+        setTimeout(() => { if (!activeKeys.has(k)) row.remove(); }, 460);
+      }
+    });
+
+    if (!topJobs.length) {
+      if (!fullBar.querySelector('.occ-empty-msg')) {
+        const msg = document.createElement('div');
+        msg.className = 'occ-empty-msg text-[13px] text-[var(--text-secondary)] py-2';
+        msg.textContent = 'Aucune profession renseignée pour cette période.';
+        fullBar.appendChild(msg);
+      }
+    } else {
+      // 2. Met à jour ou crée les lignes dans l'ordre décroissant
+      topJobs.forEach(j => {
+        const pct = Math.max(5, Math.round((j.count / maxJob) * 100));
+        let row = existingMap.get(j.name);
+        if (!row) {
+          row = document.createElement('div');
+          row.className = 'occ-job-row flex items-center';
+          row.setAttribute('data-job-key', j.name);
+          row.style.cssText = 'gap: 10px; max-height: 0px; opacity: 0; overflow: hidden; margin: 0; transition: max-height 0.45s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.36s ease, margin 0.45s cubic-bezier(0.32, 0.72, 0, 1);';
+          row.innerHTML = `
+            <div style="width: 128px; flex-shrink: 0; font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${j.name}">${j.name}</div>
+            <div style="flex: 1 1 auto; height: 12px; border-radius: 9999px; overflow: hidden; background: rgba(120, 120, 128, 0.14);">
+              <div class="occ-bar-fill" style="height: 100%; border-radius: 9999px; width: 0%; background: ${j.color}; transition: width 0.52s cubic-bezier(0.22, 1, 0.36, 1);"></div>
             </div>
+            <div class="occ-bar-val" style="width: 34px; flex-shrink: 0; text-align: right; font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${j.count}</div>
           `;
-        }).join("")
-      : `<div class="text-[13px] text-[var(--text-secondary)] py-2">Aucune profession renseignée pour cette période.</div>`;
+          fullBar.appendChild(row);
+          requestAnimationFrame(() => {
+            row.style.maxHeight = '32px';
+            row.style.opacity = '1';
+            row.style.marginTop = '5px';
+            row.style.marginBottom = '5px';
+            const fill = row.querySelector('.occ-bar-fill');
+            if (fill) fill.style.width = `${pct}%`;
+          });
+        } else {
+          fullBar.appendChild(row);
+          row.style.maxHeight = '32px';
+          row.style.opacity = '1';
+          row.style.marginTop = '5px';
+          row.style.marginBottom = '5px';
+          const fill = row.querySelector('.occ-bar-fill');
+          const val = row.querySelector('.occ-bar-val');
+          if (fill) { fill.style.width = `${pct}%`; fill.style.background = j.color; }
+          if (val) val.textContent = String(j.count);
+        }
+      });
+    }
+
+    // Animation douce de la hauteur du conteneur si le graphe s'agrandit ou se réduit
+    if (prevH > 0) {
+      fullBar.style.transition = 'none';
+      fullBar.style.minHeight = `${Math.round(prevH)}px`;
+      requestAnimationFrame(() => {
+        fullBar.style.transition = 'min-height 0.45s cubic-bezier(0.32, 0.72, 0, 1)';
+        fullBar.style.minHeight = `${Math.max(36, topJobs.length * 30)}px`;
+      });
+    }
   }
 
   const legendList = document.getElementById("occLegendList");
@@ -20834,7 +20985,7 @@ function renderAnalysisLiteracy(mode = 'gen') {
   // 1. GRAPHIQUE PRINCIPAL : BARRES EMPILÉES À 100 % (Bleu / Corail / Gris clair)
   const svg = document.getElementById("literacyChartSvg");
   if (svg) {
-    const W = 420, H = 215, padL = 34, padR = 12, padT = 16, padB = 28;
+    const W = 420, H = 215, padL = 10, padR = 38, padT = 16, padB = 28;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -20844,7 +20995,7 @@ function renderAnalysisLiteracy(mode = 'gen') {
     [0, 50, 100].forEach(pct => {
       const y = padT + plotH - (pct / 100) * plotH;
       grid += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${pct === 0 ? '' : '3 3'}"/>`;
-      grid += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
+      grid += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
     });
 
     const nCols = Math.max(1, stats.length);
@@ -20889,7 +21040,7 @@ function renderAnalysisLiteracy(mode = 'gen') {
   const curveSvg = document.getElementById("literacyGenderCurveSvg");
   const curveHl = document.getElementById("literacyCurveHeadline");
   if (curveSvg) {
-    const W = 420, H = 190, padL = 34, padR = 14, padT = 22, padB = 28;
+    const W = 420, H = 190, padL = 10, padR = 38, padT = 22, padB = 28;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const nCols = Math.max(1, stats.length);
@@ -20912,7 +21063,7 @@ function renderAnalysisLiteracy(mode = 'gen') {
       [0, 50, 100].forEach(pct => {
         const y = padT + plotH - (pct / 100) * plotH;
         out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${pct === 0 ? '' : '3 3'}"/>`;
-        out += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
+        out += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${pct}%</text>`;
       });
 
       const buildLine = (pts) => pts.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
@@ -21206,7 +21357,7 @@ function renderAnalysisSiblings() {
     svg.innerHTML = `<text x="${vbW / 2}" y="${vbH / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="13" fill="var(--text-secondary)">Aucune fratrie datée disponible dans l'arbre.</text>`;
   } else {
     const maxAvg = Math.max(2, Math.ceil(Math.max(...data.map(d => d.avg))));
-    const padL = 32, padR = 12, padT = 22, padB = 30;
+    const padL = 10, padR = 34, padT = 22, padB = 30;
     const chartW = vbW - padL - padR;
     const chartH = vbH - padT - padB;
     const slotW = chartW / data.length;
@@ -21222,7 +21373,7 @@ function renderAnalysisSiblings() {
       const y = padT + chartH - (val / maxAvg) * chartH;
       gridLines += `
         <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${val === 0 ? '' : '3 3'}"/>
-        <text x="${padL - 7}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${String(val).replace('.', ',')}</text>
+        <text x="${vbW - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${String(val).replace('.', ',')}</text>
       `;
     });
 
@@ -21273,16 +21424,40 @@ function renderAnalysisSiblings() {
       });
     });
 
-    const recLabel = A.recordCouple
-      ? `${A.recordCouple.father?.name || '?'} × ${A.recordCouple.mother?.name || '?'}`
-      : '—';
+    const pFirst = rankedTotal ? `${Math.round((firstBorn / rankedTotal) * 100)} %` : '—';
+    const pMid   = rankedTotal ? `${Math.round((middleBorn / rankedTotal) * 100)} %` : '—';
+    const pLast  = rankedTotal ? `${Math.round((lastBorn / rankedTotal) * 100)} %` : '—';
 
     statsEl.innerHTML = `
-      <div class="stat-row"><span>Aîné(e) parmi les ancêtres Sosa</span><span class="badge badge-purple">${rankedTotal ? Math.round((firstBorn / rankedTotal) * 100) + ' %' : '—'}</span></div>
-      <div class="stat-row"><span>Cadet(te) (milieu de fratrie)</span><span class="badge badge-blue">${rankedTotal ? Math.round((middleBorn / rankedTotal) * 100) + ' %' : '—'}</span></div>
-      <div class="stat-row"><span>Benjamin(e) (dernier-né)</span><span class="badge badge-orange">${rankedTotal ? Math.round((lastBorn / rankedTotal) * 100) + ' %' : '—'}</span></div>
-      <div class="stat-row"><span>Record familial : ${recLabel}</span><strong class="text-[var(--purple)]">${A.recordCouple ? `${A.recordCouple.children.length} enfant(s)` : '—'}</strong></div>
+      <div class="stat-row">
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 500; color: var(--text-primary);">Aîné(e) (Premier-né)</span>
+        <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; color: var(--c-demo-3);">${pFirst}</span>
+      </div>
+      <div class="stat-row">
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 500; color: var(--text-primary);">Cadet(te) (milieu)</span>
+        <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; color: var(--blue);">${pMid}</span>
+      </div>
+      <div class="stat-row">
+        <span style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 14px; font-weight: 500; color: var(--text-primary);">Benjamin(e) (dernier-né)</span>
+        <span style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 18px; font-weight: 700; color: var(--orange);">${pLast}</span>
+      </div>
     `;
+
+    const recCard = document.getElementById("sibRecordCard");
+    if (recCard) {
+      const recCount = A.recordCouple ? A.recordCouple.children.length : 0;
+      const recLabel = A.recordCouple
+        ? `${A.recordCouple.father?.name || '?'} × ${A.recordCouple.mother?.name || '?'}`
+        : 'Aucune fratrie recensée.';
+      recCard.innerHTML = `
+        <div class="ah-card-head !mb-1.5">
+          <span class="ah-card-title" style="color: var(--c-demo-3);">Record familial</span>
+          <p class="ah-card-desc">Famille ayant eu le plus d'enfants</p>
+        </div>
+        <div style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums; font-size: 26px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.1; color: var(--text-primary);">${recCount ? `${recCount} enfant${recCount > 1 ? 's' : ''}` : '—'}</div>
+        <p style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 13.5px; font-weight: 500; color: var(--text-secondary); margin: 5px 0 0;">${recLabel}</p>
+      `;
+    }
   }
 }
 
@@ -21576,7 +21751,7 @@ function renderAnalysisDemo() {
   });
 
   if (ageGapSvg) {
-    const W = 420, H = 190, padL = 32, padR = 14, padT = 18, padB = 30;
+    const W = 420, H = 190, padL = 10, padR = 34, padT = 18, padB = 30;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     if (!unionPoints.length) {
@@ -21649,7 +21824,7 @@ function renderAnalysisDemo() {
       [0, Math.round(maxAge / 2), maxAge].forEach(a => {
         const y = mapY(a);
         out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${a === 0 ? '' : '3 3'}"/>`;
-        out += `<text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${a}</text>`;
+        out += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${a}</text>`;
       });
 
       if (hArea) out += `<path d="${hArea}" fill="url(#unionHusbandArea)"/>`;

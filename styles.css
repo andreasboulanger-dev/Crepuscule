@@ -130,7 +130,14 @@ code, kbd, pre, .font-mono {
   letter-spacing: 0;
 }
 
-/* FOND UNI BLANC CASSÉ DOUX SANS DÉGRADÉS */
+/* FOND UNI & BLOCAGE OVERSCROLL HORIZONTAL iOS (EMPÊCHE LE DRAG BORD DROIT) */
+html, body {
+  overflow: hidden;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  max-width: 100vw;
+}
+
 body {
   background-color: var(--bg-app);
   background-image: none !important;
@@ -170,7 +177,7 @@ html.dark .macos-pull-down-btn,
 html.dark .apple-toolbar-search,
 html.dark .liquid-macos-menu,
 html.dark .liquid-macos-submenu {
-  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
   -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
   backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
@@ -1806,6 +1813,56 @@ html.dark .settings-group-card {
   background: #1C1C1E;
 }
 
+/* Carte Session active dans Paramètres > Arbres & Sessions (miroir exact de la tab Analyse) */
+.settings-session-card {
+  --card: #FFFFFF;
+  --text-primary: #1D1D1F;
+  --text-secondary: #8E8E93;
+  --text-tertiary: rgba(60, 60, 67, 0.32);
+  --separator: #E5E5EA;
+  --blue: #0088FF;
+  --red: #FF383C;
+  --amber: #FF8D28;
+  --green: #34C759;
+  --purple: #CB30E0;
+  padding: 16px;
+  transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+html.dark .settings-session-card {
+  --card: #1C1C1E;
+  --text-primary: #F5F5F7;
+  --text-secondary: #8E8E93;
+  --text-tertiary: rgba(235, 235, 245, 0.32);
+  --separator: #38383A;
+  --blue: #0091FF;
+  --red: #FF4245;
+  --amber: #FF9230;
+  --green: #30D158;
+  --purple: #DB34F2;
+}
+
+.settings-session-card:active {
+  transform: scale(0.985);
+}
+
+.settings-session-card .platter-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.settings-session-card .platter-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 .settings-group-divider {
   height: 1px;
   margin-left: 16px;
@@ -2437,7 +2494,7 @@ html.dark .leaflet-container {
 /* Mode sombre */
 html.dark .macos-liquid-pill {
   color: #F5F5F7;
-  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.22),
               inset 0 -1px 1px 0 rgba(0, 0, 0, 0.50),
@@ -2577,7 +2634,7 @@ html.dark #search-lineage-pill-input {
 
 /* Mode sombre pour la capsule morphante (Zéro outline ou bordure bleue) */
 html.dark .macos-morph-capsule {
-  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.22),
               inset 0 -1px 1px 0 rgba(0, 0, 0, 0.45),
@@ -2599,7 +2656,7 @@ html.dark .macos-morph-capsule:not(.is-expanded):hover {
 }
 
 html.dark .macos-morph-capsule.is-expanded {
-  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.18)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.56)) 100%) !important;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.18)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.56)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
   border-color: rgba(255, 255, 255, 0.22) !important;
   box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25),
               inset 0 -1px 1px 0 rgba(0, 0, 0, 0.50),
@@ -3484,7 +3541,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
     color: #F5F5F7;
   }
   html:not(.light) .macos-morph-capsule {
-    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%) !important;
+    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.14)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.48)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
     border: 1px solid rgba(255, 255, 255, 0.18) !important;
     box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.22),
                 inset 0 -1px 1px 0 rgba(0, 0, 0, 0.45),
@@ -3500,7 +3557,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
                 0 6px 16px rgba(0, 0, 0, 0.35) !important;
   }
   html:not(.light) .macos-morph-capsule.is-expanded {
-    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.18)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.56)) 100%) !important;
+    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.18)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.56)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
     border-color: rgba(255, 255, 255, 0.22) !important;
     box-shadow: inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25),
                 inset 0 -1px 1px 0 rgba(0, 0, 0, 0.50),
@@ -3608,7 +3665,10 @@ html.dark #view-search::-webkit-scrollbar-thumb {
 }
 
 .toolbar-update-pill {
-  position: relative;
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 9990;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3616,7 +3676,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   height: 32px;
   max-width: 0;
   padding: 0;
-  margin: 0 0 0 -8px;
+  margin: 0;
   overflow: hidden;
   white-space: nowrap;
   border-radius: 9999px;
@@ -3632,7 +3692,6 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 122, 255, 0.35);
   transition: max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
               padding 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-              margin-left 0.42s cubic-bezier(0.22, 1, 0.36, 1),
               gap 0.35s ease,
               opacity 0.28s ease,
               transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
@@ -3689,6 +3748,8 @@ body.pwa-update-available #btn-toolbar-update-pill::after {
 
 @media (max-width: 768px) {
   .toolbar-update-pill {
+    top: calc(env(safe-area-inset-top, 0px) + 8px);
+    right: calc(16px + env(safe-area-inset-right, 0px));
     height: 44px;
     font-size: 14px;
   }
@@ -3909,7 +3970,7 @@ html.dark .mobile-search-bar-close {
   html.dark #toolbar-more-menu,
   html.dark #toolbar-export-submenu,
   html.dark #toolbar-history-menu {
-    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%) !important;
+    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
     border: 1px solid rgba(255, 255, 255, 0.22) !important;
     box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.30), 0 28px 70px rgba(0, 0, 0, 0.60) !important;
   }
@@ -4277,7 +4338,7 @@ html.dark .mobile-search-bar-close {
   html.dark .liquid-toolbar .macos-round-btn,
   html.dark .liquid-toolbar .macos-nav-pill,
   html.dark .liquid-toolbar .apple-toolbar-search {
-    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%) !important;
+    background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
     border: 1px solid rgba(255, 255, 255, 0.18) !important;
     box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 6px 20px rgba(0, 0, 0, 0.42) !important;
   }
@@ -5478,7 +5539,7 @@ html.dark #enquete-photo-sections-group div.rounded-\[12px\] + div.rounded-\[12p
 
 html.dark .enquete-sheet-back-btn,
 html.dark .enquete-sheet-close-btn {
-  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%);
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0));
   border-color: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24),
               0 6px 20px rgba(0, 0, 0, 0.42);
