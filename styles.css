@@ -4715,30 +4715,275 @@ html.dark #person-fiche-sheet {
               visibility 0s linear 0s !important;
 }
 
+/* En-tête adaptatif identique à Analyse / Paramètres (transparent en haut -> verre dépoli + filet au scroll) */
 .fiche-floating-header {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
-  left: 16px;
-  right: 16px;
-  z-index: 10;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 25;
+  padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px 16px;
+  min-height: calc(env(safe-area-inset-top, 0px) + 54px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  pointer-events: none;
+  gap: 10px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0.5px solid transparent;
+  transition: background 0.24s ease, border-color 0.24s ease, backdrop-filter 0.24s ease, -webkit-backdrop-filter 0.24s ease;
 }
 
-.fiche-floating-header button {
+#person-fiche-sheet.is-scrolled .fiche-floating-header {
+  background: rgba(242, 242, 247, 0.72);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
+  border-bottom-color: rgba(60, 60, 67, 0.16);
+}
+
+html.dark #person-fiche-sheet.is-scrolled .fiche-floating-header {
+  background: rgba(18, 18, 20, 0.72);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+.fiche-header-title {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.20s ease, transform 0.22s ease;
+}
+
+#person-fiche-sheet.fiche-search-open .fiche-header-title {
+  opacity: 0;
+  transform: translateX(-50%) scale(0.95);
+}
+
+/* Bouton Loupe ancré strictement à right: 0 -> s'ouvre UNIQUEMENT vers la gauche */
+.fiche-search-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  position: relative;
+  z-index: 2;
+}
+
+.fiche-search-pill {
+  position: absolute !important;
+  right: 0 !important;
+  top: 50% !important;
+  transform: translateY(-50%) !important;
+  width: 32px !important;
+  height: 32px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  box-sizing: border-box !important;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  overflow: hidden;
+  cursor: pointer;
+  transition: width 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+              padding 0.30s cubic-bezier(0.32, 0.72, 0, 1),
+              gap 0.30s ease,
+              background-color 0.2s ease !important;
+}
+
+.fiche-search-pill:active {
+  transform: translateY(-50%) !important;
+}
+
+.fiche-search-pill.is-open {
+  width: min(100%, 340px) !important;
+  padding: 0 8px 0 12px !important;
+  gap: 8px;
+  justify-content: flex-start;
+  cursor: text;
+}
+
+.fiche-search-icon-btn {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+
+.fiche-search-icon-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+}
+
+.fiche-search-pill.is-open .fiche-search-icon-btn {
+  width: 18px;
+  height: 18px;
+}
+
+.fiche-search-input {
+  width: 0;
+  min-width: 0;
+  flex: 0 1 0;
+  opacity: 0;
+  border: none;
+  background: transparent;
+  color: #000000;
+  font-size: 15px;
+  line-height: 20px;
+  outline: none;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+html.dark .fiche-search-input {
+  color: #FFFFFF;
+}
+
+.fiche-search-input::placeholder {
+  color: rgba(60, 60, 67, 0.55);
+}
+
+html.dark .fiche-search-input::placeholder {
+  color: rgba(235, 235, 245, 0.55);
+}
+
+.fiche-search-pill.is-open .fiche-search-input {
+  width: auto;
+  flex: 1 1 auto;
+  opacity: 1;
   pointer-events: auto;
 }
 
+.fiche-search-clear-btn {
+  width: 0;
+  height: 22px;
+  opacity: 0;
+  overflow: hidden;
+  border: none;
+  border-radius: 9999px;
+  background: rgba(120, 120, 128, 0.22);
+  color: #1D1D1F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.2s ease, width 0.2s ease;
+}
+
+html.dark .fiche-search-clear-btn {
+  background: rgba(235, 235, 245, 0.20);
+  color: #F5F5F7;
+}
+
+.fiche-search-pill.is-open .fiche-search-clear-btn {
+  width: 22px;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Panneau de résultats globaux sous la search bar (Apple HIG iOS 27) */
+.fiche-search-results {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 60px);
+  left: 16px;
+  right: 16px;
+  max-width: 608px;
+  margin: 0 auto;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 86px);
+  overflow-y: auto;
+  z-index: 24;
+  background: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(28px) saturate(190%);
+  border-radius: 26px;
+  corner-shape: squircle;
+  border: 0.5px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.16);
+  padding: 6px 0;
+}
+
+html.dark .fiche-search-results {
+  background: rgba(28, 28, 30, 0.94);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+}
+
+.fiche-search-cat {
+  padding: 10px 16px 4px 16px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: rgba(60, 60, 67, 0.60);
+}
+
+html.dark .fiche-search-cat {
+  color: rgba(235, 235, 245, 0.60);
+}
+
 .fiche-sheet-body {
-  padding: calc(env(safe-area-inset-top, 0px) + 20px) 16px calc(env(safe-area-inset-bottom, 0px) + 52px) 16px;
+  padding: calc(env(safe-area-inset-top, 0px) + 66px) 16px calc(env(safe-area-inset-bottom, 0px) + 52px) 16px;
   max-width: 640px;
   width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+/* Mobile (<= 768px) : exactement 44x44px comme .settings-sheet-close-btn et .liquid-toolbar */
+@media (max-width: 768px) {
+  .fiche-floating-header {
+    padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 10px 16px !important;
+    min-height: calc(env(safe-area-inset-top, 0px) + 66px) !important;
+  }
+  .fiche-search-wrap {
+    height: 44px;
+  }
+  .fiche-search-pill {
+    width: 44px !important;
+    height: 44px !important;
+  }
+  .fiche-search-pill.is-open {
+    width: 100% !important;
+    padding: 0 10px 0 14px !important;
+  }
+  .fiche-search-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .fiche-search-icon-btn svg {
+    width: 21px !important;
+    height: 21px !important;
+    stroke-width: 1.95 !important;
+  }
+  .fiche-search-pill.is-open .fiche-search-icon-btn {
+    width: 20px;
+    height: 20px;
+  }
+  .fiche-search-pill.is-open .fiche-search-icon-btn svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
+  .fiche-search-results {
+    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 96px);
+  }
+  .fiche-sheet-body {
+    padding-top: calc(env(safe-area-inset-top, 0px) + 78px);
+  }
 }
 
 /* En-tête Apple Health Profile : Avatar 86px + Nom Large Title + Pilules Liquid Glass */
@@ -5330,7 +5575,7 @@ html.dark .enquete-hig-popover-desc {
 .enquete-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 84;
+  z-index: 91;
   background: rgba(0, 0, 0, 0.14);
   opacity: 0;
   pointer-events: none;
@@ -5360,7 +5605,7 @@ html.dark .enquete-sheet-backdrop {
   padding: 0 !important;
   gap: 0 !important;
   border-radius: 0 !important;
-  z-index: 85 !important;
+  z-index: 92 !important;
   overflow: hidden !important;
   background: #F2F2F7 !important;
   border: none !important;
@@ -6015,5 +6260,270 @@ html.dark #search-person-photo-indications-page .macos-morph-capsule {
     border: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+  }
+}
+
+/* ==========================================================================
+   ONGLET ARBRES (#view-tree) — APPLE iOS 26/27 LIQUID GLASS HIG & MOBILE TOUCH
+   ========================================================================== */
+#view-tree {
+  touch-action: none !important;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+
+  /* Tokens SVG Apple HIG (Mode Clair) */
+  --tree-card-bg: #FFFFFF;
+  --tree-card-border: rgba(60, 60, 67, 0.16);
+  --tree-card-shadow: rgba(0, 0, 0, 0.07);
+  --tree-text-primary: #1D1D1F;
+  --tree-text-secondary: #3A3A3C;
+  --tree-text-tertiary: #86868B;
+  --tree-accent: #007AFF;
+  --tree-dot-ring: #FFFFFF;
+  --tree-sosa-bg: rgba(0, 122, 255, 0.12);
+  --tree-sosa-fg: #007AFF;
+  --tree-sosa1-bg: rgba(255, 149, 0, 0.16);
+  --tree-sosa1-fg: #D97706;
+}
+
+html.dark #view-tree {
+  --tree-card-bg: #1C1C1E;
+  --tree-card-border: rgba(255, 255, 255, 0.16);
+  --tree-card-shadow: rgba(0, 0, 0, 0.45);
+  --tree-text-primary: #F5F5F7;
+  --tree-text-secondary: #D1D1D6;
+  --tree-text-tertiary: #98989D;
+  --tree-accent: #0A84FF;
+  --tree-dot-ring: #1C1C1E;
+  --tree-sosa-bg: rgba(10, 132, 255, 0.22);
+  --tree-sosa-fg: #409CFF;
+  --tree-sosa1-bg: rgba(255, 159, 10, 0.22);
+  --tree-sosa1-fg: #FF9F0A;
+}
+
+#tree-master-svg {
+  touch-action: none !important;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+}
+
+/* Barre de contrôles flottants en haut à droite — toujours sous le header + safe-area */
+#tree-mode-dropdown.tree-floating-controls {
+  position: absolute;
+  top: calc(68px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+#tree-mode-dropdown.tree-floating-controls > button {
+  pointer-events: auto;
+}
+
+#tree-mode-dropdown .tree-ctrl-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}
+
+#tree-mode-dropdown #btn-tree-reset-root .tree-ctrl-label {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Contrôles flottants Recentrage & Zoom +/- (Apple Maps / Freeform iOS 26/27 Liquid Glass) */
+#tree-zoom-controls.tree-zoom-controls {
+  position: absolute;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+#tree-zoom-controls.tree-zoom-controls > * {
+  pointer-events: auto;
+}
+
+.tree-zoom-capsule {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 34px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-opacity-1, 0.40)) 0%, rgba(255, 255, 255, var(--liquid-opacity-2, 0.16)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
+  backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.65) !important;
+  box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.85),
+              inset 0 -1px 1px rgba(0, 0, 0, 0.04),
+              0 4px 16px rgba(0, 0, 0, 0.08) !important;
+}
+
+html.dark .tree-zoom-capsule {
+  background: linear-gradient(135deg, rgba(255, 255, 255, var(--liquid-dark-opacity-1, 0.12)) 0%, rgba(20, 20, 24, var(--liquid-dark-opacity-2, 0.42)) 100%), rgba(28, 28, 30, var(--liquid-dark-base-alpha, 0)) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24),
+              0 6px 20px rgba(0, 0, 0, 0.42) !important;
+}
+
+.tree-zoom-capsule-btn {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  outline: none;
+  transition: background 0.18s ease, transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.tree-zoom-capsule-btn:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.tree-zoom-capsule-btn:active {
+  background: rgba(0, 0, 0, 0.09);
+  transform: scale(0.92);
+}
+
+html.dark .tree-zoom-capsule-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+html.dark .tree-zoom-capsule-btn:active {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.tree-zoom-divider {
+  width: 20px;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.18);
+  flex-shrink: 0;
+}
+
+html.dark .tree-zoom-divider {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* Menus Liquid Glass de l'onglet Arbres : géométrie concentrique iOS 26/27 (18px / 6px / 12px) */
+#tree-type-menu,
+#tree-color-menu,
+#tree-depth-menu {
+  z-index: 120 !important;
+  border-radius: 18px !important;
+  padding: 6px !important;
+  max-height: calc(100dvh - 160px);
+  max-width: calc(100vw - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+#tree-type-menu .liquid-macos-menu-item,
+#tree-color-menu .liquid-macos-menu-item,
+#tree-depth-menu .liquid-macos-menu-item {
+  border-radius: 12px !important;
+}
+
+/* Mobile (<= 768px) : Proportions Apple iOS 26/27 HIG (44pt minimum touch targets, sous le header 64px + Dynamic Island) */
+@media (max-width: 768px) {
+  #tree-mode-dropdown.tree-floating-controls {
+    top: calc(74px + env(safe-area-inset-top, 0px)) !important;
+    right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+    left: calc(16px + env(safe-area-inset-left, 0px)) !important;
+    gap: 8px !important;
+  }
+
+  #view-tree .tree-ctrl-btn {
+    width: 44px !important;
+    height: 44px !important;
+    -webkit-backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
+    backdrop-filter: blur(var(--liquid-blur, 35px)) saturate(var(--liquid-saturate, 210%)) contrast(var(--liquid-contrast, 105%)) !important;
+    box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.85), 0 4px 16px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  html.dark #view-tree .tree-ctrl-btn,
+  html.dark #view-tree .tree-ctrl-pill {
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.24), 0 6px 20px rgba(0, 0, 0, 0.42) !important;
+  }
+
+  #view-tree .tree-ctrl-btn svg {
+    width: 20px !important;
+    height: 20px !important;
+    stroke-width: 1.95 !important;
+  }
+
+  #view-tree .tree-ctrl-pill {
+    height: 44px !important;
+    padding: 0 14px !important;
+    gap: 6px !important;
+    box-shadow: inset 0 1px 1.5px rgba(255, 255, 255, 0.85), 0 4px 16px rgba(0, 0, 0, 0.08) !important;
+  }
+
+  #view-tree .tree-ctrl-pill .tree-ctrl-label {
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    letter-spacing: -0.015em !important;
+  }
+
+  #view-tree .tree-ctrl-pill svg {
+    width: 16px !important;
+    height: 16px !important;
+    stroke-width: 2.1 !important;
+  }
+
+  #tree-mode-dropdown #btn-tree-reset-root .tree-ctrl-label {
+    max-width: 96px;
+  }
+
+  #tree-zoom-controls.tree-zoom-controls {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+    right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+    gap: 10px !important;
+  }
+
+  .tree-zoom-capsule {
+    width: 44px !important;
+  }
+
+  .tree-zoom-capsule-btn {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .tree-zoom-capsule-btn svg {
+    width: 20px !important;
+    height: 20px !important;
+    stroke-width: 2 !important;
+  }
+
+  .tree-zoom-divider {
+    width: 26px !important;
+  }
+
+  #tree-type-menu .liquid-macos-menu-item,
+  #tree-color-menu .liquid-macos-menu-item,
+  #tree-depth-menu .liquid-macos-menu-item {
+    min-height: 44px !important;
+    padding: 0 12px !important;
+    font-size: 15px !important;
   }
 }

@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.8"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.96" />
+  <link rel="stylesheet" href="styles.css?v=2026.100" />
   <style>
     /* Launch Screen Apple HIG — fondu en 2 temps : logo+barre -> page blanche -> app */
     #app-launch-screen {
@@ -783,36 +783,52 @@
 
         </section>
 
-        <!-- ONGLET 3 : MON ARBRE (ARBRE SVG & ANNUAIRIE DYNAMIQUE 4 CERCLES) -->
+        <!-- ONGLET 3 : ARBRES (ARBRE SVG & ANNUAIRE DYNAMIQUE 4 CERCLES) -->
         <!-- =============================================================== -->
         <section id="view-tree" class="hidden w-full h-full relative overflow-hidden tree-canvas-grid cursor-grab active:cursor-grabbing">
           
-          <!-- Contrôles flottants en haut à droite : Type d'arbre (Même menu physique que 3 points, pas de survol) + Générations visibles (Pull-Down Apple HIG) -->
-          <div id="tree-mode-dropdown" class="absolute top-[68px] right-4 z-20 flex items-center gap-2 no-print">
-            <!-- Bouton Revenir au De Cujus (Sosa 1) si l'arbre a été changé -->
-            <button type="button" id="btn-tree-reset-root" onclick="resetTreeRootToDeCujus()" class="hidden macos-pull-down-btn shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" title="Revenir au De Cujus permanent (Sosa 1)" aria-label="Revenir au De Cujus">
+          <!-- Contrôles flottants en haut à droite (Apple iOS 26/27 Liquid Glass HIG, décalés sous le header + safe-area) -->
+          <div id="tree-mode-dropdown" class="tree-floating-controls no-print" role="toolbar" aria-label="Contrôles de l'arbre">
+            <!-- Bouton Revenir au De Cujus (Sosa 1) si la racine a été changée -->
+            <button type="button" id="btn-tree-reset-root" onclick="resetTreeRootToDeCujus()" class="hidden macos-pull-down-btn tree-ctrl-pill shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" title="Revenir au De Cujus permanent (Sosa 1)" aria-label="Revenir au De Cujus">
               <i data-lucide="corner-up-left" class="w-3.5 h-3.5 stroke-[2]"></i>
-              <span id="tree-root-person-name" class="text-[12px] font-semibold">Sosa 1</span>
+              <span id="tree-root-person-name" class="tree-ctrl-label">Sosa 1</span>
             </button>
 
-            <!-- 1. Bouton type d'arbre (Même menu physiquement que le menu des 3 points, pas de survol) -->
-            <button type="button" id="btn-tree-type" onclick="toggleTreeTypeMenu(event)" class="macos-round-btn shrink-0" title="Type d'arbre" aria-label="Type d'arbre">
+            <!-- 1. Bouton type d'arbre -->
+            <button type="button" id="btn-tree-type" onclick="toggleTreeTypeMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Type d'arbre" aria-label="Type d'arbre" aria-haspopup="menu">
               <i id="active-tree-mode-icon" data-lucide="sun" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
 
-            <!-- 2. Bouton colorimétrie des cases (Menu Liquid Glass comme type d'arbre) -->
-            <button type="button" id="btn-tree-color" onclick="toggleTreeColorMenu(event)" class="macos-round-btn shrink-0" title="Colorimétrie des cases" aria-label="Colorimétrie">
+            <!-- 2. Bouton colorimétrie des cases -->
+            <button type="button" id="btn-tree-color" onclick="toggleTreeColorMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Colorimétrie des cases" aria-label="Colorimétrie" aria-haspopup="menu">
               <i id="active-tree-color-icon" data-lucide="palette" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
 
             <!-- 3. Bouton générations visibles (Pull-Down Button Apple HIG) -->
-            <button type="button" id="btn-tree-depth" onclick="toggleTreeDepthMenu(event)" class="macos-pull-down-btn shrink-0" title="Nombre de générations affichées" aria-label="Générations visibles">
-              <span id="active-tree-depth-label" class="text-[12px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">5G</span>
+            <button type="button" id="btn-tree-depth" onclick="toggleTreeDepthMenu(event)" class="macos-pull-down-btn tree-ctrl-pill shrink-0" title="Nombre de générations affichées" aria-label="Générations visibles" aria-haspopup="menu">
+              <span id="active-tree-depth-label" class="tree-ctrl-label text-[#1D1D1F] dark:text-[#F5F5F7]">5G</span>
               <i data-lucide="chevron-down" class="w-3.5 h-3.5 stroke-[2] text-[#86868B] dark:text-[#98989D]"></i>
             </button>
 
             <!-- Input caché pour compatibilité -->
             <input type="hidden" id="tree-depth-select" value="5" />
+          </div>
+
+          <!-- Contrôles flottants en bas à droite : Recentrage & Zoom +/- (Apple Maps / Freeform iOS 26/27 Liquid Glass HIG) -->
+          <div id="tree-zoom-controls" class="tree-zoom-controls no-print" role="group" aria-label="Navigation et zoom de l'arbre">
+            <button type="button" id="btn-tree-recenter" onclick="recenterOnRoot()" class="macos-round-btn tree-ctrl-btn" title="Recentrer l'arbre" aria-label="Recentrer l'arbre">
+              <i data-lucide="crosshair" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+            <div class="tree-zoom-capsule" role="group" aria-label="Zoom">
+              <button type="button" id="btn-tree-zoom-in" onclick="zoomTreeByStep(1.25)" class="tree-zoom-capsule-btn" title="Zoom avant" aria-label="Zoom avant">
+                <i data-lucide="plus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+              </button>
+              <span class="tree-zoom-divider" aria-hidden="true"></span>
+              <button type="button" id="btn-tree-zoom-out" onclick="zoomTreeByStep(0.8)" class="tree-zoom-capsule-btn" title="Zoom arrière" aria-label="Zoom arrière">
+                <i data-lucide="minus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+              </button>
+            </div>
           </div>
 
           <!-- Canevas SVG 100% Vectoriel Natif (Zoom & Pan vectoriels nets sans pixelation ni flou) -->
@@ -2488,6 +2504,20 @@
               padding: calc(var(--push-header-h) + 12px) 16px 18px;
               border-bottom: 0.5px solid var(--separator);
             }
+            /* Extension vers le haut (600px) pour absorber l'overscroll élastique iOS/mobile sans jamais voir la bordure haute */
+            .apple-hig-scope .ah-chart-hero-band::before {
+              content: "";
+              position: absolute;
+              left: 0;
+              right: 0;
+              bottom: 100%;
+              height: 600px;
+              background: var(--card);
+              pointer-events: none;
+            }
+            .dark .apple-hig-scope .ah-chart-hero-band::before {
+              background: #000000;
+            }
             .apple-hig-scope .ah-chart-hero-band.is-hero-flush {
               padding-top: 0;
             }
@@ -2646,6 +2676,7 @@
               padding: 2px 16px 8px;
             }
             .apple-hig-scope .comp-gen-carousel::-webkit-scrollbar { display: none; }
+            .apple-hig-scope #seasonStepsScroller::-webkit-scrollbar { display: none; }
             .apple-hig-scope .comp-gen-item {
               flex: 0 0 auto;
               display: flex;
@@ -3207,31 +3238,19 @@
                       <span class="platter-tag" style="color: var(--indigo);"><i data-lucide="sparkles"></i>Constellation</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
-                    <p class="platter-headline">Cartographie radiale des liens familiaux s'étendant dans toutes les directions vers l'inconnu.</p>
+                    <p class="platter-headline" id="hlCatConstellation">Visualisez l'ensemble de vos liens familiaux sur une carte stellaire interactive.</p>
                   </div>
                   <div class="mini-canvas" id="miniCatConstellation"></div>
                 </div>
 
-                <!-- Catégorie 7: Territoires & Cartes -->
-                <div class="platter" onclick="switchAnalysisSubView('cat-territories')">
-                  <div>
-                    <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--blue);"><i data-lucide="map"></i>Territoires & Cartes</span>
-                      <span style="color: var(--text-tertiary);">›</span>
-                    </div>
-                    <p class="platter-headline">Carte interactive des foyers familiaux, répertoire des communes et trajets migratoires.</p>
-                  </div>
-                  <div class="mini-canvas" id="miniCatTerritories"></div>
-                </div>
-
-                <!-- Catégorie 8: Temps forts (Records & Extrêmes) -->
+                <!-- Catégorie 7: Temps forts (Records & Extrêmes) -->
                 <div class="platter" onclick="switchAnalysisSubView('highlights')">
                   <div>
                     <div class="platter-header">
                       <span class="platter-tag" style="color: var(--red);"><i data-lucide="flame"></i>Temps forts</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
-                    <p class="platter-headline" id="hlCatHighlights">Records et faits marquants calculés en direct sur votre arbre.</p>
+                    <p class="platter-headline" id="hlCatHighlights">Retrouvez en un coup d'œil les records et doyens de votre arbre.</p>
                   </div>
                   <div class="mini-canvas" id="miniCatHighlights"></div>
                 </div>
@@ -3313,6 +3332,28 @@
                     <p class="platter-headline" id="hlComplete">Ancêtres Sosa identifiés par génération avec anneaux d'activité.</p>
                   </div>
                   <div class="mini-canvas" id="miniComplete"></div>
+                </div>
+                <!-- Platter 4: Carte Interactive & Foyers (fusionné depuis Territoires & Cartes) -->
+                <div class="platter" onclick="switchAnalysisSubView('territories-map')">
+                  <div>
+                    <div class="platter-header">
+                      <span class="platter-tag" style="color: var(--c-orig-1);"><i data-lucide="map-pin"></i>Carte Interactive & Foyers</span>
+                      <span style="color: var(--text-tertiary);">›</span>
+                    </div>
+                    <p class="platter-headline" id="hlTerrMap">Localisez chaque acte et trajet de vie sur une carte interactive.</p>
+                  </div>
+                  <div class="mini-canvas" id="miniTerritoriesMap"></div>
+                </div>
+                <!-- Platter 5: Répertoire des Communes (fusionné depuis Territoires & Cartes) -->
+                <div class="platter" onclick="switchAnalysisSubView('territories-places')">
+                  <div>
+                    <div class="platter-header">
+                      <span class="platter-tag" style="color: var(--c-orig-4);"><i data-lucide="building-2"></i>Répertoire des Communes</span>
+                      <span style="color: var(--text-tertiary);">›</span>
+                    </div>
+                    <p class="platter-headline" id="hlTerrPlaces">Consultez l'inventaire des paroisses, périodes couvertes et actes associés.</p>
+                  </div>
+                  <div class="mini-canvas" id="miniTerritoriesPlaces"></div>
                 </div>
               </div>
             </div>
@@ -3483,50 +3524,9 @@
                       <span class="platter-tag" style="color: var(--c-const-1);"><i data-lucide="layout-grid"></i>Palette</span>
                       <span style="color: var(--text-tertiary);">›</span>
                     </div>
-                    <p class="platter-headline">Une vue large de votre famille étendue.</p>
+                    <p class="platter-headline" id="hlPalette">Visualisez l'ensemble de vos liens familiaux sur une carte stellaire interactive.</p>
                   </div>
                   <div class="mini-canvas" id="miniPaletteSvg"></div>
-                </div>
-              </div>
-            </div>
-
-            <!-- CATÉGORIE 7 : TERRITOIRES & CARTES (3 CARTES — NUANCES BLEU) -->
-            <div id="ana-view-cat-territories" class="ana-subview hidden space-y-5">
-              <div class="overview-grid">
-                <!-- Platter 1 : Carte Interactive Leaflet -->
-                <div class="platter" onclick="switchAnalysisSubView('territories-map')">
-                  <div>
-                    <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-1);"><i data-lucide="map-pin"></i>Carte Interactive & Foyers</span>
-                      <span style="color: var(--text-tertiary);">›</span>
-                    </div>
-                    <p class="platter-headline">Carte géographique réelle (style Apple Plans) avec repères d'actes et trajets.</p>
-                  </div>
-                  <div class="mini-canvas" id="miniTerritoriesMap"></div>
-                </div>
-
-                <!-- Platter 2 : Répertoire des Communes -->
-                <div class="platter" onclick="switchAnalysisSubView('territories-places')">
-                  <div>
-                    <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-2);"><i data-lucide="building-2"></i>Répertoire des Communes</span>
-                      <span style="color: var(--text-tertiary);">›</span>
-                    </div>
-                    <p class="platter-headline">Inventaire détaillé des communes, périodes couvertes et répartition des actes.</p>
-                  </div>
-                  <div class="mini-canvas" id="miniTerritoriesPlaces"></div>
-                </div>
-
-                <!-- Platter 3 : Carte des Migrations France -->
-                <div class="platter" onclick="switchAnalysisSubView('map')">
-                  <div>
-                    <div class="platter-header">
-                      <span class="platter-tag" style="color: var(--c-terr-3);"><i data-lucide="map"></i>Flux Migratoires (France)</span>
-                      <span style="color: var(--text-tertiary);">›</span>
-                    </div>
-                    <p class="platter-headline">Évolution des implantations régionales avec curseur temporel et époques.</p>
-                  </div>
-                  <div class="mini-canvas" id="miniTerritoriesMigrations"></div>
                 </div>
               </div>
             </div>
@@ -3756,39 +3756,79 @@
 
             </div>
 
-            <!-- VUE SAISONS & CONCEPTIONS (PLEINE LARGEUR, SÉLECTEUR SEGMENTÉ EN HAUT + BANDE BLANCHE + CARTE MENSUELLE) -->
+            <!-- VUE SAISONS & CONCEPTIONS (STYLE APPLE HEALTH STEPS : M | 6M | Y | C | 5C + GRAPHE SCROLLABLE + NAISSANCES/CONCEPTIONS) -->
             <div id="ana-view-seasons" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
 
-              <!-- HEATMAP 365 JOURS (BANDE BLANCHE) + RÉPARTITION MENSUELLE + TOP 10 + COURBE LISSÉE (SUR FOND GRIS) -->
               <div id="seasonDayContainer" class="flex flex-col gap-4">
                 <div class="ah-chart-hero-band">
                   <div class="max-w-4xl mx-auto flex flex-col gap-3">
-                    <!-- SÉLECTEUR SEGMENTÉ APPLE HEALTH EN HAUT SOUS LE HEADER (IDENTIQUE À CARTE DES MIGRATIONS) -->
-                    <div class="map-steps-segmented" style="grid-template-columns: repeat(2, minmax(0, 1fr));" role="tablist" aria-label="Type d'événement">
+                    <!-- SÉLECTEUR SEGMENTÉ APPLE HEALTH EN HAUT SOUS LE HEADER : M | 6M | Y | C | 5C -->
+                    <div class="map-steps-segmented" id="seasonScaleSegmented" style="grid-template-columns: repeat(5, minmax(0, 1fr));" role="tablist" aria-label="Échelle temporelle">
+                      <div class="map-steps-thumb" id="seasonScaleSegThumb" style="width: calc((100% - 6px) / 5); transform: translateX(0%);" aria-hidden="true"></div>
+                      <button type="button" id="btn-season-scale-M" class="map-steps-seg-btn active" onclick="setSeasonStepsScale('M')">M</button>
+                      <button type="button" id="btn-season-scale-6M" class="map-steps-seg-btn" onclick="setSeasonStepsScale('6M')">6M</button>
+                      <button type="button" id="btn-season-scale-Y" class="map-steps-seg-btn" onclick="setSeasonStepsScale('Y')">Y</button>
+                      <button type="button" id="btn-season-scale-C" class="map-steps-seg-btn" onclick="setSeasonStepsScale('C')">C</button>
+                      <button type="button" id="btn-season-scale-5C" class="map-steps-seg-btn" onclick="setSeasonStepsScale('5C')">5C</button>
+                    </div>
+
+                    <!-- BLOC KPI 3 LIGNES APPLE HEALTH STEPS + CALLOUT IDENTIQUE À LA CAPTURE APPLE SANTÉ -->
+                    <div class="relative pt-0.5" style="min-height: 74px;">
+                      <div id="seasonHeroDefaultKpi" class="flex flex-col gap-0.5" style="transition: opacity 0.16s ease;">
+                        <div id="seasonHeroSubKpi" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-secondary);">MOYENNE</div>
+                        <div class="flex items-baseline gap-1.5">
+                          <span id="seasonHeroCountKpi" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--text-primary);">—</span>
+                          <span id="seasonHeroUnitKpi" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14px; font-weight: 600; color: var(--text-secondary);">naissances</span>
+                        </div>
+                        <div id="seasonHeroDateKpi" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-secondary);">—</div>
+                      </div>
+
+                      <!-- CALLOUT APPLE SANTÉ EXACT : FOND GRIS PLAT SANS BORDURE, MÊME TYPO ET TAILLE QUE LE KPI GAUCHE -->
+                      <div id="seasonStepsCallout" class="hidden" style="position: absolute; top: -4px; left: 50%; transform: translateX(-50%); z-index: 18; padding: 8px 14px; border-radius: 12px; background: var(--bg); border: none; box-shadow: none; min-width: 176px; pointer-events: none;">
+                        <div id="seasonStepsCalloutSub" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-secondary);">TOTAL</div>
+                        <div class="flex items-baseline gap-1.5">
+                          <span id="seasonStepsCalloutVal" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--text-primary);">—</span>
+                          <span id="seasonStepsCalloutUnit" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 14px; font-weight: 600; color: var(--text-secondary);">naissances</span>
+                        </div>
+                        <div id="seasonStepsCalloutDate" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-secondary);">—</div>
+                      </div>
+                    </div>
+
+                    <!-- GRAPHE PRINCIPAL SCROLLABLE APPLE HEALTH STEPS (BARRES À GAUCHE + AXE Y FIXE À DROITE) -->
+                    <div id="seasonStepsChartWrap" class="w-full relative select-none" style="height: 238px;">
+                      <!-- GRILLE HORIZONTALE + ÉCHELLE Y FIXE À DROITE -->
+                      <svg id="seasonStepsYAxisSvg" class="absolute inset-0 w-full h-full pointer-events-none" style="z-index: 2;"></svg>
+                      <!-- LIGNE VERTICALE DU CALLOUT ACTIF (RACCORDÉE AU BAS DU POPUP) -->
+                      <div id="seasonStepsCalloutLine" class="hidden pointer-events-none" style="position: absolute; top: -10px; bottom: 26px; width: 1px; background: rgba(142, 142, 147, 0.42); z-index: 4;"></div>
+                      <!-- ZONE DE BARRES SCROLLABLE GAUCHE <-> DROITE -->
+                      <div id="seasonStepsScroller" style="position: absolute; top: 0; bottom: 0; left: 0; right: 36px; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; z-index: 3;">
+                        <svg id="seasonStepsBarsSvg" height="238" style="display: block;"></svg>
+                      </div>
+                    </div>
+
+                    <!-- SÉLECTEUR SEGMENTÉ NAISSANCES / CONCEPTIONS SOUS LE GRAPHE PRINCIPAL -->
+                    <div class="map-steps-segmented mt-1" id="seasonTypeSegmented" style="grid-template-columns: repeat(2, minmax(0, 1fr));" role="tablist" aria-label="Type d'événement">
                       <div class="map-steps-thumb" id="seasonTypeSegThumb" style="width: calc((100% - 6px) / 2); transform: translateX(0%);" aria-hidden="true"></div>
                       <button type="button" id="btn-season-type-birth" class="map-steps-seg-btn active" onclick="setSeasonType('birth')">Naissances</button>
                       <button type="button" id="btn-season-type-conception" class="map-steps-seg-btn" onclick="setSeasonType('conception')">Conceptions</button>
                     </div>
-
-                    <!-- BLOC KPI 3 LIGNES APPLE HEALTH (TOTAL / X NAISSANCES / DATE) -->
-                    <div class="flex flex-col gap-0.5 pt-0.5">
-                      <div style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary);">Total</div>
-                      <div id="seasonHeroCountKpi" style="font-family: ui-rounded, 'SF Pro Rounded', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 32px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.08; color: var(--text-primary);">—</div>
-                      <div id="seasonHeroDateKpi" style="font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, system-ui, sans-serif; font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-secondary);">—</div>
-                    </div>
-
-                    <div id="season365Matrix" class="w-full" style="height: clamp(280px, 48vh, 420px);"></div>
                   </div>
                 </div>
 
                 <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
-                  <!-- CARTE 1 : RÉPARTITION PAR MOIS (BAR GRAPH APPLE FORME) -->
+                  <!-- CARTE 1 : SUPERPOSITION DES ANNÉES SUR 12 MOIS (COURBES GRISES DENSITÉ + MOYENNE ORANGE APPLE HEALTH) -->
                   <div class="stage-card">
                     <div class="ah-card-head !mb-2">
-                      <span class="ah-card-title" style="color: var(--af-pink);" id="seasonMonthCardTitle">Répartition par mois</span>
-                      <p class="ah-card-desc" id="seasonMonthCardDesc">—</p>
+                      <span class="ah-card-title" style="color: #FF5722;" id="seasonMultiYearTitle">Tendance des naissances</span>
+                      <p class="ah-card-desc" id="seasonMultiYearDesc">Pic des naissances</p>
                     </div>
-                    <div id="fullHeatGrid" class="w-full"></div>
+                    <div class="flex items-center justify-end gap-4 mb-2" style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; color: var(--text-secondary);">
+                      <span class="inline-flex items-center gap-1.5"><span style="width: 8px; height: 8px; border-radius: 9999px; background: #FF5722;"></span>Moyenne</span>
+                      <span class="inline-flex items-center gap-1.5"><span style="width: 8px; height: 8px; border-radius: 9999px; background: var(--text-tertiary);"></span><span id="seasonMultiYearCountLbl">Périodes</span></span>
+                    </div>
+                    <div class="w-full">
+                      <svg id="seasonMultiYearSvg" width="100%" viewBox="0 0 420 190" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                    </div>
                   </div>
 
                   <!-- CARTE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) -->
@@ -3798,17 +3838,6 @@
                       <p class="ah-card-desc">Top 10 des dates les plus fréquentes</p>
                     </div>
                     <div id="seasonTopDaysChart" class="space-y-2.5"></div>
-                  </div>
-
-                  <!-- CARTE 3 : TENDANCE ANNUELLE LISSÉE PAR SEMAINE (LINE CHART) -->
-                  <div class="stage-card">
-                    <div class="ah-card-head">
-                      <span class="ah-card-title" style="color: var(--c-demo-1);" id="seasonTrendTitle">Tendance annuelle</span>
-                      <p class="ah-card-desc" id="seasonTrendMeta">Lissée par semaine</p>
-                    </div>
-                    <div class="w-full" style="height: 200px;">
-                      <svg id="seasonTrendSvg" width="100%" height="100%" viewBox="0 0 560 190" preserveAspectRatio="xMidYMid meet"></svg>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -3916,14 +3945,12 @@
               </div>
             </div>
 
-            <!-- VUE 9 : LONGÉVITÉ & CAUSES DE DÉCÈS (BANDE HÉROÏQUE) -->
+            <!-- VUE 9 : LONGÉVITÉ & CAUSES DE DÉCÈS (BANDE HÉROÏQUE + SÉLECTEUR DE SIÈCLES DRAGGABLE) -->
             <div id="ana-view-longevity" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
               <div class="ah-chart-hero-band">
                 <div class="max-w-4xl mx-auto flex flex-col gap-3">
-                  <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
-                    <button class="pill-btn active cursor-pointer" onclick="renderAnalysisLongevity('all', this)">Toutes époques</button>
-                    <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('19c', this)">XIXe siècle</button>
-                    <button class="pill-btn cursor-pointer" onclick="renderAnalysisLongevity('20c', this)">XXe siècle</button>
+                  <div class="map-steps-segmented" id="longEraSegmented" role="radiogroup" aria-label="Sélecteur de siècles">
+                    <div class="map-steps-thumb" id="longSegThumb" aria-hidden="true"></div>
                   </div>
                   <div class="flex flex-col gap-0.5">
                     <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-hlth-1);">Âges au décès</div>
@@ -4177,10 +4204,14 @@
                 <div class="stage-card">
                   <div class="ah-card-head !mb-2">
                     <span class="ah-card-title" style="color: var(--green);">Espérance de vie (hors mort-nés)</span>
-                    <p class="ah-card-desc" id="benchNoStillbornTakeaway">Comparatif excluant les enfants mort-nés (0 an) face à la moyenne France.</p>
+                    <p class="ah-card-desc" id="benchNoStillbornTakeaway">Comparatif excluant les enfants mort-nés (0 an) face à la moyenne France hors mort-nés.</p>
                   </div>
                   <div class="w-full">
                     <svg id="benchNoStillbornSvg" width="100%" viewBox="0 0 420 200" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                  </div>
+                  <div class="legend-row mt-2">
+                    <span><i class="dot" style="background:var(--green)"></i>Votre arbre (hors mort-nés)</span>
+                    <span><i class="dot" style="background:var(--text-tertiary)"></i>France INED (hors &lt; 1 an)</span>
                   </div>
                 </div>
 
@@ -4192,14 +4223,10 @@
                   <div class="w-full">
                     <svg id="benchKidsSvg" width="100%" viewBox="0 0 420 200" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
                   </div>
-                </div>
-
-                <div class="stage-card">
-                  <div class="ah-card-head">
-                    <span class="ah-card-title" style="color: var(--c-cmp-2);">Tradition des prénoms</span>
-                    <p class="ah-card-desc">Transmission familiale dans votre arbre</p>
+                  <div class="legend-row mt-2">
+                    <span><i class="dot" style="background:var(--c-demo-3)"></i>Votre arbre</span>
+                    <span><i class="dot" style="background:var(--text-tertiary)"></i>Moyenne France (INED/INSEE)</span>
                   </div>
-                  <div id="benchNamesList"></div>
                 </div>
               </div>
             </div>
@@ -4245,16 +4272,31 @@
     <!-- =================================================================== -->
     <aside id="person-fiche-sheet" class="flex flex-col no-print overflow-hidden" aria-hidden="true">
       <div class="fiche-floating-header shrink-0">
-        <button type="button" id="fiche-back-btn" onclick="handleFicheBack()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0 hidden" aria-label="Retour">
+        <button type="button" id="fiche-back-btn" onclick="handleFicheBack()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Retour">
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
-        <div id="fiche-back-spacer" class="w-8 shrink-0" aria-hidden="true"></div>
-        <button type="button" onclick="closePersonFiche()" title="Fermer" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Fermer">
-          <i data-lucide="x" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-        </button>
+
+        <h2 id="fiche-header-title" class="fiche-header-title settings-sheet-title">Fiche</h2>
+
+        <div id="fiche-search-wrap" class="fiche-search-wrap">
+          <div id="fiche-search-pill" class="fiche-search-pill macos-round-btn" onclick="if(!this.classList.contains('is-open')) openFicheGlobalSearch()">
+            <button type="button" id="fiche-search-trigger" onclick="event.stopPropagation(); toggleFicheGlobalSearch();" title="Rechercher dans toute la base" aria-label="Rechercher" class="fiche-search-icon-btn">
+              <i data-lucide="search" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+            <input type="text" id="fiche-global-search-input" class="fiche-search-input" placeholder="Personne, lieu, acte, cote, note…" autocomplete="off"
+                   oninput="handleFicheGlobalSearchInput(this.value)"
+                   onkeydown="if(event.key==='Escape'){closeFicheGlobalSearch();}" />
+            <button type="button" id="fiche-search-close-btn" onclick="event.stopPropagation(); closeFicheGlobalSearch();" title="Fermer la recherche" aria-label="Fermer la recherche" class="fiche-search-clear-btn">
+              <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.2]"></i>
+            </button>
+          </div>
+        </div>
       </div>
 
-      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none">
+      <!-- Résultats en direct de la recherche globale (toute la base de données) -->
+      <div id="fiche-search-results" class="fiche-search-results hidden"></div>
+
+      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch();">
         <!-- Peuplé dynamiquement par renderPersonFiche() -->
       </div>
     </aside>
@@ -4900,9 +4942,9 @@
   <!-- Modules Vanilla JavaScript -->
   <script src="storage.js?v=2026.8"></script>
   <script src="wright.js?v=2026.6"></script>
-  <script src="gedcom.js?v=2026.9"></script>
+  <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.180"></script>
+  <script src="app.js?v=2026.199"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;

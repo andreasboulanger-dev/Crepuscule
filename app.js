@@ -2223,7 +2223,7 @@ function toggleTreeTypeMenu(e) {
   if (willOpen && btn) {
     updateTreeTypeMenu();
     const rect = btn.getBoundingClientRect();
-    menu.style.top = (rect.bottom + 6) + 'px';
+    menu.style.top = Math.min(rect.bottom + 8, window.innerHeight - 120) + 'px';
     menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
   }
   menu.classList.toggle('is-open', willOpen);
@@ -2282,7 +2282,7 @@ function toggleTreeColorMenu(e) {
   if (willOpen && btn) {
     updateTreeColorMenu();
     const rect = btn.getBoundingClientRect();
-    menu.style.top = (rect.bottom + 6) + 'px';
+    menu.style.top = Math.min(rect.bottom + 8, window.innerHeight - 120) + 'px';
     menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
   }
   menu.classList.toggle('is-open', willOpen);
@@ -2364,7 +2364,7 @@ function toggleTreeDepthMenu(e) {
   if (willOpen && btn) {
     updateTreeDepthMenu();
     const rect = btn.getBoundingClientRect();
-    menu.style.top = (rect.bottom + 6) + 'px';
+    menu.style.top = Math.min(rect.bottom + 8, window.innerHeight - 120) + 'px';
     menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
   }
   menu.classList.toggle('is-open', willOpen);
@@ -3174,9 +3174,9 @@ function computeDynamicCardWidth() {
  * Angle bas droit : Pastille de couleur pour l'avancement de recherche
  */
 function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
-  const strokeColor = isSelected ? '#007AFF' : implexCount > 1 ? '#AF52DE' : 'rgba(0,0,0,0.14)';
+  const strokeColor = isSelected ? 'var(--tree-accent, #007AFF)' : implexCount > 1 ? '#AF52DE' : 'var(--tree-card-border, rgba(60,60,67,0.16))';
   const strokeW = isSelected ? 2.5 : implexCount > 1 ? 2 : 1;
-  const cardBg = '#FFFFFF';
+  const cardBg = 'var(--tree-card-bg, #FFFFFF)';
   const cardW = 76;
   const cardH = 76;
   const halfW = 38;
@@ -3228,41 +3228,41 @@ function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
       <title>${fullTooltip}</title>
       <defs>
         <clipPath id="clip-${node.uid}">
-          <rect x="-${halfW}" y="-${halfH}" width="${cardW}" height="${cardH}" rx="8" />
+          <rect x="-${halfW}" y="-${halfH}" width="${cardW}" height="${cardH}" rx="12" />
         </clipPath>
       </defs>
 
-      <!-- Ombre douce -->
-      <rect x="-${halfW - 1}" y="-${halfH - 2}" width="${cardW}" height="${cardH}" rx="8" fill="rgba(0,0,0,0.06)" />
+      <!-- Ombre douce Apple HIG -->
+      <rect x="-${halfW - 1}" y="-${halfH - 2}" width="${cardW}" height="${cardH}" rx="12" fill="var(--tree-card-shadow, rgba(0,0,0,0.07))" />
       
-      <!-- Fond de carte carré 76x76 -->
-      <rect x="-${halfW}" y="-${halfH}" width="${cardW}" height="${cardH}" rx="8" fill="${cardBg}" stroke="${strokeColor}" stroke-width="${strokeW}" vector-effect="non-scaling-stroke" />
+      <!-- Fond de carte carré 76x76 adaptatif Clair / Sombre -->
+      <rect x="-${halfW}" y="-${halfH}" width="${cardW}" height="${cardH}" rx="12" fill="${cardBg}" stroke="${strokeColor}" stroke-width="${strokeW}" vector-effect="non-scaling-stroke" />
 
-      ${implexCount > 1 ? `<rect x="-${halfW}" y="-${halfH}" width="3" height="${cardH}" rx="1.5" fill="#AF52DE"><title>Ancêtre en implexe (×${implexCount})</title></rect>` : ''}
+      ${implexCount > 1 ? `<rect x="-${halfW}" y="-${halfH + 4}" width="3" height="${cardH - 8}" rx="1.5" fill="#AF52DE"><title>Ancêtre en implexe (×${implexCount})</title></rect>` : ''}
 
       <!-- Contenu textuel dans l'ordre strict demandé : Nom, Prénom, Dates, Ville -->
       <g clip-path="url(#clip-${node.uid})">
         <!-- 1. Nom -->
-        <text x="${textX}" y="-17" text-anchor="start" font-size="9" font-weight="700" fill="#1D1D1F" letter-spacing="0.1px">${safeLastName}</text>
+        <text x="${textX}" y="-17" text-anchor="start" font-size="9" font-weight="700" fill="var(--tree-text-primary, #1D1D1F)" letter-spacing="-0.1px">${safeLastName}</text>
 
         <!-- 2. Prénom -->
-        <text x="${textX}" y="-5" text-anchor="start" font-size="8.5" font-weight="600" fill="#3A3A3C">${safeFirstName}</text>
+        <text x="${textX}" y="-5" text-anchor="start" font-size="8.5" font-weight="600" fill="var(--tree-text-secondary, #3A3A3C)">${safeFirstName}</text>
 
         <!-- 3. Année naissance - Année décès -->
-        ${datesStr ? `<text x="${textX}" y="6" text-anchor="start" font-size="7.5" font-weight="500" fill="#86868B">${datesStr}</text>` : ''}
+        ${datesStr ? `<text x="${textX}" y="6" text-anchor="start" font-size="7.5" font-weight="500" fill="var(--tree-text-tertiary, #86868B)">${datesStr}</text>` : ''}
 
         <!-- 4. Ville de naissance (seulement la ville) -->
-        ${safeCity ? `<text x="${textX}" y="17" text-anchor="start" font-size="7.5" font-weight="500" fill="#86868B">${safeCity}</text>` : ''}
+        ${safeCity ? `<text x="${textX}" y="17" text-anchor="start" font-size="7.5" font-weight="500" fill="var(--tree-text-tertiary, #86868B)">${safeCity}</text>` : ''}
       </g>
 
       <!-- Angle haut droit : Numérotation Sosa -->
       ${sosaNum ? `
-        <rect x="${sosaBadgeX}" y="-34" width="${sosaBadgeWidth}" height="12" rx="3" fill="${sosaNum === 1 ? 'rgba(255,149,0,0.18)' : 'rgba(0,122,255,0.14)'}" />
-        <text x="${sosaBadgeX + sosaBadgeWidth / 2}" y="-25" text-anchor="middle" font-size="7.5" font-weight="700" fill="${sosaNum === 1 ? '#FF9500' : '#007AFF'}">${sosaNum}</text>
+        <rect x="${sosaBadgeX}" y="-34" width="${sosaBadgeWidth}" height="12" rx="4" fill="${sosaNum === 1 ? 'var(--tree-sosa1-bg, rgba(255,149,0,0.16))' : 'var(--tree-sosa-bg, rgba(0,122,255,0.12))'}" />
+        <text x="${sosaBadgeX + sosaBadgeWidth / 2}" y="-25" text-anchor="middle" font-size="7.5" font-weight="700" fill="${sosaNum === 1 ? 'var(--tree-sosa1-fg, #D97706)' : 'var(--tree-sosa-fg, #007AFF)'}">${sosaNum}</text>
       ` : ''}
 
       <!-- Angle bas droit : Pastille de couleur pour l'avancement de recherche -->
-      <circle cx="${dotX}" cy="${dotY}" r="4" fill="${statusInfo.color}" stroke="#FFFFFF" stroke-width="1.2">
+      <circle cx="${dotX}" cy="${dotY}" r="4" fill="${statusInfo.color}" stroke="var(--tree-dot-ring, #FFFFFF)" stroke-width="1.2">
         <title>Avancement : ${statusInfo.label}${sosaNum ? ` · Sosa ${sosaNum}` : ''}</title>
       </circle>
     </g>
@@ -3959,10 +3959,25 @@ function zoomTreeAtPoint(factor, screenX, screenY) {
   }
 }
 
+function zoomTreeByStep(factor) {
+  const container = document.getElementById('view-tree');
+  if (!container) return;
+  const rect = container.getBoundingClientRect();
+  const cx = (rect.width || container.clientWidth || window.innerWidth) / 2;
+  const cy = (rect.height || container.clientHeight || window.innerHeight) / 2;
+  zoomTreeAtPoint(factor, cx, cy);
+}
+window.zoomTreeByStep = zoomTreeByStep;
+
 function recenterOnRoot() {
   const container = document.getElementById('view-tree');
-  const w = (container && container.clientWidth > 100) ? container.clientWidth : Math.max(window.innerWidth - 560, 700);
-  const h = (container && container.clientHeight > 100) ? container.clientHeight : Math.max(window.innerHeight - 80, 600);
+  const rect = container ? container.getBoundingClientRect() : null;
+  const w = (rect && rect.width > 80) ? rect.width : ((container && container.clientWidth > 80) ? container.clientWidth : window.innerWidth);
+  const h = (rect && rect.height > 80) ? rect.height : ((container && container.clientHeight > 80) ? container.clientHeight : window.innerHeight);
+  const isMobile = w <= 768;
+  const topClearance = isMobile ? 132 : 108;
+  const bottomClearance = isMobile ? 96 : 110;
+  const usableH = Math.max(h - topClearance - 40, 260);
 
   if (treeMode === 'FAN') {
     const baseRadius = treeDepth > 8 ? 120 : 150;
@@ -3978,60 +3993,66 @@ function recenterOnRoot() {
     const lineageHeight = hasLineage ? 380 : 80;
     const fanHeight = maxR + lineageHeight;
     
-    // Échelle optimale pour que tout l'éventail et sa lignée tiennent à l'écran
-    const scale = Math.min(Math.max(Math.min((w - 100) / fanWidth, (h - 100) / fanHeight), 0.20), 0.95);
+    // Échelle optimale pour que tout l'éventail et sa lignée tiennent à l'écran (desktop & mobile)
+    const padX = isMobile ? 32 : 100;
+    const scale = Math.min(Math.max(Math.min((w - padX) / fanWidth, (usableH - 30) / fanHeight), 0.14), 0.95);
     const centerX = 2600;
     const centerY = 1600;
+    const midScreenY = topClearance + usableH / 2;
 
     treeTransform = {
       x: (w / 2) - (centerX * scale),
-      y: (h / 2) - ((centerY - (maxR - lineageHeight) / 2) * scale),
+      y: midScreenY - ((centerY - (maxR - lineageHeight) / 2) * scale),
       scale: scale
     };
   } else if (treeMode === 'RADIAL_CONE') {
-    const scale = treeDepth > 4 ? 0.48 : (treeDepth > 3 ? 0.62 : 0.78);
+    const baseScale = treeDepth > 4 ? 0.48 : (treeDepth > 3 ? 0.62 : 0.78);
+    const scale = isMobile ? Math.max(baseScale * 0.78, 0.34) : baseScale;
     const rootY = lastRootPos ? lastRootPos.y : 1600;
     treeTransform = {
       x: (w / 2) - (2600 * scale),
-      y: (h - 100) - (rootY * scale),
+      y: (h - bottomClearance) - (rootY * scale),
       scale: scale
     };
   } else if (treeMode === 'VERIFIED_PEDIGREE') {
     const rootX = lastRootPos ? lastRootPos.x : 2600;
     const rootY = lastRootPos ? lastRootPos.y : 600;
-    if (treeNodePositions.size === 0) {
-      treeTransform = {
-        x: (w / 2) - rootX,
-        y: (h / 2) - rootY,
-        scale: 1
-      };
-    } else if (lastVerifiedPedigreeGenSpan === 0) {
-      const targetScale = 1.0;
+    if (treeNodePositions.size === 0 || lastVerifiedPedigreeGenSpan === 0) {
+      const targetScale = isMobile ? 1.05 : 1.0;
+      const midScreenY = topClearance + usableH / 2;
       treeTransform = {
         x: (w / 2) - (rootX * targetScale),
-        y: (h / 2) - (rootY * targetScale),
+        y: midScreenY - (rootY * targetScale),
         scale: targetScale
       };
     } else {
-      const targetScale = treeDepth > 5 ? 0.65 : 0.85;
+      const baseScale = treeDepth > 5 ? 0.65 : 0.85;
+      const targetScale = isMobile ? Math.max(baseScale * 0.85, 0.55) : baseScale;
       treeTransform = {
         x: (w / 2) - (rootX * targetScale),
-        y: (h - 110) - (rootY * targetScale),
+        y: (h - bottomClearance) - (rootY * targetScale),
         scale: targetScale
       };
     }
   } else if (treeMode === 'ANCESTORS') {
     // Dans l'arbre d'ascendance classique, la racine est en bas
-    const targetScale = treeDepth > 5 ? 0.65 : 0.85;
+    const baseScale = treeDepth > 5 ? 0.65 : 0.85;
+    const targetScale = isMobile ? Math.max(baseScale * 0.82, 0.50) : baseScale;
     const rootY = lastRootPos ? lastRootPos.y : 600;
     treeTransform = {
       x: (w / 2) - (2600 * targetScale),
-      y: (h - 110) - (rootY * targetScale),
+      y: (h - bottomClearance) - (rootY * targetScale),
       scale: targetScale
     };
   } else {
-    // Descendance : racine en haut
-    treeTransform = { x: (w / 2) - (2600 * 0.85), y: 40, scale: 0.85 };
+    // Descendance : racine en haut, dégagée sous le header & contrôles flottants
+    const targetScale = isMobile ? 0.75 : 0.85;
+    const rootY = lastRootPos ? lastRootPos.y : 120;
+    treeTransform = {
+      x: (w / 2) - (2600 * targetScale),
+      y: (topClearance + 48) - (rootY * targetScale),
+      scale: targetScale
+    };
   }
   updateTreeTransform();
   renderTreeView();
@@ -4132,33 +4153,262 @@ function updateTreeTransform() {
 
 function setupTreePanAndZoom() {
   const container = document.getElementById('view-tree');
-  if (!container) return;
+  if (!container || container.dataset.panZoomBound === '1') return;
+  container.dataset.panZoomBound = '1';
 
+  let dragMoved = false;
+  let mouseStart = { x: 0, y: 0 };
+  let suppressNextClick = false;
+  let momentumRaf = null;
+
+  function stopMomentum() {
+    if (momentumRaf) {
+      cancelAnimationFrame(momentumRaf);
+      momentumRaf = null;
+    }
+  }
+
+  function isTreeUiControl(target) {
+    return Boolean(
+      target &&
+      target.closest &&
+      target.closest('button, select, input, #tree-mode-dropdown, #tree-zoom-controls, .liquid-macos-menu')
+    );
+  }
+
+  // Supprimer les clics fantômes après un drag souris ou tactile
+  container.addEventListener('click', (e) => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  // --- 1. SOURIS / TRACKPAD DESKTOP ---
   container.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.svg-node') || e.target.closest('button') || e.target.closest('select')) return;
+    if (e.button !== 0 || isTreeUiControl(e.target)) return;
+    stopMomentum();
     isPanning = true;
+    dragMoved = false;
+    mouseStart = { x: e.clientX, y: e.clientY };
     panStart = { x: e.clientX - treeTransform.x, y: e.clientY - treeTransform.y };
   });
 
   window.addEventListener('mousemove', (e) => {
     if (!isPanning) return;
-    treeTransform.x = e.clientX - panStart.x;
-    treeTransform.y = e.clientY - panStart.y;
-    updateTreeTransform();
+    const dx = e.clientX - mouseStart.x;
+    const dy = e.clientY - mouseStart.y;
+    if (!dragMoved && Math.hypot(dx, dy) > 6) {
+      dragMoved = true;
+    }
+    if (dragMoved) {
+      treeTransform.x = e.clientX - panStart.x;
+      treeTransform.y = e.clientY - panStart.y;
+      updateTreeTransform();
+    }
   });
 
   window.addEventListener('mouseup', () => {
+    if (isPanning && dragMoved) {
+      suppressNextClick = true;
+      setTimeout(() => { suppressNextClick = false; }, 60);
+    }
     isPanning = false;
+    dragMoved = false;
   });
 
   container.addEventListener('wheel', (e) => {
+    if (isTreeUiControl(e.target)) return;
     e.preventDefault();
+    stopMomentum();
     const rect = container.getBoundingClientRect();
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.12 : (1 / 1.12);
+    // Pinch trackpad (ctrlKey) = zoom proportionnel fluide ; molette classique = pas 1.12
+    const factor = e.ctrlKey
+      ? Math.exp(-e.deltaY * 0.01)
+      : (e.deltaY < 0 ? 1.12 : (1 / 1.12));
     zoomTreeAtPoint(factor, mouseX, mouseY);
   }, { passive: false });
+
+  // --- 2. TACTILE MOBILE / iOS / iPadOS (1 DOIGT PAN + INERTIE, 2 DOIGTS PINCH-ZOOM + PAN, DOUBLE-TAP) ---
+  let touchMode = 'none'; // 'none' | 'pan' | 'pinch'
+  let touchPanStart = { x: 0, y: 0 };
+  let touchOrigin = { x: 0, y: 0 };
+  let touchMoved = false;
+  let lastTouchPos = { x: 0, y: 0 };
+  let lastTouchTime = 0;
+  let velocity = { vx: 0, vy: 0 };
+  let pinchPrevDist = 0;
+  let pinchPrevMid = { x: 0, y: 0 };
+  let lastTapTime = 0;
+  let lastTapPos = { x: 0, y: 0 };
+
+  function getTouchDist(t1, t2) {
+    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  }
+
+  function getTouchMid(t1, t2) {
+    return {
+      x: (t1.clientX + t2.clientX) / 2,
+      y: (t1.clientY + t2.clientY) / 2
+    };
+  }
+
+  container.addEventListener('touchstart', (e) => {
+    if (isTreeUiControl(e.target)) return;
+    stopMomentum();
+
+    // Fermer les menus flottants si ouverts lors d'une interaction sur le canevas
+    if (typeof closeTreeTypeMenu === 'function') closeTreeTypeMenu();
+    if (typeof closeTreeColorMenu === 'function') closeTreeColorMenu();
+    if (typeof closeTreeDepthMenu === 'function') closeTreeDepthMenu();
+
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchMode = 'pan';
+      touchMoved = false;
+      touchOrigin = { x: t.clientX, y: t.clientY };
+      touchPanStart = { x: t.clientX - treeTransform.x, y: t.clientY - treeTransform.y };
+      lastTouchPos = { x: t.clientX, y: t.clientY };
+      lastTouchTime = performance.now();
+      velocity = { vx: 0, vy: 0 };
+    } else if (e.touches.length >= 2) {
+      e.preventDefault();
+      touchMode = 'pinch';
+      touchMoved = true;
+      velocity = { vx: 0, vy: 0 };
+      pinchPrevDist = getTouchDist(e.touches[0], e.touches[1]);
+      pinchPrevMid = getTouchMid(e.touches[0], e.touches[1]);
+    }
+  }, { passive: false });
+
+  container.addEventListener('touchmove', (e) => {
+    if (touchMode === 'none') return;
+    e.preventDefault();
+
+    if (e.touches.length >= 2) {
+      const dist = getTouchDist(e.touches[0], e.touches[1]);
+      const mid = getTouchMid(e.touches[0], e.touches[1]);
+
+      if (touchMode !== 'pinch' || pinchPrevDist <= 0) {
+        touchMode = 'pinch';
+        pinchPrevDist = dist;
+        pinchPrevMid = mid;
+        return;
+      }
+
+      const rect = container.getBoundingClientRect();
+      // Translation simultanée du point médian des 2 doigts
+      treeTransform.x += (mid.x - pinchPrevMid.x);
+      treeTransform.y += (mid.y - pinchPrevMid.y);
+
+      // Zoom vectoriel ancré exactement sous le point médian des 2 doigts
+      if (dist > 0 && pinchPrevDist > 0) {
+        const factor = dist / pinchPrevDist;
+        zoomTreeAtPoint(factor, mid.x - rect.left, mid.y - rect.top);
+      } else {
+        updateTreeTransform();
+      }
+
+      pinchPrevDist = dist;
+      pinchPrevMid = mid;
+      touchMoved = true;
+      return;
+    }
+
+    if (e.touches.length === 1 && touchMode === 'pan') {
+      const t = e.touches[0];
+      const distFromOrigin = Math.hypot(t.clientX - touchOrigin.x, t.clientY - touchOrigin.y);
+      if (!touchMoved && distFromOrigin > 7) {
+        touchMoved = true;
+      }
+      if (touchMoved) {
+        const now = performance.now();
+        const dt = Math.max(now - lastTouchTime, 8);
+        velocity.vx = (t.clientX - lastTouchPos.x) / dt * 16;
+        velocity.vy = (t.clientY - lastTouchPos.y) / dt * 16;
+        lastTouchPos = { x: t.clientX, y: t.clientY };
+        lastTouchTime = now;
+
+        treeTransform.x = t.clientX - touchPanStart.x;
+        treeTransform.y = t.clientY - touchPanStart.y;
+        updateTreeTransform();
+      }
+    }
+  }, { passive: false });
+
+  function handleTouchEnd(e) {
+    if (touchMode === 'none') return;
+
+    // Transition fluide 2 doigts -> 1 doigt (sans saut)
+    if (e.touches.length === 1) {
+      const t = e.touches[0];
+      touchMode = 'pan';
+      touchPanStart = { x: t.clientX - treeTransform.x, y: t.clientY - treeTransform.y };
+      lastTouchPos = { x: t.clientX, y: t.clientY };
+      lastTouchTime = performance.now();
+      velocity = { vx: 0, vy: 0 };
+      pinchPrevDist = 0;
+      return;
+    }
+
+    if (e.touches.length === 0) {
+      const wasPan = (touchMode === 'pan');
+      const hadMoved = touchMoved;
+      touchMode = 'none';
+      pinchPrevDist = 0;
+
+      if (hadMoved) {
+        suppressNextClick = true;
+        setTimeout(() => { suppressNextClick = false; }, 120);
+
+        // Inertie fluide façon iOS (décélération douce)
+        if (wasPan && (Math.abs(velocity.vx) > 0.8 || Math.abs(velocity.vy) > 0.8)) {
+          let vx = Math.max(Math.min(velocity.vx, 42), -42);
+          let vy = Math.max(Math.min(velocity.vy, 42), -42);
+          const step = () => {
+            vx *= 0.90;
+            vy *= 0.90;
+            if (Math.abs(vx) < 0.25 && Math.abs(vy) < 0.25) {
+              momentumRaf = null;
+              return;
+            }
+            treeTransform.x += vx;
+            treeTransform.y += vy;
+            updateTreeTransform();
+            momentumRaf = requestAnimationFrame(step);
+          };
+          momentumRaf = requestAnimationFrame(step);
+        }
+      } else if (wasPan && e.changedTouches && e.changedTouches.length === 1) {
+        // Double-tap sur le fond du canevas = zoom avant centré sur le point touché
+        const t = e.changedTouches[0];
+        const onNode = Boolean(e.target && e.target.closest && e.target.closest('.svg-node'));
+        const now = performance.now();
+        if (!onNode && (now - lastTapTime) < 280 && Math.hypot(t.clientX - lastTapPos.x, t.clientY - lastTapPos.y) < 28) {
+          const rect = container.getBoundingClientRect();
+          zoomTreeAtPoint(1.55, t.clientX - rect.left, t.clientY - rect.top);
+          lastTapTime = 0;
+        } else {
+          lastTapTime = now;
+          lastTapPos = { x: t.clientX, y: t.clientY };
+        }
+      }
+      touchMoved = false;
+    }
+  }
+
+  container.addEventListener('touchend', handleTouchEnd, { passive: true });
+  container.addEventListener('touchcancel', handleTouchEnd, { passive: true });
+
+  // Empêche iOS Safari de prendre le contrôle du geste de pincement dans l'onglet Arbres
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evtName) => {
+    container.addEventListener(evtName, (e) => {
+      e.preventDefault();
+    }, { passive: false });
+  });
 }
 
 // =============================================================================
@@ -7901,6 +8151,7 @@ function openPersonFiche(personId, pushToStack = true) {
   const scroll = document.getElementById('person-fiche-scroll');
   if (scroll) scroll.scrollTop = 0;
   if (sheet) {
+    sheet.classList.remove('is-scrolled');
     sheet.setAttribute('aria-hidden', 'false');
     requestAnimationFrame(() => sheet.classList.add('is-open'));
   }
@@ -7916,6 +8167,7 @@ function handleFicheBack() {
 }
 
 function closePersonFiche() {
+  closeFicheGlobalSearch();
   const sheet = document.getElementById('person-fiche-sheet');
   if (sheet) {
     sheet.classList.remove('is-open');
@@ -7926,6 +8178,235 @@ function closePersonFiche() {
   ficheAddDocOpen = false;
   ficheAddLeadOpen = false;
   fichePendingFileData = null;
+}
+
+function handleFicheScroll(el) {
+  const sheet = document.getElementById('person-fiche-sheet');
+  if (!sheet || !el) return;
+  sheet.classList.toggle('is-scrolled', el.scrollTop > 8);
+}
+
+function openFicheGlobalSearch() {
+  const sheet = document.getElementById('person-fiche-sheet');
+  const pill = document.getElementById('fiche-search-pill');
+  const input = document.getElementById('fiche-global-search-input');
+  if (!pill) return;
+  pill.classList.add('is-open');
+  if (sheet) sheet.classList.add('fiche-search-open');
+  if (input) {
+    setTimeout(() => {
+      input.focus();
+      if (input.value.trim()) handleFicheGlobalSearchInput(input.value);
+    }, 80);
+  }
+}
+
+function closeFicheGlobalSearch() {
+  const sheet = document.getElementById('person-fiche-sheet');
+  const pill = document.getElementById('fiche-search-pill');
+  const input = document.getElementById('fiche-global-search-input');
+  const results = document.getElementById('fiche-search-results');
+  if (pill) pill.classList.remove('is-open');
+  if (sheet) sheet.classList.remove('fiche-search-open');
+  if (input) {
+    input.value = '';
+    input.blur();
+  }
+  if (results) {
+    results.innerHTML = '';
+    results.classList.add('hidden');
+  }
+}
+
+function toggleFicheGlobalSearch() {
+  const pill = document.getElementById('fiche-search-pill');
+  if (!pill) return;
+  if (pill.classList.contains('is-open')) {
+    const input = document.getElementById('fiche-global-search-input');
+    if (input) input.focus();
+  } else {
+    openFicheGlobalSearch();
+  }
+}
+
+function handleFicheGlobalSearchInput(rawQuery) {
+  const resultsEl = document.getElementById('fiche-search-results');
+  if (!resultsEl) return;
+  const q = String(rawQuery || '').trim();
+  if (!q) {
+    resultsEl.innerHTML = '';
+    resultsEl.classList.add('hidden');
+    return;
+  }
+
+  const norm = (s) => String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const qn = norm(q);
+  const esc = (str) => String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const chevronSvg = `<span class="cockpit-chevron" aria-hidden="true"><svg width="8" height="13" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5L6.5 6.5L1.5 11.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
+  const people = (db && Array.isArray(db.people)) ? db.people : [];
+  const sources = (db && Array.isArray(db.sources)) ? db.sources : [];
+  const sosaMap = typeof calculateAllSosaNumbers === 'function' ? calculateAllSosaNumbers() : new Map();
+
+  const matchedPeople = [];
+  const matchedEvents = [];
+  const matchedDocs = [];
+  const matchedLeads = [];
+  const matchedFan = [];
+
+  people.forEach(p => {
+    const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Individu';
+    const sosa = sosaMap.get(p.id) || p.sosa;
+    const personHay = norm([fullName, p.nickname, p.surnom, p.occupation, p.notes, sosa ? `sosa ${sosa}` : ''].join(' '));
+    if (personHay.includes(qn)) {
+      matchedPeople.push({ p, fullName, sosa });
+    }
+
+    (Array.isArray(p.events) ? p.events : []).forEach(ev => {
+      const evHay = norm([ev.type, ev.date, ev.year, ev.place, ev.sources, ev.source, ev.gpsVerdict, ev.notes].join(' '));
+      if (evHay.includes(qn)) {
+        matchedEvents.push({ p, fullName, ev });
+      }
+      (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
+        const fName = typeof f === 'string' ? f : (f.name || '');
+        if (norm(fName).includes(qn)) {
+          matchedDocs.push({ title: fName, meta: `${ev.type || 'Acte'} · ${fullName}`, url: typeof f === 'string' ? f : (f.url || ''), personId: p.id });
+        }
+      });
+      (Array.isArray(ev.fanMembers) ? ev.fanMembers : []).forEach(fm => {
+        const fmName = typeof fm === 'string' ? fm : (fm.name || `${fm.firstName || ''} ${fm.lastName || ''}`.trim());
+        const fmRole = typeof fm === 'string' ? '' : (fm.role || '');
+        if (norm(`${fmName} ${fmRole}`).includes(qn)) {
+          matchedFan.push({ name: fmName, meta: `${fmRole || 'Témoin'} · ${fullName}`, personId: p.id });
+        }
+      });
+    });
+
+    (Array.isArray(p.documents) ? p.documents : []).forEach(doc => {
+      if (norm([doc.title, doc.category, doc.cote, doc.notes].join(' ')).includes(qn)) {
+        matchedDocs.push({ title: doc.title || 'Document', meta: `${doc.category || 'Document'} · ${fullName}`, url: doc.url || '', personId: p.id });
+      }
+    });
+
+    (Array.isArray(p.falseLeads) ? p.falseLeads : []).forEach(lead => {
+      if (norm([lead.title, lead.reason, lead.sourceRef].join(' ')).includes(qn)) {
+        matchedLeads.push({ title: lead.title, meta: `${fullName}${lead.reason ? ' · ' + lead.reason : ''}`, personId: p.id });
+      }
+    });
+
+    (Array.isArray(p.witnesses) ? p.witnesses : []).forEach(w => {
+      if (norm(w).includes(qn)) {
+        matchedFan.push({ name: String(w), meta: `Témoin · ${fullName}`, personId: p.id });
+      }
+    });
+  });
+
+  sources.forEach(s => {
+    if (norm([s.title, s.cote, s.date, s.transcription].join(' ')).includes(qn)) {
+      const firstPid = Array.isArray(s.personIds) && s.personIds.length > 0 ? s.personIds[0] : null;
+      matchedDocs.push({ title: s.title || s.cote || 'Source', meta: [s.cote, s.date].filter(Boolean).join(' · ') || 'Source', url: s.imageUrl || s.imageDataUrl || '', personId: firstPid });
+    }
+  });
+
+  const sections = [];
+
+  if (matchedPeople.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Individus (${matchedPeople.length})</div>` + matchedPeople.slice(0, 6).map(({ p, fullName, sosa }) => `
+      <button type="button" onclick="closeFicheGlobalSearch(); openPersonFiche('${esc(p.id)}');" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-blue"><i data-lucide="user"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="cockpit-row-title truncate">${esc(fullName)}</span>
+            ${sosa ? `<span class="cockpit-pill-sosa">Sosa ${sosa}</span>` : ''}
+          </div>
+          <div class="cockpit-row-subtitle truncate">${esc(p.occupation || p.notes || 'Ouvrir la Fiche')}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `).join(''));
+  }
+
+  if (matchedEvents.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Événements &amp; Lieux (${matchedEvents.length})</div>` + matchedEvents.slice(0, 5).map(({ p, fullName, ev }) => `
+      <button type="button" onclick="closeFicheGlobalSearch(); openPersonFiche('${esc(p.id)}');" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-orange"><i data-lucide="calendar"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(ev.type || 'Événement')} · ${esc(fullName)}</div>
+          <div class="cockpit-row-subtitle truncate">${esc([ev.date || ev.year, ev.place].filter(Boolean).join(' · '))}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `).join(''));
+  }
+
+  if (matchedDocs.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Documents &amp; Sources (${matchedDocs.length})</div>` + matchedDocs.slice(0, 5).map(d => {
+      const clickAction = d.personId
+        ? `closeFicheGlobalSearch(); openPersonFiche('${esc(d.personId)}');`
+        : (d.url ? `openEnqueteDocumentOriginal(event, '${esc(d.url)}')` : `closeFicheGlobalSearch(); switchView('sources');`);
+      return `
+        <button type="button" onclick="${clickAction}" class="fiche-row cursor-pointer">
+          <div class="fiche-row-icon cockpit-icon-green"><i data-lucide="file-text"></i></div>
+          <div class="flex-1 min-w-0">
+            <div class="cockpit-row-title truncate">${esc(d.title)}</div>
+            <div class="cockpit-row-subtitle truncate">${esc(d.meta)}</div>
+          </div>
+          ${chevronSvg}
+        </button>
+      `;
+    }).join(''));
+  }
+
+  if (matchedLeads.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Fausses pistes (${matchedLeads.length})</div>` + matchedLeads.slice(0, 4).map(l => `
+      <button type="button" onclick="closeFicheGlobalSearch(); openPersonFiche('${esc(l.personId)}');" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-red"><i data-lucide="x-circle"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(l.title)}</div>
+          <div class="cockpit-row-subtitle truncate">${esc(l.meta)}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `).join(''));
+  }
+
+  if (matchedFan.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Entourage &amp; FAN (${matchedFan.length})</div>` + matchedFan.slice(0, 4).map(f => `
+      <button type="button" onclick="closeFicheGlobalSearch(); openPersonFiche('${esc(f.personId)}');" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-purple"><i data-lucide="users"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(f.name)}</div>
+          <div class="cockpit-row-subtitle truncate">${esc(f.meta)}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `).join(''));
+  }
+
+  if (sections.length === 0) {
+    resultsEl.innerHTML = `
+      <div class="fiche-row">
+        <div class="fiche-row-icon cockpit-icon-gray"><i data-lucide="search"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-subtitle">Aucun résultat pour « ${esc(q)} »</div>
+        </div>
+      </div>
+    `;
+  } else {
+    resultsEl.innerHTML = sections.join('');
+  }
+
+  resultsEl.classList.remove('hidden');
+  if (window.lucide) {
+    try { lucide.createIcons({ root: resultsEl }); } catch (e) {}
+  }
 }
 
 function setFicheDocFilter(filter) {
@@ -7976,7 +8457,7 @@ function handleFicheFileSelected(input) {
   reader.readAsDataURL(file);
 }
 
-function submitFicheDocument() {
+async function submitFicheDocument() {
   const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
   if (!p) return;
   const title = (document.getElementById('fiche-doc-title-input')?.value || '').trim();
@@ -7990,6 +8471,20 @@ function submitFicheDocument() {
     return;
   }
 
+  let finalUrl = fichePendingFileData ? fichePendingFileData.url : '';
+  if (finalUrl && typeof StorageAPI !== 'undefined' && typeof StorageAPI.uploadMedia === 'function') {
+    try {
+      const fullName = `${p.lastName || ''}-${p.firstName || ''}`.replace(/^-|-$/g, '') || 'Individu';
+      const up = await StorageAPI.uploadMedia(finalUrl, {
+        type: category,
+        cote,
+        names: fullName,
+        originalName: fichePendingFileData.name || ''
+      });
+      if (up && up.url) finalUrl = up.url;
+    } catch (_) {}
+  }
+
   if (!Array.isArray(p.documents)) p.documents = [];
   p.documents.unshift({
     id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -7998,7 +8493,7 @@ function submitFicheDocument() {
     status,
     cote,
     notes,
-    url: fichePendingFileData ? fichePendingFileData.url : '',
+    url: finalUrl,
     mimeType: fichePendingFileData ? fichePendingFileData.mimeType : '',
     createdAt: new Date().toISOString()
   });
@@ -8067,8 +8562,31 @@ function saveFicheNotes(value) {
   if (typeof saveDB === 'function') saveDB();
 }
 
+function scrollToFicheDocuments() {
+  if (!ficheAddDocOpen) {
+    ficheAddDocOpen = true;
+    fichePendingFileData = null;
+    renderPersonFiche();
+  }
+  requestAnimationFrame(() => {
+    const scrollEl = document.getElementById('person-fiche-scroll');
+    const docSec = document.getElementById('fiche-section-documents');
+    const headerEl = document.querySelector('#person-fiche-sheet .fiche-floating-header');
+    if (!scrollEl || !docSec) return;
+    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
+    const scrollRect = scrollEl.getBoundingClientRect();
+    const docRect = docSec.getBoundingClientRect();
+    const targetTop = Math.max(0, scrollEl.scrollTop + (docRect.top - scrollRect.top) - headerH - 8);
+    const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+    scrollEl.scrollTo({ top: Math.min(targetTop, maxScroll), behavior: 'smooth' });
+  });
+}
+
 function openEnqueteFromFiche(personId, actKey) {
-  closePersonFiche();
+  // Ne PAS fermer la Fiche : elle reste immobile dessous (z-index 90) pendant qu'Enquête (z-index 92) glisse par-dessus
+  window._enqueteReturnToFichePersonId = personId;
+  window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'dashboard';
+  closeFicheGlobalSearch();
   openEnqueteFromCockpit(personId, actKey || null);
 }
 
@@ -8120,15 +8638,8 @@ function renderPersonFiche() {
   const dYear = dEv && getYear(dEv) < 9999 ? String(getYear(dEv)) : '';
   const lifeSpan = (bYear && dYear) ? `${bYear} – ${dYear}` : (bYear ? `° ${bYear}` : (dYear ? `† ${dYear}` : ''));
 
-  const navTitle = document.getElementById('fiche-sheet-nav-title');
-  if (navTitle) navTitle.textContent = 'Fiche';
-  const backBtn = document.getElementById('fiche-back-btn');
-  const backSpacer = document.getElementById('fiche-back-spacer');
-  if (backBtn && backSpacer) {
-    const hasBack = ficheNavStack.length > 0;
-    backBtn.classList.toggle('hidden', !hasBack);
-    backSpacer.classList.toggle('hidden', hasBack);
-  }
+  // Bouton Retour toujours visible en haut à gauche (comme Paramètres)
+  closeFicheGlobalSearch();
 
   // ── 0. DÉTAILS DE LA FICHE (1ÈRE CARTE APPLE HEALTH PROFILE) ────────────────
   const detailRows = [];
@@ -8250,7 +8761,7 @@ function renderPersonFiche() {
       editable: true,
       title: doc.title || 'Document',
       category: doc.category || 'Document',
-      status: doc.status || 'PROVEN',
+      status: doc.status || 'TO_VERIFY',
       meta: [doc.category, doc.cote, doc.notes].filter(Boolean).join(' · '),
       url: doc.url || '',
       mimeType: doc.mimeType || ''
@@ -8258,6 +8769,7 @@ function renderPersonFiche() {
   });
 
   events.forEach(ev => {
+    const evIsProven = ev.proof === 'DIRECT' || ev.proof === 'PROVEN';
     const files = Array.isArray(ev.sourceFiles) ? ev.sourceFiles : [];
     files.forEach((f, idx) => {
       const fUrl = typeof f === 'string' ? f : (f.url || f.dataUrl || '');
@@ -8268,7 +8780,7 @@ function renderPersonFiche() {
         editable: false,
         title: fName,
         category: ev.type || 'Acte',
-        status: (ev.proof === 'DIRECT' || ev.proof === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY',
+        status: evIsProven ? 'PROVEN' : 'TO_VERIFY',
         meta: [ev.type, ev.date, ev.place].filter(Boolean).join(' · '),
         url: fUrl,
         mimeType: fMime
@@ -8280,7 +8792,7 @@ function renderPersonFiche() {
         editable: false,
         title: `Scan · ${ev.type || 'Acte'}`,
         category: ev.type || 'Acte',
-        status: 'PROVEN',
+        status: evIsProven ? 'PROVEN' : 'TO_VERIFY',
         meta: [ev.date, ev.place, ev.sources || ev.source].filter(Boolean).join(' · '),
         url: ev.mediaUrl,
         mimeType: ''
@@ -8291,7 +8803,7 @@ function renderPersonFiche() {
         editable: false,
         title: String(ev.sources || ev.source),
         category: ev.type || 'Référence',
-        status: 'PROVEN',
+        status: evIsProven ? 'PROVEN' : 'TO_VERIFY',
         meta: [ev.type, ev.date, ev.place].filter(Boolean).join(' · '),
         url: '',
         mimeType: ''
@@ -8301,12 +8813,13 @@ function renderPersonFiche() {
 
   (Array.isArray(db.sources) ? db.sources : []).forEach(s => {
     if (Array.isArray(s.personIds) && s.personIds.includes(p.id)) {
+      const srcProven = s.proof === 'DIRECT' || s.proof === 'PROVEN';
       allDocs.push({
         id: `src-${s.id}`,
         editable: false,
         title: s.title || s.cote || 'Source',
         category: s.type || 'Source',
-        status: 'PROVEN',
+        status: srcProven ? 'PROVEN' : 'TO_VERIFY',
         meta: [s.cote, s.repository, s.date].filter(Boolean).join(' · '),
         url: s.url || s.mediaUrl || '',
         mimeType: ''
@@ -8489,7 +9002,7 @@ function renderPersonFiche() {
           <i data-lucide="git-branch"></i>
           <span>Arbre</span>
         </button>
-        <button type="button" onclick="toggleFicheAddDocForm(true)" class="fiche-lg-pill">
+        <button type="button" onclick="scrollToFicheDocuments()" class="fiche-lg-pill">
           <i data-lucide="file-plus"></i>
           <span>Document</span>
         </button>
@@ -8514,7 +9027,7 @@ function renderPersonFiche() {
       <div class="cockpit-card">${timelineHtml}</div>
     </div>
 
-    <div class="fiche-group">
+    <div id="fiche-section-documents" class="fiche-group">
       <div class="fiche-group-header">
         <h2 class="fiche-group-title">Documents</h2>
         <button type="button" onclick="toggleFicheAddDocForm()" class="fiche-group-action">${ficheAddDocOpen ? 'Fermer' : 'Ajouter'}</button>
@@ -11202,10 +11715,15 @@ function selectPersonForSearch(personId) {
     sheetBackdrop.classList.remove('hidden');
   }
   if (nextPage) {
+    nextPage.classList.remove('is-open', 'is-dragging');
+    nextPage.style.removeProperty('transform');
     nextPage.classList.remove('hidden');
+    void nextPage.offsetWidth; // Force le paint initial hors-écran à droite (translate3d(100%, 0, 0))
     requestAnimationFrame(() => {
-      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
-      nextPage.classList.add('is-open');
+      requestAnimationFrame(() => {
+        if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+        nextPage.classList.add('is-open');
+      });
     });
   }
   updateEnqueteSheetBackBtn();
@@ -11318,7 +11836,28 @@ function handleEnqueteSheetBack(event) {
 
 function closeEnqueteSheet(event) {
   if (event && event.stopPropagation) event.stopPropagation();
+  const returnFichePid = window._enqueteReturnToFichePersonId || null;
+  const returnPrevView = window._enqueteReturnPrevView || null;
+  window._enqueteReturnToFichePersonId = null;
+  window._enqueteReturnPrevView = null;
+
+  if (returnFichePid) {
+    // La Fiche est déjà ouverte et immobile juste en dessous (z-index 90) :
+    // on laisse simplement Enquête (z-index 92) glisser vers la droite sans aucun soubresaut !
+    if (typeof renderPersonFiche === 'function' && activeFichePersonId === returnFichePid) {
+      renderPersonFiche();
+    }
+    returnToSearchHome();
+    if (returnPrevView && returnPrevView !== 'search' && typeof switchView === 'function') {
+      setTimeout(() => {
+        switchView(returnPrevView);
+      }, 420);
+    }
+    return;
+  }
+
   returnToSearchHome();
+
   if (!isRestoringNavState && typeof pushNavState === 'function') {
     pushNavState({ view: 'search', searchStep: 'home', searchPersonId: null, enquetePill: null });
   }
@@ -13382,10 +13921,15 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
   if (photoPage) photoPage.classList.remove('hidden');
   if (sheetBackdrop) sheetBackdrop.classList.remove('hidden');
   if (nextPage) {
+    nextPage.classList.remove('is-open', 'is-dragging');
+    nextPage.style.removeProperty('transform');
     nextPage.classList.remove('hidden');
+    void nextPage.offsetWidth; // Force le paint initial hors-écran à droite (translate3d(100%, 0, 0))
     requestAnimationFrame(() => {
-      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
-      nextPage.classList.add('is-open');
+      requestAnimationFrame(() => {
+        if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+        nextPage.classList.add('is-open');
+      });
     });
   }
   updateSearchToolbarTitle('Enquête');
@@ -15829,7 +16373,7 @@ function computeTreeAnalytics() {
 
 const ALL_ANALYSIS_VIEWS = [
   'overview',
-  'cat-origins', 'cat-demo', 'cat-society', 'cat-health', 'cat-compare', 'cat-constellation', 'cat-territories',
+  'cat-origins', 'cat-demo', 'cat-society', 'cat-health', 'cat-compare', 'cat-constellation',
   'timeline', 'timeline-stream', 'map', 'completeness', 'seasons', 'names',
   'parenthood', 'occupations', 'literacy', 'longevity', 'sedentarity',
   'siblings', 'sources', 'lineages', 'demo', 'history', 'benchmark', 'palette', 'highlights',
@@ -15856,8 +16400,8 @@ const SUBVIEW_TO_CATEGORY = {
   benchmark: 'cat-compare',
   sources: 'cat-compare',
   palette: 'cat-constellation',
-  'territories-map': 'cat-territories',
-  'territories-places': 'cat-territories'
+  'territories-map': 'cat-origins',
+  'territories-places': 'cat-origins'
 };
 
 function updateAnalysisToolbarTitle(subView) {
@@ -16866,30 +17410,171 @@ function renderAnalysisOverviewMinis() {
     `;
   }
 
-  // Dynamic headlines for the 5 analytical overview categories + sub-cards
-  setText('hlCatOrigins', `${totalPeople} individu${totalPeople > 1 ? 's' : ''} sur ${maxGenFound} génération${maxGenFound > 1 ? 's' : ''}${topPlace ? ` • Foyer principal : ${topPlace.short}` : ''}.`);
-  setText('hlCatDemo', `${A.avgSiblings !== null ? `${String(A.avgSiblings).replace('.', ',')} enfant(s)/couple` : `${A.couples.length} couple(s)`}${cTotal > 0 ? ` • Pic de conceptions en ${fullMonths[cPeakIdx]}` : ''}.`);
-  setText('hlCatSociety', `${occTotal > 0 ? `${topOcc.pct} % en ${topOcc.short} (${occTotal} métiers)` : 'Professions à renseigner'}${A.topFirstNames[0] ? ` • Prénom #1 : ${A.topFirstNames[0][0]}` : ''}.`);
-  setText('hlCatHealth', `${A.avgLifespan !== null ? `Âge moyen constaté de ${String(A.avgLifespan).replace('.', ',')} ans` : 'Dates de décès à compléter'} • ${totalWars} mobilisable(s) recensé(s).`);
-  setText('hlCatCompare', `${A.totalEvProof ? `${A.directPct} % d'actes en preuve directe` : 'Sources à documenter'} • Duel paternel vs maternel.`);
-
+  // Descriptions 2 modes (Apple Santé : Dynamique chiffré si données / Statique Explorer sinon)
+  const fmtFr = (v) => String(v).replace('.', ',');
+  const sedTotal = A.distances.length;
+  const sedPct = sedTotal ? Math.round((A.distances.filter(d => d.km <= 15).length / sedTotal) * 100) : null;
   const maxMigKm = A.distances.reduce((m, d) => Math.max(m, d.km || 0), 0);
-  setText('hlTimeline', A.avgLifespan !== null ? `Durée de vie moyenne de ${String(A.avgLifespan).replace('.', ',')} ans.` : `${A.nodes.filter(n => n.birthYear).length} individus datés.`);
-  setText('hlMap', maxMigKm > 0 ? `Plus grande migration de ${maxMigKm} km.` : `${A.placesAgg.size} commune${A.placesAgg.size > 1 ? 's' : ''} recensée${A.placesAgg.size > 1 ? 's' : ''}.`);
-  setText('hlComplete', `${A.completenessPct} % des ancêtres Sosa identifiés.`);
-  setText('hlSed', A.avgDistKm !== null ? `Rayon moyen constaté de ${A.avgDistKm} km sur ${A.distances.length} trajet(s).` : `Ajoutez des lieux de naissance/décès pour mesurer la sédentarité.`);
-  setText('hlSeasons', cTotal > 0 ? `${cTotal} naissance(s) datées au mois • Pic de conceptions en ${fullMonths[cPeakIdx]}.` : `Renseignez les mois de naissance pour la saisonnalité.`);
-  setText('hlParenthood', A.parenthoodAges.length ? `Âge moyen au 1er enfant : ${(A.parenthoodAges.reduce((s, p) => s + p.age, 0) / A.parenthoodAges.length).toFixed(1).replace('.', ',')} ans (${A.parenthoodAges.length} parents).` : `Renseignez les années de naissance parents/enfants.`);
-  setText('hlSiblings', A.avgSiblings !== null ? `Moyenne de ${String(A.avgSiblings).replace('.', ',')} enfant(s)/couple (record : ${A.recordCouple.children.length}).` : `Aucun lien parent–enfant recensé pour le moment.`);
-  setText('hlDemo', mTotal > 0 ? `${mTotal} mariage(s) datés au mois dans votre arbre.` : `Renseignez les dates de mariage pour la saisonnalité des unions.`);
-  setText('hlOcc', occTotal > 0 ? `${topOcc.pct} % en ${topOcc.key} sur ${occTotal} profession(s) renseignée(s).` : `Renseignez les professions dans les fiches individuelles.`);
-  setText('hlLit', `Mentions de signatures relevées dans les notes, actes et sources.`);
-  setText('hlNames', A.topFirstNames[0] ? `Prénom le plus fréquent : ${A.topFirstNames[0][0]} (${A.topFirstNames[0][1]} ×) sur ${totalPeople} fiches.` : `Fréquence des prénoms et patronymes de votre arbre.`);
-  setText('hlLong', A.avgAdultLifespan !== null ? `Espérance adulte constatée : ${String(A.avgAdultLifespan).replace('.', ',')} ans (${A.withLifespan.length} décès datés).` : `Ajoutez des dates de naissance et décès pour calculer la longévité.`);
-  setText('hlHist', `${totalWars} homme(s) en âge mobilisable (1870, 14–18, 39–45)${ruTotal ? ` • ${ruralPct} % rural` : ''}.`);
-  setText('hlLineages', `Comparaison live de vos branches paternelle et maternelle.`);
-  setText('hlBench', A.avgAdultLifespan !== null ? `Votre arbre (${String(A.avgAdultLifespan).replace('.', ',')} ans) comparé aux moyennes INED/INSEE.` : `Comparatif de votre arbre face aux moyennes INED/INSEE.`);
-  setText('hlSources', A.totalEvProof ? `${A.directPct} % d'événements en preuve directe sur ${A.totalEvProof} acte(s).` : `Aucun événement documenté pour le moment.`);
+
+  // Pic des naissances & mariages par mois
+  const bCounts = Array(12).fill(0);
+  A.nodes.forEach(n => { if (typeof n.month === 'number') bCounts[n.month]++; });
+  const bTotal = bCounts.reduce((a, b) => a + b, 0);
+  const bPeakIdx = bCounts.indexOf(Math.max(...bCounts));
+  const mPeakIdx = mCounts.indexOf(Math.max(...mCounts));
+
+  // Métier individuel dominant + taux signatures (global + H/F)
+  const jobFreq = new Map();
+  A.withOcc.forEach(n => {
+    const raw = (n.occ || '').trim().toLowerCase();
+    if (raw) jobFreq.set(raw, (jobFreq.get(raw) || 0) + 1);
+  });
+  const topJobEntry = Array.from(jobFreq.entries()).sort((a, b) => b[1] - a[1])[0] || null;
+  const topJobName = topJobEntry ? topJobEntry[0] : null;
+
+  let litSigned = 0, litKnown = 0, litMenS = 0, litMenK = 0, litWomS = 0, litWomK = 0;
+  A.nodes.forEach(n => {
+    const st = typeof classifyPersonLiteracy === 'function' ? classifyPersonLiteracy(n) : 'unknown';
+    if (st === 'unknown') return;
+    litKnown++;
+    if (st === 'signed') litSigned++;
+    if (n.sex === 'M') { litMenK++; if (st === 'signed') litMenS++; }
+    if (n.sex === 'F') { litWomK++; if (st === 'signed') litWomS++; }
+  });
+  const litOverallPct = litKnown ? Math.round((litSigned / litKnown) * 100) : null;
+  const litMenPct = litMenK ? Math.round((litMenS / litMenK) * 100) : null;
+  const litWomPct = litWomK ? Math.round((litWomS / litWomK) * 100) : null;
+
+  // Duel des lignées (paternelle vs maternelle)
+  const patCount = A.nodes.filter(n => n.branch === 'paternal').length;
+  const matCount = A.nodes.filter(n => n.branch === 'maternal').length;
+  const leadBranchLbl = patCount >= matCount ? 'paternelle' : 'maternelle';
+  const leadBranchCnt = Math.max(patCount, matCount);
+
+  // Écart moyen vs France INED
+  let benchDiffAvg = null;
+  if (A.withLifespan.length) {
+    const diffs = A.withLifespan.filter(n => n.birthYear).map(n => n.lifespan - getFranceRefByYear(n.birthYear).natLife);
+    if (diffs.length) benchDiffAvg = +(diffs.reduce((s, d) => s + d, 0) / diffs.length).toFixed(1);
+  }
+
+  // Doyen de l'arbre & record fratrie
+  const doyen = [...A.withLifespan].sort((a, b) => b.lifespan - a.lifespan)[0] || null;
+  const recSibCount = A.recordCouple ? A.recordCouple.children.length : 0;
+
+  // Territoires : actes géolocalisés
+  let geocodedActsCount = 0;
+  A.placesAgg.forEach(p => { if (p.x !== null && p.y !== null) geocodedActsCount += (p.count || 0); });
+
+  // 1. Origines & Mobilité (Section + 4 sous-cartes)
+  const nowYrOverview = new Date().getFullYear();
+  const agesInclLiving = A.nodes.map(n => {
+    if (n.lifespan !== null) return n.lifespan;
+    if (n.birthYear && !n.deathYear) {
+      const a = nowYrOverview - n.birthYear;
+      if (a >= 0 && a <= 115) return a;
+    }
+    return null;
+  }).filter(v => v !== null);
+  const avgAgeInclLiving = agesInclLiving.length
+    ? +(agesInclLiving.reduce((s, v) => s + v, 0) / agesInclLiving.length).toFixed(1)
+    : null;
+
+  setText('hlCatOrigins', totalPeople > 0
+    ? `${totalPeople} individu${totalPeople > 1 ? 's' : ''} sur ${maxGenFound} génération${maxGenFound > 1 ? 's' : ''}${topPlace ? `, principalement autour de ${topPlace.short}` : ''}.`
+    : `Suivez les lieux de vie, les déplacements et la complétude de vos ancêtres.`);
+  setText('hlTimeline', avgAgeInclLiving !== null
+    ? `Durée de vie moyenne de ${fmtFr(avgAgeInclLiving)} ans dans votre arbre.`
+    : `Visualisez la durée de vie de vos ancêtres et repérez vos contemporains.`);
+  setText('hlMap', (sedPct !== null && maxMigKm > 0)
+    ? `Indice de sédentarité de ${sedPct} % et trajet record de ${maxMigKm} km.`
+    : (maxMigKm > 0 ? `Trajet record de ${maxMigKm} km mesuré dans votre arbre.` : `Mesurez l'indice de sédentarité et les plus longues distances parcourues.`));
+  setText('hlComplete', A.totalKnown > 0
+    ? `${A.completenessPct} % des ancêtres Sosa identifiés sur l'ensemble des générations.`
+    : `Évaluez la proportion d'ancêtres directs identifiés à chaque génération.`);
+
+  // 2. Démographie & Famille (Section + 4 sous-cartes)
+  setText('hlCatDemo', (A.avgSiblings !== null && cTotal > 0)
+    ? `En moyenne ${fmtFr(A.avgSiblings)} enfants par couple et un pic de conceptions en ${fullMonths[cPeakIdx].toLowerCase()}.`
+    : (A.avgSiblings !== null ? `En moyenne ${fmtFr(A.avgSiblings)} enfants par couple dans votre arbre.` : `Analysez le rythme des naissances, la taille des fratries et les unions.`));
+  setText('hlSeasons', (cTotal > 0 && bTotal > 0)
+    ? `Pic de conceptions en ${fullMonths[cPeakIdx].toLowerCase()} et de naissances en ${fullMonths[bPeakIdx].toLowerCase()}.`
+    : `Repérez les mois records de naissances et de conceptions dans votre arbre.`);
+  if (A.parenthoodAges.length) {
+    const avgPar = (A.parenthoodAges.reduce((s, p) => s + p.age, 0) / A.parenthoodAges.length).toFixed(1);
+    const minPar = Math.min(...A.parenthoodAges.map(p => p.age));
+    setText('hlParenthood', `Premier enfant à ${fmtFr(avgPar)} ans en moyenne (record à ${minPar} ans).`);
+  } else {
+    setText('hlParenthood', `Suivez l'évolution de l'âge des parents à leur premier enfant.`);
+  }
+  setText('hlSiblings', (A.avgSiblings !== null && recSibCount > 0)
+    ? `En moyenne ${fmtFr(A.avgSiblings)} enfants par couple, avec un record à ${recSibCount}.`
+    : `Comparez le nombre moyen d'enfants par couple selon les époques.`);
+  setText('hlDemo', mTotal > 0
+    ? `${mTotal} mariage${mTotal > 1 ? 's' : ''} recensé${mTotal > 1 ? 's' : ''}, majoritairement célébrés en ${fullMonths[mPeakIdx].toLowerCase()}.`
+    : `Explorez la saisonnalité des mariages, les écarts d'âge et l'endogamie.`);
+
+  // 3. Société & Culture (Section + 3 sous-cartes)
+  setText('hlCatSociety', topJobName
+    ? `Métier dominant : ${topJobName}${litOverallPct !== null ? `, avec ${litOverallPct} % d'ancêtres sachant signer.` : '.'}`
+    : (litOverallPct !== null ? `${litOverallPct} % d'ancêtres sachant signer dans votre arbre.` : `Découvrez les métiers, l'alphabétisation et les prénoms de vos ancêtres.`));
+  setText('hlOcc', occTotal > 0
+    ? `${topOcc.pct} % de vos ancêtres exerçaient dans le secteur ${topOcc.short.toLowerCase()}.`
+    : `Visualisez la répartition des professions et secteurs d'activité de votre famille.`);
+  setText('hlLit', (litMenPct !== null && litWomPct !== null)
+    ? `${litMenPct} % des hommes savaient signer, contre ${litWomPct} % des femmes.`
+    : `Suivez les progrès de l'alphabétisation entre hommes et femmes au fil des siècles.`);
+  setText('hlNames', A.topFirstNames.length >= 2
+    ? `${A.topFirstNames[0][0]} et ${A.topFirstNames[1][0]} sont les prénoms les plus transmis.`
+    : (A.topFirstNames.length === 1 ? `${A.topFirstNames[0][0]} est le prénom le plus transmis.` : `Identifiez les prénoms et noms de famille les plus transmis.`));
+
+  // 4. Santé & Épreuves (Section + 2 sous-cartes)
+  setText('hlCatHealth', A.avgAdultLifespan !== null
+    ? `Espérance de vie adulte de ${fmtFr(A.avgAdultLifespan)} ans et ${totalWars} ancêtre${totalWars > 1 ? 's' : ''} mobilisable${totalWars > 1 ? 's' : ''}.`
+    : `Étudiez la longévité de vos ancêtres face aux épidémies et aux guerres.`);
+  setText('hlLong', A.avgAdultLifespan !== null
+    ? `Espérance de vie adulte de ${fmtFr(A.avgAdultLifespan)} ans hors mortalité infantile.`
+    : `Analysez les âges au décès et l'espérance de vie une fois l'enfance passée.`);
+  setText('hlHist', (totalWars > 0 || ruTotal > 0)
+    ? `${totalWars} ancêtre${totalWars > 1 ? 's' : ''} mobilisable${totalWars > 1 ? 's' : ''} (1870, 14–18, 39–45)${ruTotal ? ` et ${ruralPct} % en milieu rural.` : '.'}`
+    : `Recensez vos ancêtres mobilisables et mesurez l'impact des crises sanitaires.`);
+
+  // 5. Comparaisons & Preuves (Section + 3 sous-cartes)
+  setText('hlCatCompare', A.totalEvProof > 0
+    ? `${A.directPct} % de vos événements sont appuyés par une preuve directe.`
+    : `Confrontez vos lignées aux moyennes nationales et évaluez vos sources.`);
+  setText('hlLineages', leadBranchCnt > 0
+    ? `Branche ${leadBranchLbl} en tête avec ${leadBranchCnt} ancêtre${leadBranchCnt > 1 ? 's' : ''} identifié${leadBranchCnt > 1 ? 's' : ''}.`
+    : `Comparez la longévité et le rythme des branches paternelle et maternelle.`);
+  setText('hlBench', benchDiffAvg !== null
+    ? `Vos ancêtres vivaient ${fmtFr(Math.abs(benchDiffAvg))} ans de ${benchDiffAvg >= 0 ? 'plus' : 'moins'} que la moyenne nationale.`
+    : `Situez l'espérance de vie et la fécondité familiale face aux repères INED/INSEE.`);
+  setText('hlSources', A.totalEvProof > 0
+    ? `${A.directPct} % des événements disposent d'une source archivistique directe.`
+    : `Évaluez le niveau de preuve archivistique de vos événements enregistrés.`);
+
+  // 6. Cartes Spéciales & Territoires (Constellation, Territoires + 3 sous-cartes, Temps forts)
+  setText('hlCatConstellation', totalPeople > 0
+    ? `${totalPeople} individu${totalPeople > 1 ? 's' : ''} relié${totalPeople > 1 ? 's' : ''} en étoile autour de votre racine familiale.`
+    : `Visualisez l'ensemble de vos liens familiaux sur une carte stellaire interactive.`);
+  setText('hlPalette', totalPeople > 0
+    ? `${totalPeople} individu${totalPeople > 1 ? 's' : ''} relié${totalPeople > 1 ? 's' : ''} autour de votre racine familiale.`
+    : `Visualisez l'ensemble de vos liens familiaux sur une carte stellaire interactive.`);
+  setText('hlCatTerritories', A.placesAgg.size > 0
+    ? `${A.placesAgg.size} commune${A.placesAgg.size > 1 ? 's' : ''} recensée${A.placesAgg.size > 1 ? 's' : ''}${topPlace ? `, avec un ancrage fort autour de ${topPlace.short}` : ''}.`
+    : `Explorez les communes de votre arbre et suivez vos flux migratoires.`);
+  setText('hlTerrMap', (geocodedActsCount > 0 && A.placesAgg.size > 0)
+    ? `${geocodedActsCount} acte${geocodedActsCount > 1 ? 's' : ''} géolocalisé${geocodedActsCount > 1 ? 's' : ''} à travers ${A.placesAgg.size} communes et paroisses.`
+    : `Localisez chaque acte et trajet de vie sur une carte interactive.`);
+  setText('hlTerrPlaces', topPlace
+    ? `${topPlace.short} arrive en tête avec ${topPlace.count} acte${topPlace.count > 1 ? 's' : ''} enregistré${topPlace.count > 1 ? 's' : ''}.`
+    : `Consultez l'inventaire des paroisses, périodes couvertes et actes associés.`);
+  setText('hlTerrFlows', sedPct !== null
+    ? `Indice de sédentarité de ${sedPct} % à travers les générations.`
+    : `Observez l'évolution géographique de votre famille à travers les régions.`);
+  setText('hlCatHighlights', doyen
+    ? `Doyen de l'arbre : ${doyen.name} (${doyen.lifespan} ans)${recSibCount > 0 ? ` et record de ${recSibCount} enfant${recSibCount > 1 ? 's' : ''}` : ''}.`
+    : `Retrouvez en un coup d'œil les records et doyens de votre arbre.`);
 
   // -------------------------------------------------------------
   // MINI-CHARTS DES CATÉGORIES (100 % LIVE, APPLE HIG iOS 27)
@@ -17305,7 +17990,7 @@ function renderAnalysisOverviewMinis() {
       <svg width="100%" height="100%" viewBox="0 0 260 108" preserveAspectRatio="xMidYMid meet" style="display: block;">
         ${bars || '<text x="130" y="60" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text>'}
         <line x1="145" y1="22" x2="145" y2="102" stroke="var(--c-orig-2)" stroke-width="2" stroke-linecap="round"/>
-        ${avgAgeLabel ? `<text x="250" y="15" text-anchor="end" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="12" font-weight="700" fill="var(--c-orig-1)">${avgAgeLabel}</text>` : ''}
+        ${avgAgeLabel ? `<text x="145" y="15" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="12" font-weight="700" fill="var(--c-orig-2)">${avgAgeLabel}</text>` : ''}
       </svg>
     `;
   }
@@ -17316,8 +18001,8 @@ function renderAnalysisOverviewMinis() {
     const streamMini = computeTimelineStreamData(A, 'gen', 4);
     if (hlTimeline2) {
       hlTimeline2.textContent = streamMini.peakTotal > 0
-        ? `${streamMini.peakTotal} ancêtre${streamMini.peakTotal > 1 ? 's' : ''} vivant${streamMini.peakTotal > 1 ? 's' : ''} simultanément en ${streamMini.peakYear}.`
-        : `Ajoutez des dates sur vos ancêtres Sosa pour calculer le pic.`;
+        ? `Un pic de ${streamMini.peakTotal} ancêtre${streamMini.peakTotal > 1 ? 's' : ''} vivant${streamMini.peakTotal > 1 ? 's' : ''} simultanément en ${streamMini.peakYear}.`
+        : `Découvrez à quelle époque votre arbre comptait le plus d'ancêtres vivants.`;
     }
     if (miniTimeline2) {
       if (streamMini.peakTotal === 0) {
@@ -17362,25 +18047,15 @@ function renderAnalysisOverviewMinis() {
 
   const miniMap = document.getElementById("miniMap");
   if (miniMap) {
-    const sosa1 = A.nodes.find(n => n.sosa === 1) || A.nodes[0];
-    const sosa1BirthEv = sosa1 && Array.isArray(sosa1.events)
-      ? sosa1.events.find(e => /naiss|birth|bapt/i.test(e.type || '') && e.place && String(e.place).trim())
-      : null;
-    const sosa1RawCity = (sosa1 && sosa1.birthPlace)
-      || (sosa1BirthEv && sosa1BirthEv.place)
-      || (sosa1 && sosa1.primaryPlace)
-      || '';
-    const sosa1City = sosa1RawCity
-      ? sosa1RawCity.split(',')[0].split('(')[0].replace(/\b\d{5}\b/g, '').trim().slice(0, 18)
-      : (topPlace ? topPlace.short.slice(0, 14) : 'Sosa 1');
-
-    // Position horizontale dynamique du point de destination selon la distance réelle entre foyer principal et Sosa 1
-    let endX = 192;
-    const sosa1Coords = resolveAnalysisPlace(sosa1RawCity);
-    if (sosa1Coords && topPlace && topPlace.coords) {
-      const distToSosa1 = analysisHaversineKm(topPlace.coords.lat, topPlace.coords.lon, sosa1Coords.lat, sosa1Coords.lon);
-      endX = Math.round(148 + Math.min(1, distToSosa1 / 400) * 58);
-    }
+    // Point d'arrivée de la plus grande migration mesurée dans l'arbre
+    const maxMigObj = A.distances.reduce((best, d) => (!best || d.km > best.km) ? d : best, null);
+    const cleanPlace = (raw) => raw
+      ? raw.split(',')[0].split('(')[0].replace(/\b\d{5}\b/g, '').trim().slice(0, 18)
+      : '';
+    const destCity = (maxMigObj && cleanPlace(maxMigObj.to))
+      || (topPlace ? topPlace.short.slice(0, 16) : 'Arrivée');
+    const distKm = maxMigObj && maxMigObj.km ? maxMigObj.km : 180;
+    const endX = Math.round(148 + Math.min(1, distKm / 500) * 62);
     const ctrlX = Math.round((74 + endX) / 2);
 
     miniMap.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 260 88" preserveAspectRatio="xMidYMid meet" style="display: block; max-height: 88px;">
@@ -17390,7 +18065,7 @@ function renderAnalysisOverviewMinis() {
       <circle cx="74" cy="48" r="3.8" fill="var(--teal)"/>
       <path d="M 74 48 Q ${ctrlX} 16 ${endX} 38" fill="none" stroke="var(--teal)" stroke-width="2.4" stroke-dasharray="5 3" stroke-linecap="round"/>
       <circle cx="${endX}" cy="38" r="5" fill="var(--blue)"/>
-      <text x="${endX}" y="23" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="var(--blue)">${sosa1City}</text>
+      <text x="${Math.min(220, endX)}" y="23" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="var(--blue)">${destCity}</text>
     </svg>`;
   }
 
@@ -20090,12 +20765,12 @@ function selectSeasonDay(mIdx, d) {
 
   const countKpiEl = document.getElementById("seasonHeroCountKpi");
   const dateKpiEl = document.getElementById("seasonHeroDateKpi");
-  if (countKpiEl) {
+  if (countKpiEl && !seasonStepsState) {
     const n = matches.length;
     const word = isConcep ? (n > 1 ? 'conceptions' : 'conception') : (n > 1 ? 'naissances' : 'naissance');
     countKpiEl.textContent = `${n} ${word}`;
   }
-  if (dateKpiEl) {
+  if (dateKpiEl && !seasonStepsState) {
     const monthLower = (MONTH_NAMES_FR[mIdx] || '').toLowerCase();
     dateKpiEl.textContent = `${d} ${monthLower}`;
   }
@@ -20109,453 +20784,737 @@ function selectSeasonMonth(mIdx) {
 }
 window.selectSeasonMonth = selectSeasonMonth;
 
-function renderAnalysisSeasons(animateMorph = false) {
-  const A = computeTreeAnalytics();
-  const isConcep = currentSeasonType === "conception";
-  const dated = A.nodes.filter(a => typeof (isConcep ? a.conceptionMonth : a.month) === 'number');
+let currentSeasonStepsScale = 'M'; // 'M' | '6M' | 'Y' | 'C' | '5C'
+let seasonStepsActiveIdx = null;
+let seasonStepsState = null;
+let seasonStepsAnimRaf = null;
+let seasonStepsLastScale = null;
+let seasonStepsPrevHeights = null;
 
-  const monthCounts = Array(12).fill(0);
-  dated.forEach(a => {
-    const m = isConcep ? a.conceptionMonth : a.month;
-    monthCounts[m]++;
+// Glisser tactile natif iOS sur un contrôle segmenté (la pilule blanche suit le doigt avant de se caler)
+function bindSegmentedFingerDrag(segEl, thumbId, values, getActiveVal, onSelect) {
+  if (!segEl || segEl.__fingerDragBound) return;
+  segEl.__fingerDragBound = true;
+  const count = values.length;
+  let dragging = false;
+  let moved = false;
+  let startX = 0;
+  let currentIdx = 0;
+
+  const getThumb = () => document.getElementById(thumbId);
+
+  segEl.addEventListener('pointerdown', (e) => {
+    const rect = segEl.getBoundingClientRect();
+    if (!rect.width) return;
+    dragging = true;
+    moved = false;
+    startX = e.clientX;
+    currentIdx = Math.max(0, values.indexOf(getActiveVal()));
+    try { segEl.setPointerCapture(e.pointerId); } catch (_) {}
   });
-  const maxMonthCount = Math.max(1, ...monthCounts);
-  const peakIdx = monthCounts.indexOf(Math.max(...monthCounts));
 
-  const grid = document.getElementById("fullHeatGrid");
-  if (grid) {
-    const activeIdx = (typeof selectedSeasonMonth === 'number' && selectedSeasonMonth >= 0 && selectedSeasonMonth <= 11)
-      ? selectedSeasonMonth
-      : peakIdx;
-    const activeCnt = monthCounts[activeIdx] || 0;
-    const monthLetters = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  segEl.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = segEl.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 6);
+    const cellW = innerW / count;
+    if (Math.abs(e.clientX - startX) > 4) moved = true;
+    if (!moved) return;
+    const thumb = getThumb();
+    if (!thumb) return;
+    const rawLeft = (e.clientX - rect.left - 3) - cellW / 2;
+    const clampedLeft = Math.max(0, Math.min(innerW - cellW, rawLeft));
+    thumb.style.transition = 'none';
+    thumb.style.transform = `translate3d(${clampedLeft.toFixed(1)}px, 0, 0) scale(0.97)`;
+    currentIdx = Math.max(0, Math.min(count - 1, Math.floor(((e.clientX - rect.left - 3) / innerW) * count)));
+  });
 
-    const W = 360, H = 190, topY = 22, bottomY = 158, usableH = bottomY - topY;
-    const padX = 12;
-    const step = (W - padX * 2) / 12;
-    const barW = 12;
-
-    const monthTitleEl = document.getElementById("seasonMonthCardTitle");
-    const monthDescEl = document.getElementById("seasonMonthCardDesc");
-    if (monthTitleEl) monthTitleEl.textContent = isConcep ? 'Conceptions par mois' : 'Naissances par mois';
-    if (monthDescEl) {
-      const wordM = isConcep ? (activeCnt > 1 ? 'conceptions' : 'conception') : (activeCnt > 1 ? 'naissances' : 'naissance');
-      monthDescEl.textContent = dated.length > 0 ? `${MONTH_NAMES_FR[activeIdx]} : ${activeCnt} ${wordM}.` : 'Ajoutez des dates de naissance complètes.';
+  const finishDrag = (e) => {
+    if (!dragging) return;
+    dragging = false;
+    const rect = segEl.getBoundingClientRect();
+    const innerW = Math.max(1, rect.width - 6);
+    const targetIdx = moved
+      ? currentIdx
+      : Math.max(0, Math.min(count - 1, Math.floor(((e.clientX - rect.left - 3) / innerW) * count)));
+    const thumb = getThumb();
+    if (thumb) {
+      thumb.style.transition = 'transform 0.30s cubic-bezier(0.32, 0.72, 0, 1), width 0.26s cubic-bezier(0.32, 0.72, 0, 1)';
+      thumb.style.transform = `translateX(${targetIdx * 100}%)`;
     }
-
-    // Si le SVG existe déjà, anime les barres en place (remplissage/vidage fluide)
-    const existingSvg = grid.querySelector('svg[data-season-month-svg="1"]');
-    if (!existingSvg) {
-      let ticks = `<line x1="${padX}" y1="${bottomY}" x2="${W - padX}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
-      for (let i = 0; i <= 12; i++) {
-        const x = padX + i * step;
-        ticks += `<line x1="${x.toFixed(1)}" y1="${topY}" x2="${x.toFixed(1)}" y2="${bottomY}" stroke="var(--af-tick)" stroke-width="1"/>`;
-      }
-      let bars = '';
-      let labels = '';
-      monthCounts.forEach((cnt, idx) => {
-        const cx = padX + idx * step + step / 2;
-        const isActive = dated.length > 0 && idx === activeIdx;
-        const barH = cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0;
-        const barY = bottomY - barH;
-        const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
-        bars += `<g style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">`;
-        bars += `<rect x="${(cx - step / 2).toFixed(1)}" y="${topY}" width="${step.toFixed(1)}" height="${H - topY}" fill="transparent"/>`;
-        bars += `<rect class="season-month-bar" data-m="${idx}" x="${(cx - barW / 2).toFixed(1)}" y="${barY.toFixed(1)}" width="${barW}" height="${barH.toFixed(1)}" rx="${barW / 2}" fill="${barFill}" style="transition: y 0.52s cubic-bezier(0.32, 0.72, 0, 1), height 0.52s cubic-bezier(0.32, 0.72, 0, 1), fill 0.32s ease;"/>`;
-        bars += `<text class="season-month-val" data-m="${idx}" x="${cx.toFixed(1)}" y="${(barY - 6).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="transition: y 0.52s cubic-bezier(0.32, 0.72, 0, 1), fill 0.32s ease;">${cnt > 0 ? cnt : ''}</text>`;
-        labels += `<text class="season-month-lbl" data-m="${idx}" x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="12" font-weight="${isActive ? '700' : '600'}" fill="${isActive ? 'var(--af-pink)' : 'var(--text-tertiary)'}" style="cursor:pointer;" onclick="selectSeasonMonth(${idx})">${monthLetters[idx]}</text>`;
-        bars += `</g>`;
-      });
-      grid.innerHTML = `
-        <div class="w-full flex items-center">
-          <svg data-season-month-svg="1" class="w-full" viewBox="0 0 ${W} ${H}" style="display: block; width: 100%; height: auto; max-height: 200px;" preserveAspectRatio="xMidYMid meet" aria-label="Répartition mensuelle">
-            ${ticks}${bars}${labels}
-          </svg>
-        </div>
-      `;
-    } else {
-      const targetBarHs = monthCounts.map(cnt => (cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0));
-      const startBarHs = (animateMorph && Array.isArray(prevSeasonMonthBars) && prevSeasonMonthBars.length === 12)
-        ? [...prevSeasonMonthBars]
-        : [...targetBarHs];
-      prevSeasonMonthBars = [...targetBarHs];
-
-      const applyMonthFrame = (curHs) => {
-        monthCounts.forEach((cnt, idx) => {
-          const isActive = dated.length > 0 && idx === activeIdx;
-          const barH = Math.max(0, curHs[idx]);
-          const barY = bottomY - barH;
-          const barFill = isActive ? 'var(--af-pink)' : 'var(--af-pink-soft)';
-          const barEl = existingSvg.querySelector(`.season-month-bar[data-m="${idx}"]`);
-          const valEl = existingSvg.querySelector(`.season-month-val[data-m="${idx}"]`);
-          const lblEl = existingSvg.querySelector(`.season-month-lbl[data-m="${idx}"]`);
-          if (barEl) {
-            barEl.setAttribute('y', barY.toFixed(1));
-            barEl.setAttribute('height', barH.toFixed(1));
-            barEl.setAttribute('fill', barFill);
-          }
-          if (valEl) {
-            valEl.setAttribute('y', (barY - 6).toFixed(1));
-            valEl.setAttribute('font-weight', isActive ? '700' : '600');
-            valEl.setAttribute('fill', isActive ? 'var(--af-pink)' : 'var(--text-tertiary)');
-            valEl.textContent = cnt > 0 ? String(cnt) : '';
-          }
-          if (lblEl) {
-            lblEl.setAttribute('font-weight', isActive ? '700' : '600');
-            lblEl.setAttribute('fill', isActive ? 'var(--af-pink)' : 'var(--text-tertiary)');
-          }
-        });
-      };
-
-      if (seasonMonthAnimRaf) { cancelAnimationFrame(seasonMonthAnimRaf); seasonMonthAnimRaf = null; }
-      if (animateMorph) {
-        const t0 = performance.now();
-        const dur = 620;
-        const stepM = (now) => {
-          const p = Math.min(1, (now - t0) / dur);
-          const ease = 1 - Math.pow(1 - p, 4);
-          const curHs = startBarHs.map((sh, i) => sh + (targetBarHs[i] - sh) * ease);
-          applyMonthFrame(curHs);
-          if (p < 1) {
-            seasonMonthAnimRaf = requestAnimationFrame(stepM);
-          } else {
-            seasonMonthAnimRaf = null;
-          }
-        };
-        seasonMonthAnimRaf = requestAnimationFrame(stepM);
-      } else {
-        applyMonthFrame(targetBarHs);
-      }
+    const val = values[targetIdx];
+    if (val !== undefined && val !== getActiveVal()) {
+      onSelect(val);
     }
-    if (!existingSvg) {
-      prevSeasonMonthBars = monthCounts.map(cnt => (cnt > 0 ? Math.max(8, (cnt / maxMonthCount) * usableH) : 0));
-    }
+  };
+  segEl.addEventListener('pointerup', finishDrag);
+  segEl.addEventListener('pointercancel', finishDrag);
+}
+
+function setSeasonStepsScale(scale) {
+  const valid = ['M', '6M', 'Y', 'C', '5C'];
+  if (!valid.includes(scale)) scale = 'M';
+  if (currentSeasonStepsScale === scale && seasonStepsState) return;
+  currentSeasonStepsScale = scale;
+  seasonStepsActiveIdx = null;
+  const idx = valid.indexOf(scale);
+  valid.forEach(k => {
+    document.getElementById(`btn-season-scale-${k}`)?.classList.toggle('active', k === scale);
+  });
+  const thumb = document.getElementById('seasonScaleSegThumb');
+  if (thumb) {
+    thumb.style.transition = 'transform 0.30s cubic-bezier(0.32, 0.72, 0, 1)';
+    thumb.style.transform = `translateX(${idx * 100}%)`;
   }
+  renderAnalysisSeasons(false);
+}
+window.setSeasonStepsScale = setSeasonStepsScale;
 
-  const quartersContainer = document.getElementById("seasonSummaryQuarters");
-  if (quartersContainer) {
-    const qSpring = monthCounts[2] + monthCounts[3] + monthCounts[4];
-    const qSummer = monthCounts[5] + monthCounts[6] + monthCounts[7];
-    const qAutumn = monthCounts[8] + monthCounts[9] + monthCounts[10];
-    const qWinter = monthCounts[11] + monthCounts[0] + monthCounts[1];
-    const total = Math.max(1, dated.length);
-
-    const quarters = [
-      { name: "Printemps", count: qSpring, pct: dated.length ? Math.round((qSpring / total) * 100) : 0, note: "Mars – Mai" },
-      { name: "Été", count: qSummer, pct: dated.length ? Math.round((qSummer / total) * 100) : 0, note: "Juin – Août" },
-      { name: "Automne", count: qAutumn, pct: dated.length ? Math.round((qAutumn / total) * 100) : 0, note: "Sept. – Nov." },
-      { name: "Hiver", count: qWinter, pct: dated.length ? Math.round((qWinter / total) * 100) : 0, note: "Déc. – Fév." }
-    ];
-
-    quartersContainer.innerHTML = quarters.map(q => `
-      <div class="season-quarter-box !py-2">
-        <div class="text-[11.5px] font-bold text-[var(--text-primary)]">${q.name}</div>
-        <div class="text-[16px] font-extrabold text-[var(--green)] my-0.5">${q.count}</div>
-        <div class="text-[11px] font-semibold text-[var(--text-secondary)]">${q.pct}% • ${q.note}</div>
-      </div>
-    `).join("");
+function hideSeasonStepsCallout() {
+  seasonStepsActiveIdx = null;
+  const callout = document.getElementById('seasonStepsCallout');
+  const line = document.getElementById('seasonStepsCalloutLine');
+  const defKpi = document.getElementById('seasonHeroDefaultKpi');
+  if (callout) callout.classList.add('hidden');
+  if (line) line.classList.add('hidden');
+  if (defKpi) { defKpi.style.opacity = '1'; defKpi.style.visibility = 'visible'; }
+  const barsSvg = document.getElementById('seasonStepsBarsSvg');
+  if (barsSvg) {
+    barsSvg.querySelectorAll('.season-step-bar').forEach(el => { el.style.opacity = ''; });
   }
+}
 
-  const matrixContainer = document.getElementById("season365Matrix");
-  if (matrixContainer) {
+function selectSeasonStepsBar(idx, keepOpen = false) {
+  if (!seasonStepsState || !seasonStepsState.items[idx]) return;
+  if (!keepOpen && seasonStepsActiveIdx === idx) { hideSeasonStepsCallout(); return; }
+  seasonStepsActiveIdx = idx;
+  const st = seasonStepsState;
+  const item = st.items[idx];
+  const scroller = document.getElementById('seasonStepsScroller');
+  const wrap = document.getElementById('seasonStepsChartWrap');
+  const callout = document.getElementById('seasonStepsCallout');
+  const line = document.getElementById('seasonStepsCalloutLine');
+  const defKpi = document.getElementById('seasonHeroDefaultKpi');
+  const barsSvg = document.getElementById('seasonStepsBarsSvg');
+  if (!scroller || !wrap || !callout || !line) return;
+
+  const relX = (item.cx - scroller.scrollLeft);
+  const wrapW = wrap.clientWidth || 340;
+  const clampedLineX = Math.max(8, Math.min(wrapW - 40, relX));
+  const clampedBoxX = Math.max(98, Math.min(wrapW - 98, clampedLineX));
+
+  document.getElementById('seasonStepsCalloutSub').textContent = st.calloutSub;
+  document.getElementById('seasonStepsCalloutVal').textContent = String(item.val).replace('.', ',');
+  document.getElementById('seasonStepsCalloutUnit').textContent = st.unitWord(item.val);
+  document.getElementById('seasonStepsCalloutDate').textContent = item.detailLabel;
+
+  if (defKpi) { defKpi.style.opacity = '0'; defKpi.style.visibility = 'hidden'; }
+  callout.style.left = `${clampedBoxX.toFixed(1)}px`;
+  callout.classList.remove('hidden');
+  line.style.left = `${clampedLineX.toFixed(1)}px`;
+  line.classList.remove('hidden');
+
+  if (barsSvg) {
+    barsSvg.querySelectorAll('.season-step-bar').forEach(el => {
+      const bIdx = parseInt(el.getAttribute('data-idx'), 10);
+      el.style.opacity = bIdx === idx ? '1' : '0.30';
+    });
+  }
+}
+window.selectSeasonStepsBar = selectSeasonStepsBar;
+
+function updateSeasonStepsVisibleKpi() {
+  const st = seasonStepsState;
+  const scroller = document.getElementById('seasonStepsScroller');
+  if (!st || !scroller || !st.items.length) return;
+  const sl = scroller.scrollLeft;
+  const vw = scroller.clientWidth || 320;
+  const firstIdx = Math.max(0, Math.min(st.items.length - 1, Math.floor(sl / st.slotW)));
+  const lastIdx = Math.max(firstIdx, Math.min(st.items.length - 1, Math.ceil((sl + vw) / st.slotW) - 1));
+  const slice = st.items.slice(firstIdx, lastIdx + 1);
+  const sum = slice.reduce((s, it) => s + it.val, 0);
+  const avg = slice.length ? (sum / slice.length) : 0;
+  const displayVal = avg >= 10 ? String(Math.round(avg)) : avg.toFixed(1).replace('.', ',');
+
+  const subEl = document.getElementById('seasonHeroSubKpi');
+  const cntEl = document.getElementById('seasonHeroCountKpi');
+  const unitEl = document.getElementById('seasonHeroUnitKpi');
+  const dateEl = document.getElementById('seasonHeroDateKpi');
+  if (subEl) subEl.textContent = st.kpiSub;
+  if (cntEl) cntEl.textContent = displayVal;
+  if (unitEl) unitEl.textContent = st.unitWord(avg);
+  if (dateEl) {
+    const a = st.items[firstIdx];
+    const b = st.items[lastIdx];
+    dateEl.textContent = (a && b && a !== b) ? `${a.rangeShort} – ${b.rangeShort}` : (a ? a.rangeShort : '—');
+  }
+}
+
+function renderSeasonStepsChart(A, isConcep, animateMorph = false) {
+  const scroller = document.getElementById('seasonStepsScroller');
+  const barsSvg = document.getElementById('seasonStepsBarsSvg');
+  const yAxisSvg = document.getElementById('seasonStepsYAxisSvg');
+  const wrap = document.getElementById('seasonStepsChartWrap');
+  if (!scroller || !barsSvg || !yAxisSvg || !wrap) return;
+
+  // Active le glisser au doigt sur les 2 sélecteurs segmentés
+  bindSegmentedFingerDrag(
+    document.getElementById('seasonScaleSegmented'),
+    'seasonScaleSegThumb',
+    ['M', '6M', 'Y', 'C', '5C'],
+    () => currentSeasonStepsScale,
+    (val) => setSeasonStepsScale(val)
+  );
+  bindSegmentedFingerDrag(
+    document.getElementById('seasonTypeSegmented'),
+    'seasonTypeSegThumb',
+    ['birth', 'conception'],
+    () => currentSeasonType,
+    (val) => setSeasonType(val)
+  );
+
+  hideSeasonStepsCallout();
+
+  const scale = currentSeasonStepsScale;
+  const valid = ['M', '6M', 'Y', 'C', '5C'];
+  const sIdx = Math.max(0, valid.indexOf(scale));
+  valid.forEach(k => document.getElementById(`btn-season-scale-${k}`)?.classList.toggle('active', k === scale));
+  const sThumb = document.getElementById('seasonScaleSegThumb');
+  if (sThumb) sThumb.style.transform = `translateX(${sIdx * 100}%)`;
+
+  const unitWord = (v) => isConcep ? (v > 1 ? 'conceptions' : 'conception') : (v > 1 ? 'naissances' : 'naissance');
+  const shortMonths = ['janv.', 'fév.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const monthLetters = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  const romanC = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
+  const nowYear = new Date().getFullYear();
+
+  const dated = A.nodes.filter(a => typeof (isConcep ? a.conceptionMonth : a.month) === 'number');
+  const vpW = Math.max(260, (wrap.clientWidth || 356) - 36);
+  const H = 238, padT = 14, botY = 212, plotH = botY - padT;
+
+  let items = [];
+  let slotW = 10.5;
+  let barW = 5.5;
+  let kpiSub = 'MOYENNE';
+  let calloutSub = 'TOTAL';
+  let initialScrollIdx = 0;
+
+  const nowDate = new Date();
+  const todayMonth = nowDate.getMonth();
+  const todayDay = nowDate.getDate();
+  let todayDayOfYear = 0;
+  for (let m = 0; m < todayMonth; m++) todayDayOfYear += MONTH_DAYS_COUNT[m];
+  todayDayOfYear += (todayDay - 1);
+
+  if (scale === 'M') {
+    // 1 barre = 1 jour (365 jours, ~1 mois visible par écran, calé sur aujourd'hui à droite)
+    kpiSub = 'MOYENNE QUOTIDIENNE';
+    calloutSub = 'TOTAL DU JOUR';
     const dayMap = {};
     dated.forEach(a => {
       const m = isConcep ? a.conceptionMonth : a.month;
       const d = isConcep ? a.conceptionDay : a.day;
-      if (typeof m === 'number' && typeof d === 'number') {
-        const k = `${m}-${d}`;
-        dayMap[k] = (dayMap[k] || 0) + 1;
+      if (typeof m === 'number' && typeof d === 'number') dayMap[`${m}-${d}`] = (dayMap[`${m}-${d}`] || 0) + 1;
+    });
+    MONTH_NAMES_FR.forEach((mName, mIdx) => {
+      const daysCnt = MONTH_DAYS_COUNT[mIdx];
+      for (let d = 1; d <= daysCnt; d++) {
+        const val = dayMap[`${mIdx}-${d}`] || 0;
+        const isTick = (d === 1 || d === 8 || d === 15 || d === 22);
+        const tickLbl = d === 1 ? shortMonths[mIdx] : String(d);
+        items.push({
+          val,
+          tick: isTick,
+          tickLbl,
+          detailLabel: `${d} ${mName.toLowerCase()}`,
+          rangeShort: `${d} ${shortMonths[mIdx]}`
+        });
       }
     });
-
-    // Construire la liste plate de tous les jours de l'année
+    slotW = Math.max(10, vpW / 31);
+    barW = Math.max(5.2, Math.min(7, slotW * 0.54));
+    initialScrollIdx = Math.max(0, todayDayOfYear - 30);
+  } else if (scale === '6M') {
+    // 1 barre = 1 semaine (52 semaines, calé sur les 6 derniers mois jusqu'à aujourd'hui)
+    kpiSub = 'MOYENNE HEBDOMADAIRE';
+    calloutSub = 'TOTAL SEMAINE';
     const allDays = [];
     MONTH_NAMES_FR.forEach((mName, mIdx) => {
-      const daysCount = MONTH_DAYS_COUNT[mIdx];
-      for (let d = 1; d <= daysCount; d++) {
-        allDays.push({ mIdx, mName, d, cnt: dayMap[`${mIdx}-${d}`] || 0 });
+      for (let d = 1; d <= MONTH_DAYS_COUNT[mIdx]; d++) allDays.push({ mIdx, mName, d, cnt: 0 });
+    });
+    const dayIdxMap = {};
+    allDays.forEach((o, i) => { dayIdxMap[`${o.mIdx}-${o.d}`] = i; });
+    dated.forEach(a => {
+      const m = isConcep ? a.conceptionMonth : a.month;
+      const d = isConcep ? a.conceptionDay : a.day;
+      const di = dayIdxMap[`${m}-${d}`];
+      if (di !== undefined) allDays[di].cnt++;
+    });
+    let prevM = -1;
+    for (let w = 0; w < 52; w++) {
+      const slice = allDays.slice(w * 7, Math.min(allDays.length, (w + 1) * 7));
+      const sum = slice.reduce((s, x) => s + x.cnt, 0);
+      const firstD = slice[0] || allDays[0];
+      const lastD = slice[slice.length - 1] || firstD;
+      const isNewMonth = firstD.mIdx !== prevM;
+      prevM = firstD.mIdx;
+      items.push({
+        val: sum,
+        tick: isNewMonth,
+        tickLbl: shortMonths[firstD.mIdx],
+        detailLabel: `${firstD.d} ${shortMonths[firstD.mIdx]} – ${lastD.d} ${shortMonths[lastD.mIdx]}`,
+        rangeShort: shortMonths[firstD.mIdx]
+      });
+    }
+    slotW = Math.max(12, vpW / 26);
+    barW = Math.max(6, Math.min(9.5, slotW * 0.56));
+    const todayWeek = Math.min(51, Math.floor(todayDayOfYear / 7));
+    initialScrollIdx = Math.max(0, todayWeek - 25);
+  } else if (scale === 'Y') {
+    // 1 barre = 1 mois (12 mois de l'année, barres larges comme photo Y)
+    kpiSub = 'MOYENNE MENSUELLE';
+    calloutSub = 'TOTAL DU MOIS';
+    const mCounts = Array(12).fill(0);
+    dated.forEach(a => { mCounts[isConcep ? a.conceptionMonth : a.month]++; });
+    mCounts.forEach((val, mIdx) => {
+      items.push({
+        val,
+        tick: true,
+        tickLbl: monthLetters[mIdx],
+        detailLabel: MONTH_NAMES_FR[mIdx],
+        rangeShort: shortMonths[mIdx]
+      });
+    });
+    slotW = Math.max(26, vpW / 12);
+    barW = Math.max(14, Math.min(22, slotW * 0.56));
+    initialScrollIdx = 0;
+  } else if (scale === 'C') {
+    // 1 barre = 1 année (calé à droite sur l'année d'aujourd'hui)
+    kpiSub = 'MOYENNE ANNUELLE';
+    calloutSub = 'TOTAL ANNÉE';
+    const yrMap = {};
+    const yrs = [];
+    A.nodes.forEach(a => {
+      const y = a.birthYear;
+      if (y && y >= 1500 && y <= nowYear) {
+        yrMap[y] = (yrMap[y] || 0) + 1;
+        yrs.push(y);
       }
     });
-
-    // Calculer le nombre optimal de colonnes pour que chaque jour soit un carré parfait sans scroll
-    const rect = matrixContainer.getBoundingClientRect();
-    const W = Math.max(260, rect.width || matrixContainer.clientWidth || 360);
-    const H = Math.max(260, rect.height || matrixContainer.clientHeight || 480);
-    const gap = W < 520 ? 3 : 4;
-    const totalDays = allDays.length;
-
-    let bestCols = W < H ? 15 : 26;
-    let bestSize = 10;
-    for (let cols = 10; cols <= 42; cols++) {
-      const rows = Math.ceil(totalDays / cols);
-      const tileW = (W - (cols - 1) * gap) / cols;
-      const tileH = (H - (rows - 1) * gap) / rows;
-      const size = Math.floor(Math.min(tileW, tileH));
-      if (size > bestSize) {
-        bestSize = size;
-        bestCols = cols;
-      }
-    }
-    const radius = Math.max(3, Math.min(7, Math.round(bestSize * 0.24)));
-
-    const maxDayCnt = Math.max(1, ...allDays.map(x => x.cnt));
-    const computeTileBg = (cnt) => {
-      if (cnt <= 0) return "var(--heat-day-0)";
-      if (maxDayCnt <= 2) return cnt >= 2 ? "var(--heat-day-3)" : "var(--heat-day-1)";
-      const ratio = cnt / maxDayCnt;
-      if (cnt === maxDayCnt || ratio > 0.68) return "var(--heat-day-3)";
-      if (ratio > 0.35 && cnt > 1) return "var(--heat-day-2)";
-      return "var(--heat-day-1)";
-    };
-
-    // Sélectionne toujours le jour pic à l'ouverture (ou quand selectedSeasonDay est null / vide)
-    const curDayKey = selectedSeasonDay ? `${selectedSeasonDay.month}-${selectedSeasonDay.day}` : '';
-    if (!selectedSeasonDay || !dayMap[curDayKey]) {
-      const peakDay = allDays.reduce((best, x) => (!best || x.cnt > best.cnt) ? x : best, null);
-      if (peakDay && peakDay.cnt > 0) {
-        selectedSeasonDay = { month: peakDay.mIdx, day: peakDay.d };
-      } else if (!selectedSeasonDay) {
-        selectedSeasonDay = { month: 0, day: 1 };
-      }
-    }
-
-    const existingCells = matrixContainer.querySelectorAll('.day-cell');
-    if (animateMorph && existingCells.length === allDays.length) {
-      // Morph fluide en place des 365 tuiles avec onde douce
-      allDays.forEach(({ mIdx, mName, d, cnt }, idx) => {
-        const cell = existingCells[idx];
-        const newBg = computeTileBg(cnt);
-        const delayMs = Math.round((idx / allDays.length) * 140);
-        cell.style.transition = `background-color 0.48s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms`;
-        cell.style.background = newBg;
-        cell.title = `${d} ${mName} : ${cnt}`;
-        if (cnt > 0) {
-          cell.style.transform = 'scale(1.12)';
-          setTimeout(() => { cell.style.transform = ''; }, 240 + delayMs);
-        }
+    const minY = yrs.length ? Math.floor(Math.min(...yrs) / 10) * 10 : 1800;
+    const maxY = nowYear;
+    for (let y = minY; y <= maxY; y++) {
+      const val = yrMap[y] || 0;
+      items.push({
+        val,
+        tick: (y % 10 === 0 || y === maxY),
+        tickLbl: String(y),
+        isBoldTick: y === maxY,
+        detailLabel: `Année ${y}`,
+        rangeShort: String(y)
       });
-    } else {
-      const tilesHtml = allDays.map(({ mIdx, mName, d, cnt }) => {
-        const bg = computeTileBg(cnt);
-        const isSelected = selectedSeasonDay && selectedSeasonDay.month === mIdx && selectedSeasonDay.day === d;
-        return `<div class="day-cell ${isSelected ? 'selected' : ''}" data-m="${mIdx}" data-d="${d}" style="width:${bestSize}px;height:${bestSize}px;border-radius:${radius}px;background:${bg};transition:background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s ease;" title="${d} ${mName} : ${cnt}" onclick="selectSeasonDay(${mIdx}, ${d})"></div>`;
-      }).join("");
-      matrixContainer.innerHTML = `<div class="season-mosaic-grid" style="grid-template-columns: repeat(${bestCols}, ${bestSize}px); gap: ${gap}px;">${tilesHtml}</div>`;
     }
-    selectSeasonDay(selectedSeasonDay.month, selectedSeasonDay.day);
-
-    // --- GRAPHE 2 : TOP 10 DES JOURS RECORDS (BARRES HORIZONTALES) ---
-    const topDaysEl = document.getElementById("seasonTopDaysChart");
-    const topDaysTitle = document.getElementById("seasonTopDaysTitle");
-    if (topDaysTitle) {
-      topDaysTitle.textContent = isConcep ? "Jours records de conceptions" : "Jours records de naissances";
-    }
-    if (topDaysEl) {
-      const top10 = allDays
-        .filter(x => x.cnt > 0)
-        .sort((a, b) => b.cnt - a.cnt || a.mIdx - b.mIdx || a.d - b.d)
-        .slice(0, 10);
-      if (top10.length === 0) {
-        topDaysEl.innerHTML = `<div class="text-[12.5px] text-[var(--text-secondary)]">Aucune date complète (jour et mois) renseignée.</div>`;
-      } else {
-        const topMax = Math.max(1, top10[0].cnt);
-        const existingRows = topDaysEl.querySelectorAll('.season-top-row');
-        if (animateMorph && existingRows.length === top10.length) {
-          top10.forEach((item, idx) => {
-            const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
-            const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
-            const row = existingRows[idx];
-            row.setAttribute('onclick', `selectSeasonDay(${item.mIdx}, ${item.d})`);
-            const lbl = row.querySelector('.season-top-lbl');
-            const fill = row.querySelector('.season-top-fill');
-            const val = row.querySelector('.season-top-val');
-            if (lbl) lbl.textContent = `${item.d} ${item.mName}`;
-            if (fill) { fill.style.width = `${pct}%`; fill.style.background = barCol; }
-            if (val) val.textContent = String(item.cnt);
-          });
-        } else {
-          topDaysEl.innerHTML = top10.map((item, idx) => {
-            const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
-            const barCol = idx === 0 ? 'var(--heat-day-3)' : 'var(--c-demo-1)';
-            return `
-              <button type="button" onclick="selectSeasonDay(${item.mIdx}, ${item.d})" class="season-top-row w-full flex items-center text-left group cursor-pointer bg-transparent border-0 p-0" style="gap: 10px;">
-                <span style="width: 24px; flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--text-tertiary); font-variant-numeric: tabular-nums;">#${idx + 1}</span>
-                <span class="season-top-lbl" style="width: 96px; flex-shrink: 0; font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.d} ${item.mName}</span>
-                <div style="flex: 1 1 auto; height: 11px; border-radius: 9999px; overflow: hidden; background: var(--heat-day-0);">
-                  <div class="season-top-fill" style="height: 100%; border-radius: 9999px; width:${pct}%; background:${barCol}; transition: width 0.52s cubic-bezier(0.32, 0.72, 0, 1), background 0.3s ease;"></div>
-                </div>
-                <span class="season-top-val" style="width: 28px; flex-shrink: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--text-primary); font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${item.cnt}</span>
-              </button>
-            `;
-          }).join('');
-        }
+    slotW = Math.max(10, vpW / 32);
+    barW = Math.max(5.2, Math.min(7.5, slotW * 0.54));
+    initialScrollIdx = Math.max(0, items.length - 32);
+  } else {
+    // 5C : 1 barre = 1 siècle (calé sur le siècle actuel)
+    kpiSub = 'MOYENNE PAR SIÈCLE';
+    calloutSub = 'TOTAL SIÈCLE';
+    const cMap = {};
+    const cList = [];
+    A.nodes.forEach(a => {
+      const y = a.birthYear;
+      if (y && y >= 1400 && y <= nowYear) {
+        const c = Math.floor(y / 100) + 1;
+        cMap[c] = (cMap[c] || 0) + 1;
+        cList.push(c);
       }
-    }
-
-    // --- GRAPHE 3 : COURBE DE TENDANCE ANNUELLE LISSÉE PAR SEMAINE (52 SEMAINES) ---
-    const trendSvg = document.getElementById("seasonTrendSvg");
-    const trendTitle = document.getElementById("seasonTrendTitle");
-    const trendMeta = document.getElementById("seasonTrendMeta");
-    if (trendTitle) {
-      trendTitle.textContent = isConcep ? "Tendance annuelle des conceptions" : "Tendance annuelle des naissances";
-    }
-    if (trendSvg) {
-      const weekBins = new Array(52).fill(0);
-      allDays.forEach((dayObj, dayIdx) => {
-        const wIdx = Math.min(51, Math.floor(dayIdx / 7));
-        weekBins[wIdx] += dayObj.cnt;
+    });
+    const minC = cList.length ? Math.min(...cList) : 17;
+    const maxC = Math.max(21, cList.length ? Math.max(...cList) : 21);
+    for (let c = minC; c <= maxC; c++) {
+      const lbl = `${romanC[c] || `${c}ᵉ`} s.`;
+      items.push({
+        val: cMap[c] || 0,
+        tick: true,
+        tickLbl: lbl,
+        isBoldTick: c === maxC,
+        detailLabel: `${romanC[c] || `${c}ᵉ`} siècle`,
+        rangeShort: lbl
       });
-      // Lissage circulaire pondéré (moyenne mobile sur 3 semaines : 1-2-1)
-      const smooth = weekBins.map((_, i) => {
-        const prev = weekBins[(i + 51) % 52];
-        const curr = weekBins[i];
-        const next = weekBins[(i + 1) % 52];
-        return (prev + 2 * curr + next) / 4;
-      });
-      const maxW = Math.max(0.5, ...smooth);
-      const totalDaysVal = weekBins.reduce((s, v) => s + v, 0);
-
-      if (totalDaysVal === 0) {
-        trendSvg.innerHTML = `<text x="280" y="96" text-anchor="middle" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates complètes pour visualiser la tendance annuelle.</text>`;
-        if (trendMeta) trendMeta.textContent = 'Lissée par semaine';
-      } else {
-        const W = 560, H = 190, padL = 12, padR = 32, padT = 22, padB = 26;
-        const chartW = W - padL - padR;
-        const chartH = H - padT - padB;
-
-        const pts = smooth.map((v, i) => ({
-          x: padL + (i / 51) * chartW,
-          y: padT + chartH - (v / maxW) * chartH,
-          v,
-          i
-        }));
-
-        // Pic maximal
-        let peakPt = pts[0];
-        pts.forEach(p => { if (p.v > peakPt.v) peakPt = p; });
-        const peakMonthName = MONTH_NAMES_FR[Math.min(11, Math.floor((peakPt.i / 52) * 12))];
-        if (trendMeta) trendMeta.textContent = `Pic en ${peakMonthName} • lissage hebdo`;
-
-        const buildTrendPaths = (ysArr) => {
-          let lD = `M ${pts[0].x.toFixed(1)} ${ysArr[0].toFixed(1)}`;
-          for (let i = 0; i < pts.length - 1; i++) {
-            const i0 = Math.max(0, i - 1);
-            const i3 = Math.min(pts.length - 1, i + 2);
-            const cp1x = pts[i].x + (pts[i + 1].x - pts[i0].x) / 6;
-            const cp1y = Math.max(padT, Math.min(padT + chartH, ysArr[i] + (ysArr[i + 1] - ysArr[i0]) / 6));
-            const cp2x = pts[i + 1].x - (pts[i3].x - pts[i].x) / 6;
-            const cp2y = Math.max(padT, Math.min(padT + chartH, ysArr[i + 1] - (ysArr[i3] - ysArr[i]) / 6));
-            lD += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${pts[i + 1].x.toFixed(1)} ${ysArr[i + 1].toFixed(1)}`;
-          }
-          const aD = `${lD} L ${(padL + chartW).toFixed(1)} ${(padT + chartH).toFixed(1)} L ${padL.toFixed(1)} ${(padT + chartH).toFixed(1)} Z`;
-          return { lD, aD };
-        };
-
-        const targetYs = pts.map(p => p.y);
-        const startYs = (animateMorph && Array.isArray(prevSeasonTrendYs) && prevSeasonTrendYs.length === targetYs.length)
-          ? [...prevSeasonTrendYs]
-          : [...targetYs];
-        prevSeasonTrendYs = [...targetYs];
-
-        let gridLines = '';
-        [0, 0.5, 1].forEach(frac => {
-          const y = padT + chartH * (1 - frac);
-          const lbl = Math.round(maxW * frac);
-          gridLines += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${frac === 0 ? '' : '3 3'}"/>`;
-          gridLines += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${lbl}</text>`;
-        });
-
-        const shortM = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
-        let monthLabels = '';
-        for (let m = 0; m < 12; m++) {
-          const x = padL + ((m + 0.5) / 12) * chartW;
-          monthLabels += `<text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="600" fill="var(--text-tertiary)">${shortM[m]}</text>`;
-        }
-
-        const initPaths = buildTrendPaths(startYs);
-        trendSvg.innerHTML = `
-          <defs>
-            <linearGradient id="seasonTrendFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="var(--c-demo-1)" stop-opacity="0.24"/>
-              <stop offset="100%" stop-color="var(--c-demo-1)" stop-opacity="0"/>
-            </linearGradient>
-          </defs>
-          ${gridLines}
-          <path id="seasonTrendAreaPath" d="${initPaths.aD}" fill="url(#seasonTrendFill)"/>
-          <path id="seasonTrendLinePath" d="${initPaths.lD}" fill="none" stroke="var(--c-demo-1)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          <circle id="seasonTrendPeakDot" cx="${peakPt.x.toFixed(1)}" cy="${startYs[peakPt.i].toFixed(1)}" r="4.8" fill="var(--heat-day-3)" stroke="var(--card)" stroke-width="2"/>
-          <text id="seasonTrendPeakLbl" x="${Math.min(W - 44, Math.max(44, peakPt.x)).toFixed(1)}" y="${Math.max(13, startYs[peakPt.i] - 9).toFixed(1)}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="700" fill="var(--c-demo-1)">Pic · ${peakMonthName}</text>
-          ${monthLabels}
-        `;
-
-        if (seasonTrendAnimRaf) { cancelAnimationFrame(seasonTrendAnimRaf); seasonTrendAnimRaf = null; }
-        if (animateMorph) {
-          const areaEl = trendSvg.querySelector('#seasonTrendAreaPath');
-          const lineEl = trendSvg.querySelector('#seasonTrendLinePath');
-          const dotEl = trendSvg.querySelector('#seasonTrendPeakDot');
-          const lblEl = trendSvg.querySelector('#seasonTrendPeakLbl');
-          const t0 = performance.now();
-          const dur = 640;
-          const stepAnim = (now) => {
-            const p = Math.min(1, (now - t0) / dur);
-            const ease = 1 - Math.pow(1 - p, 4);
-            const curYs = startYs.map((sy, idx) => sy + (targetYs[idx] - sy) * ease);
-            const { lD, aD } = buildTrendPaths(curYs);
-            if (areaEl) areaEl.setAttribute('d', aD);
-            if (lineEl) lineEl.setAttribute('d', lD);
-            const py = curYs[peakPt.i];
-            if (dotEl) dotEl.setAttribute('cy', py.toFixed(1));
-            if (lblEl) lblEl.setAttribute('y', Math.max(13, py - 9).toFixed(1));
-            if (p < 1) {
-              seasonTrendAnimRaf = requestAnimationFrame(stepAnim);
-            } else {
-              seasonTrendAnimRaf = null;
-            }
-          };
-          seasonTrendAnimRaf = requestAnimationFrame(stepAnim);
-        }
-      }
     }
+    slotW = Math.max(56, vpW / Math.max(1, items.length));
+    barW = Math.max(20, Math.min(34, slotW * 0.44));
+    initialScrollIdx = Math.max(0, items.length - 5);
   }
 
-  // Espérance de vie moyenne par génération (100 % LIVE — toutes générations)
-  const svg = document.getElementById("lifespanGenSvg") || document.getElementById("lifespanByGenSvg");
-  const deltaEl = document.getElementById("lifespanGenDelta");
-  if (svg) {
-    const genData = [];
-    for (let g = 2; g <= A.maxGen; g++) {
-      const grp = A.withLifespan.filter(n => n.gen === g);
-      if (!grp.length) continue;
-      const span = Math.round(grp.reduce((s, n) => s + n.lifespan, 0) / grp.length);
-      genData.push({ g: `G${g}`, span, count: grp.length });
-    }
+  const maxV = Math.max(1, ...items.map(it => it.val));
+  const niceMax = maxV <= 3 ? Math.max(2, maxV) : (maxV <= 10 ? Math.ceil(maxV / 2) * 2 : (maxV <= 50 ? Math.ceil(maxV / 10) * 10 : Math.ceil(maxV / 25) * 25));
+  const yTicks = niceMax <= 3 ? [0, niceMax] : [0, Math.round(niceMax / 2), niceMax];
+  const barColor = '#FF5722';
 
-    if (deltaEl) {
-      if (genData.length >= 2) {
-        const diff = genData[0].span - genData[genData.length - 1].span;
-        deltaEl.textContent = `${diff >= 0 ? '+' : ''}${diff} ans de ${genData[genData.length - 1].g} à ${genData[0].g}`;
-      } else {
-        deltaEl.textContent = A.avgLifespan !== null ? `Moyenne globale : ${A.avgLifespan} ans` : 'Aucun décès daté';
+  // 1. Grille horizontale + Axe Y fixe à droite (exact Apple Health Steps)
+  const fullWrapW = wrap.clientWidth || 356;
+  const plotRightX = fullWrapW - 34;
+  yAxisSvg.setAttribute('viewBox', `0 0 ${fullWrapW} ${H}`);
+  let yHtml = '';
+  yTicks.forEach((v, idx) => {
+    const y = botY - (v / niceMax) * plotH;
+    yHtml += `<line x1="0" y1="${y.toFixed(1)}" x2="${plotRightX.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.16)" stroke-width="1"/>`;
+    yHtml += `<text x="${(plotRightX + 6).toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="500" fill="var(--text-tertiary)">${v}</text>`;
+  });
+  yAxisSvg.innerHTML = yHtml;
+
+  // 2. Canvas scrollable des barres (largeur totale = items.length * slotW)
+  const totalW = Math.max(vpW, Math.ceil(items.length * slotW));
+  barsSvg.setAttribute('width', String(totalW));
+  barsSvg.setAttribute('viewBox', `0 0 ${totalW} ${H}`);
+
+  const buildBarPathD = (x, h, bw) => {
+    if (h <= 0.4) return '';
+    const y = botY - h;
+    const r = Math.min(bw / 2, 3.5, h);
+    return `M ${x.toFixed(1)} ${botY} V ${(y + r).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H ${(x + bw - r).toFixed(1)} Q ${(x + bw).toFixed(1)} ${y.toFixed(1)} ${(x + bw).toFixed(1)} ${(y + r).toFixed(1)} V ${botY} Z`;
+  };
+
+  const targetHs = items.map(it => (it.val > 0 ? Math.max(4, (it.val / niceMax) * plotH) : 0));
+  const isSameScaleMorph = !!(animateMorph && seasonStepsLastScale === scale && Array.isArray(seasonStepsPrevHeights) && seasonStepsPrevHeights.length === targetHs.length);
+  const startHs = isSameScaleMorph ? [...seasonStepsPrevHeights] : targetHs.map(() => 0);
+  const prevScrollLeft = scroller.scrollLeft;
+
+  let vGridHtml = '';
+  let barsHtml = '';
+  let lastTickX = -999;
+  items.forEach((it, i) => {
+    const cx = i * slotW + slotW / 2;
+    it.cx = cx;
+    it.x = cx - barW / 2;
+    if (it.tick) {
+      const gx = i * slotW;
+      vGridHtml += `<line x1="${gx.toFixed(1)}" y1="${padT}" x2="${gx.toFixed(1)}" y2="${botY}" stroke="rgba(142, 142, 147, 0.16)" stroke-width="1" stroke-dasharray="2 3"/>`;
+      if (gx - lastTickX >= 28) {
+        lastTickX = gx;
+        const lblX = (scale === 'Y' || scale === '5C') ? cx : (gx + 4);
+        const anchor = (scale === 'Y' || scale === '5C') ? 'middle' : 'start';
+        vGridHtml += `<text x="${lblX.toFixed(1)}" y="${H - 7}" text-anchor="${anchor}" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${it.isBoldTick ? '700' : '500'}" fill="${it.isBoldTick ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${it.tickLbl}</text>`;
       }
     }
+    const initD = buildBarPathD(it.x, startHs[i], barW);
+    barsHtml += `<g style="cursor:pointer;" onclick="selectSeasonStepsBar(${i})">`;
+    barsHtml += `<rect x="${(i * slotW).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH}" fill="transparent"/>`;
+    barsHtml += `<path class="season-step-bar" data-idx="${i}" d="${initD}" fill="${barColor}" style="transition: opacity 0.2s ease;"><title>${it.detailLabel} : ${it.val} ${unitWord(it.val)}</title></path>`;
+    barsHtml += `</g>`;
+  });
+  barsSvg.innerHTML = vGridHtml + barsHtml;
 
-    if (genData.length === 0) {
-      svg.setAttribute('viewBox', '0 0 460 180');
-      svg.innerHTML = `<text x="230" y="95" text-anchor="middle" font-size="12" fill="var(--text-secondary)">Ajoutez des dates de naissance et de décès pour calculer l'espérance de vie par génération.</text>`;
+  seasonStepsState = { items, slotW, kpiSub, calloutSub, unitWord };
+  seasonStepsLastScale = scale;
+  seasonStepsPrevHeights = [...targetHs];
+
+  // Conserve le scroll lors du switch Naissances <-> Conceptions, sinon positionne sur la fenêtre clé
+  scroller.scrollLeft = isSameScaleMorph ? prevScrollLeft : Math.round(initialScrollIdx * slotW);
+
+  // Animation 60 fps : morphing fluide (Naissances <-> Conceptions) ou montée Apple Health Steps (changement M/6M/Y/C/5C)
+  if (seasonStepsAnimRaf) { cancelAnimationFrame(seasonStepsAnimRaf); seasonStepsAnimRaf = null; }
+  const barEls = Array.from(barsSvg.querySelectorAll('.season-step-bar'));
+  const t0 = performance.now();
+  const dur = isSameScaleMorph ? 540 : 460;
+  const stepBarsAnim = (now) => {
+    const p = Math.min(1, (now - t0) / dur);
+    const ease = 1 - Math.pow(1 - p, 4);
+    for (let i = 0; i < barEls.length; i++) {
+      const h = startHs[i] + (targetHs[i] - startHs[i]) * ease;
+      barEls[i].setAttribute('d', buildBarPathD(items[i].x, h, barW));
+    }
+    if (p < 1) {
+      seasonStepsAnimRaf = requestAnimationFrame(stepBarsAnim);
     } else {
-      const rowStep = 28;
-      const vbH = Math.max(160, 24 + genData.length * rowStep);
-      svg.setAttribute('viewBox', `0 0 460 ${vbH}`);
-      svg.innerHTML = genData.map((d, idx) => {
-        const y = 16 + idx * rowStep;
-        const w = Math.min(310, Math.round((d.span / 100) * 310));
-        return `
-          <text x="10" y="${y + 12}" font-size="12" font-weight="700" fill="var(--text-primary)">${d.g}</text>
-          <rect x="48" y="${y}" width="310" height="16" rx="8" fill="var(--card-secondary)"/>
-          <rect x="48" y="${y}" width="${w}" height="16" rx="8" fill="var(--green)"/>
-          <text x="${56 + w}" y="${y + 12}" font-size="11" font-weight="700" fill="var(--text-primary)">${d.span} ans (${d.count})</text>
-        `;
-      }).join("");
+      seasonStepsAnimRaf = null;
+    }
+  };
+  seasonStepsAnimRaf = requestAnimationFrame(stepBarsAnim);
+
+  if (!scroller.__seasonStepsScrollBound) {
+    scroller.__seasonStepsScrollBound = true;
+    let longPressTimer = null;
+    let isScrubbing = false;
+    let downX = 0, downY = 0;
+
+    const idxAtClientX = (clientX) => {
+      if (!seasonStepsState) return 0;
+      const rect = scroller.getBoundingClientRect();
+      const rel = (clientX - rect.left) + scroller.scrollLeft;
+      return Math.max(0, Math.min(seasonStepsState.items.length - 1, Math.floor(rel / seasonStepsState.slotW)));
+    };
+
+    const scrubToClientX = (clientX) => {
+      const rect = scroller.getBoundingClientRect();
+      // Auto-pan doux si le doigt approche des bords gauche/droite pour aller vraiment de bout en bout
+      const edgeZone = 30;
+      if (clientX < rect.left + edgeZone && scroller.scrollLeft > 0) {
+        scroller.scrollLeft = Math.max(0, scroller.scrollLeft - 8);
+      } else if (clientX > rect.right - edgeZone && scroller.scrollLeft < scroller.scrollWidth - scroller.clientWidth) {
+        scroller.scrollLeft = Math.min(scroller.scrollWidth - scroller.clientWidth, scroller.scrollLeft + 8);
+      }
+      selectSeasonStepsBar(idxAtClientX(clientX), true);
+    };
+
+    scroller.addEventListener('scroll', () => {
+      if (!isScrubbing) hideSeasonStepsCallout();
+      updateSeasonStepsVisibleKpi();
+    }, { passive: true });
+
+    const startHold = (cx, cy) => {
+      downX = cx;
+      downY = cy;
+      isScrubbing = false;
+      clearTimeout(longPressTimer);
+      longPressTimer = setTimeout(() => {
+        isScrubbing = true;
+        if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+        selectSeasonStepsBar(idxAtClientX(downX), true);
+      }, 220);
+    };
+
+    const endHold = () => {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+      isScrubbing = false;
+    };
+
+    // Touch events (passive: false sur touchmove pour empêcher iOS/Android de reprendre le scroll)
+    scroller.addEventListener('touchstart', (e) => {
+      if (!e.touches || !e.touches.length) return;
+      startHold(e.touches[0].clientX, e.touches[0].clientY);
+    }, { passive: true });
+
+    scroller.addEventListener('touchmove', (e) => {
+      if (!e.touches || !e.touches.length) return;
+      const cx = e.touches[0].clientX;
+      const cy = e.touches[0].clientY;
+      if (isScrubbing) {
+        e.preventDefault();
+        scrubToClientX(cx);
+      } else if (longPressTimer && (Math.abs(cx - downX) > 10 || Math.abs(cy - downY) > 10)) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    }, { passive: false });
+
+    scroller.addEventListener('touchend', endHold, { passive: true });
+    scroller.addEventListener('touchcancel', endHold, { passive: true });
+
+    // Souris / desktop
+    scroller.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      startHold(e.clientX, e.clientY);
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (isScrubbing) {
+        e.preventDefault();
+        scrubToClientX(e.clientX);
+      } else if (longPressTimer && (Math.abs(e.clientX - downX) > 10 || Math.abs(e.clientY - downY) > 10)) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    });
+    window.addEventListener('mouseup', endHold);
+
+    // Clic n'importe où ailleurs sur la page ferme le popup de sélection
+    if (!document.__seasonCalloutOutsideBound) {
+      document.__seasonCalloutOutsideBound = true;
+      document.addEventListener('pointerdown', (e) => {
+        if (seasonStepsActiveIdx === null) return;
+        const t = e.target;
+        if (t && t.closest && t.closest('#seasonStepsScroller')) return;
+        hideSeasonStepsCallout();
+      });
+    }
+  }
+  updateSeasonStepsVisibleKpi();
+}
+
+function renderSeasonMultiYearChart(A, isConcep) {
+  const svg = document.getElementById('seasonMultiYearSvg');
+  const titleEl = document.getElementById('seasonMultiYearTitle');
+  const descEl = document.getElementById('seasonMultiYearDesc');
+  const cntLbl = document.getElementById('seasonMultiYearCountLbl');
+  if (!svg) return;
+
+  if (titleEl) titleEl.textContent = isConcep ? 'Tendance des conceptions' : 'Tendance des naissances';
+
+  // Option 2 : regroupement dynamique par périodes de 50 ans (nombres réels par mois + enveloppe min/max + repère uniforme)
+  const byPeriod = new Map();
+  A.nodes.forEach(a => {
+    const m = isConcep ? a.conceptionMonth : a.month;
+    let y = a.birthYear;
+    if (isConcep && typeof a.month === 'number' && y && a.month < 9) y = y - 1;
+    if (typeof m !== 'number' || !y || y < 1400) return;
+    const pStart = Math.floor(y / 50) * 50;
+    if (!byPeriod.has(pStart)) byPeriod.set(pStart, Array(12).fill(0));
+    byPeriod.get(pStart)[m]++;
+  });
+
+  const periodSeries = Array.from(byPeriod.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([yr, counts]) => {
+      const total = counts.reduce((s, v) => s + v, 0);
+      const smooth = counts.map((_, i) => (counts[(i + 11) % 12] + 2 * counts[i] + counts[(i + 1) % 12]) / 4);
+      return { yr, label: `${yr}–${yr + 49}`, total, vals: smooth };
+    })
+    .filter(s => s.total >= 6);
+
+  const W = 420, H = 190, padL = 10, padR = 32, padT = 16, botY = 160;
+  const plotW = W - padL - padR;
+  const plotH = botY - padT;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+
+  if (!periodSeries.length) {
+    if (descEl) descEl.textContent = `Ajoutez des dates complètes (mois + année) pour observer la tendance.`;
+    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Pas assez de dates complètes par époque.</text>`;
+    return;
+  }
+
+  // Moyenne mensuelle (en nombre réel) sur les périodes de 50 ans + enveloppe min/max
+  const avgVals = Array(12).fill(0);
+  const minEnv = Array(12).fill(Infinity);
+  const maxEnv = Array(12).fill(0);
+  periodSeries.forEach(s => {
+    for (let m = 0; m < 12; m++) {
+      avgVals[m] += s.vals[m];
+      if (s.vals[m] < minEnv[m]) minEnv[m] = s.vals[m];
+      if (s.vals[m] > maxEnv[m]) maxEnv[m] = s.vals[m];
+    }
+  });
+  for (let m = 0; m < 12; m++) avgVals[m] = avgVals[m] / periodSeries.length;
+
+  const uniformAvg = avgVals.reduce((s, v) => s + v, 0) / 12;
+  const peakM = avgVals.indexOf(Math.max(...avgVals));
+  if (cntLbl) cntLbl.textContent = `${periodSeries.length} périodes (50 ans)`;
+  if (descEl) {
+    descEl.textContent = `Pic des ${isConcep ? 'conceptions' : 'naissances'} en ${MONTH_NAMES_FR[peakM].toLowerCase()}`;
+  }
+
+  const maxYVal = Math.max(2, ...maxEnv, ...avgVals);
+  const niceMax = maxYVal <= 4 ? Math.ceil(maxYVal) : (maxYVal <= 12 ? Math.ceil(maxYVal / 2) * 2 : Math.ceil(maxYVal / 5) * 5);
+  const mapX = m => padL + (m / 11) * plotW;
+  const mapY = v => botY - (v / niceMax) * plotH;
+
+  const buildSmooth = (arr) => {
+    const pts = arr.map((v, m) => ({ x: mapX(m), y: mapY(v) }));
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.max(padT, Math.min(botY, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.max(padT, Math.min(botY, p2.y - (p3.y - p1.y) / 6));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  // Enveloppe min/max grisée (densité Apple Santé)
+  const envTop = maxEnv.map((v, m) => `${mapX(m).toFixed(1)},${mapY(v).toFixed(1)}`).join(' L ');
+  const envBot = [...minEnv].reverse().map((v, idx) => `${mapX(11 - idx).toFixed(1)},${mapY(v).toFixed(1)}`).join(' L ');
+  const envPath = `M ${envTop} L ${envBot} Z`;
+
+  // Grille horizontale + Axe Y à droite (en nombres réels)
+  let out = '';
+  const yTicks = niceMax <= 2 ? [0, niceMax] : [0, Math.round(niceMax / 2), niceMax];
+  yTicks.forEach((v, idx) => {
+    const y = mapY(v);
+    out += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${idx === 0 ? '' : '3 3'}"/>`;
+    out += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${v}</text>`;
+  });
+
+  // Zone d'enveloppe min/max
+  out += `<path d="${envPath}" fill="var(--text-primary)" fill-opacity="0.05"/>`;
+
+  // Repère discret de la moyenne uniforme théorique (1/12ᵉ)
+  if (uniformAvg > 0) {
+    const uY = mapY(uniformAvg);
+    out += `<line x1="${padL}" y1="${uY.toFixed(1)}" x2="${W - padR}" y2="${uY.toFixed(1)}" stroke="var(--text-tertiary)" stroke-opacity="0.45" stroke-width="1.1" stroke-dasharray="4 4"/>`;
+  }
+
+  // Courbes grises translucides (1 par période de 50 ans)
+  const curveOpacity = Math.max(0.16, Math.min(0.30, 1.8 / Math.max(4, periodSeries.length)));
+  periodSeries.forEach(s => {
+    out += `<path d="${buildSmooth(s.vals)}" fill="none" stroke="var(--text-primary)" stroke-opacity="${curveOpacity.toFixed(3)}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><title>${s.label} (${s.total})</title></path>`;
+  });
+
+  // Courbe moyenne Apple Health en orange #FF5722 au premier plan
+  out += `<path d="${buildSmooth(avgVals)}" fill="none" stroke="#FF5722" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+  out += `<circle cx="${mapX(peakM).toFixed(1)}" cy="${mapY(avgVals[peakM]).toFixed(1)}" r="4" fill="#FF5722" stroke="var(--card)" stroke-width="1.8"/>`;
+
+  // Repères 12 mois en bas (J..D)
+  const shortM = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
+  for (let m = 0; m < 12; m++) {
+    out += `<text x="${mapX(m).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="${m === peakM ? '700' : '500'}" fill="${m === peakM ? '#FF5722' : 'var(--text-tertiary)'}">${shortM[m]}</text>`;
+  }
+  svg.innerHTML = out;
+}
+
+function renderAnalysisSeasons(animateMorph = false) {
+  const A = computeTreeAnalytics();
+  const isConcep = currentSeasonType === "conception";
+  renderSeasonStepsChart(A, isConcep, animateMorph);
+  renderSeasonMultiYearChart(A, isConcep);
+
+  // Met à jour la carte Jours records (Top 10) directement
+  const dated = A.nodes.filter(a => typeof (isConcep ? a.conceptionMonth : a.month) === 'number');
+  const dayMapTop = {};
+  dated.forEach(a => {
+    const m = isConcep ? a.conceptionMonth : a.month;
+    const d = isConcep ? a.conceptionDay : a.day;
+    if (typeof m === 'number' && typeof d === 'number') dayMapTop[`${m}-${d}`] = (dayMapTop[`${m}-${d}`] || 0) + 1;
+  });
+  const allDaysTop = [];
+  MONTH_NAMES_FR.forEach((mName, mIdx) => {
+    for (let d = 1; d <= MONTH_DAYS_COUNT[mIdx]; d++) allDaysTop.push({ mIdx, mName, d, cnt: dayMapTop[`${mIdx}-${d}`] || 0 });
+  });
+  const topDaysEl = document.getElementById("seasonTopDaysChart");
+  const topDaysTitle = document.getElementById("seasonTopDaysTitle");
+  if (topDaysTitle) topDaysTitle.textContent = isConcep ? "Jours records de conceptions" : "Jours records de naissances";
+  if (topDaysEl) {
+    const top10 = allDaysTop.filter(x => x.cnt > 0).sort((a, b) => b.cnt - a.cnt || a.mIdx - b.mIdx || a.d - b.d).slice(0, 10);
+    if (!top10.length) {
+      topDaysEl.innerHTML = `<div class="text-[12.5px] text-[var(--text-secondary)]">Aucune date complète (jour et mois) renseignée.</div>`;
+    } else {
+      const topMax = Math.max(1, top10[0].cnt);
+      const existingRows = topDaysEl.querySelectorAll('.season-top-row');
+      if (animateMorph && existingRows.length === top10.length) {
+        top10.forEach((item, idx) => {
+          const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
+          const barCol = idx === 0 ? '#FF5722' : 'var(--c-demo-1)';
+          const row = existingRows[idx];
+          const lbl = row.querySelector('.season-top-lbl');
+          const fill = row.querySelector('.season-top-fill');
+          const val = row.querySelector('.season-top-val');
+          if (lbl) lbl.textContent = `${item.d} ${item.mName}`;
+          if (fill) { fill.style.width = `${pct}%`; fill.style.background = barCol; }
+          if (val) val.textContent = String(item.cnt);
+        });
+      } else {
+        topDaysEl.innerHTML = top10.map((item, idx) => {
+          const pct = Math.max(8, Math.round((item.cnt / topMax) * 100));
+          const barCol = idx === 0 ? '#FF5722' : 'var(--c-demo-1)';
+          return `
+            <div class="season-top-row w-full flex items-center text-left" style="gap: 10px;">
+              <span style="width: 24px; flex-shrink: 0; font-size: 11px; font-weight: 700; color: var(--text-tertiary); font-variant-numeric: tabular-nums;">#${idx + 1}</span>
+              <span class="season-top-lbl" style="width: 96px; flex-shrink: 0; font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.d} ${item.mName}</span>
+              <div style="flex: 1 1 auto; height: 11px; border-radius: 9999px; overflow: hidden; background: var(--heat-day-0);">
+                <div class="season-top-fill" style="height: 100%; border-radius: 9999px; width:${pct}%; background:${barCol}; transition: width 0.52s cubic-bezier(0.32, 0.72, 0, 1), background 0.3s ease;"></div>
+              </div>
+              <span class="season-top-val" style="width: 28px; flex-shrink: 0; text-align: right; font-size: 12.5px; font-weight: 700; color: var(--text-primary); font-family: ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif; font-variant-numeric: tabular-nums;">${item.cnt}</span>
+            </div>
+          `;
+        }).join('');
+      }
     }
   }
 }
@@ -21252,20 +22211,129 @@ function renderAnalysisLiteracy(mode = 'gen') {
 }
 
 // -----------------------------------------------------------------------------
-// 9. LONGÉVITÉ & CAUSES DE DÉCÈS (100 % LIVE)
+// 9. LONGÉVITÉ & CAUSES DE DÉCÈS (SLIDER SIÈCLES DRAGGABLE IDENTIQUE À CARTE DES MIGRATIONS)
 // -----------------------------------------------------------------------------
+let longCenturyStops = [];
+let longSelectedCenturyRange = null;
+
+function bindLongSegmentedDrag(segEl) {
+  if (!segEl || segEl.__longSegDragBound) return;
+  segEl.__longSegDragBound = true;
+  let dragging = false;
+  let anchorIdx = null;
+
+  const idxAtClientX = (clientX) => {
+    if (!longCenturyStops.length) return 0;
+    const rect = segEl.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+    return Math.min(longCenturyStops.length - 1, Math.floor(ratio * longCenturyStops.length));
+  };
+
+  const applyIndices = (i1, i2) => {
+    const lo = Math.min(i1, i2);
+    const hi = Math.max(i1, i2);
+    const startC = longCenturyStops[lo].century;
+    const endC = longCenturyStops[hi].century;
+    if (!longSelectedCenturyRange || longSelectedCenturyRange.startC !== startC || longSelectedCenturyRange.endC !== endC) {
+      longSelectedCenturyRange = { startC, endC };
+      renderAnalysisLongevity();
+    }
+  };
+
+  segEl.addEventListener('pointerdown', (e) => {
+    if (!longCenturyStops.length) return;
+    dragging = true;
+    anchorIdx = idxAtClientX(e.clientX);
+    try { segEl.setPointerCapture(e.pointerId); } catch (_) {}
+    applyIndices(anchorIdx, anchorIdx);
+  });
+  segEl.addEventListener('pointermove', (e) => {
+    if (!dragging || anchorIdx === null) return;
+    applyIndices(anchorIdx, idxAtClientX(e.clientX));
+  });
+  const endDrag = () => { dragging = false; anchorIdx = null; };
+  segEl.addEventListener('pointerup', endDrag);
+  segEl.addEventListener('pointercancel', endDrag);
+}
+
 function renderAnalysisLongevity(period = 'all', btn = null) {
   const A = computeTreeAnalytics();
-  currentLongPeriod = period;
-  if (btn) {
-    btn.parentElement.querySelectorAll(".pill-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
+  const nowYear = new Date().getFullYear();
+  const allYrs = A.nodes.map(n => n.birthYear).filter(y => Number.isFinite(y) && y >= 1500 && y <= nowYear);
+  const minYr = allYrs.length ? Math.max(1500, Math.min(1820, Math.floor(Math.min(...allYrs) / 10) * 10)) : 1700;
+  const romanMap = { 14: 'XIVᵉ', 15: 'XVᵉ', 16: 'XVIᵉ', 17: 'XVIIᵉ', 18: 'XVIIIᵉ', 19: 'XIXᵉ', 20: 'XXᵉ', 21: 'XXIᵉ' };
+  const maxC = Math.max(21, Math.floor(nowYear / 100) + 1);
+  const minC = Math.max(15, Math.min(17, Math.floor(minYr / 100) + 1));
+  const stopObjs = [];
+  for (let c = minC; c <= maxC; c++) stopObjs.push({ century: c, label: romanMap[c] || `${c}ᵉ` });
+  const finalStops = stopObjs.length > 5 ? stopObjs.slice(stopObjs.length - 5) : stopObjs;
+  longCenturyStops = finalStops;
+
+  const count = finalStops.length;
+  if (!longSelectedCenturyRange) {
+    longSelectedCenturyRange = { startC: finalStops[0].century, endC: finalStops[count - 1].century };
+  }
+  let startIdx = finalStops.findIndex(s => s.century >= longSelectedCenturyRange.startC);
+  let endIdx = -1;
+  for (let i = count - 1; i >= 0; i--) {
+    if (finalStops[i].century <= longSelectedCenturyRange.endC) { endIdx = i; break; }
+  }
+  if (startIdx < 0) startIdx = 0;
+  if (endIdx < startIdx) endIdx = startIdx;
+
+  const segEl = document.getElementById("longEraSegmented");
+  if (segEl) {
+    bindLongSegmentedDrag(segEl);
+    segEl.style.gridTemplateColumns = `repeat(${count}, minmax(0, 1fr))`;
+    let thumb = document.getElementById("longSegThumb");
+    if (!thumb) {
+      thumb = document.createElement('div');
+      thumb.id = 'longSegThumb';
+      thumb.className = 'map-steps-thumb';
+      thumb.setAttribute('aria-hidden', 'true');
+      segEl.appendChild(thumb);
+    }
+    const spanCount = endIdx - startIdx + 1;
+    const innerW = segEl.clientWidth ? (segEl.clientWidth - 6) : 0;
+    if (innerW > 0) {
+      const cellW = innerW / count;
+      thumb.style.width = `${(cellW * spanCount).toFixed(2)}px`;
+      thumb.style.transform = `translate3d(${(cellW * startIdx).toFixed(2)}px, 0, 0)`;
+    } else {
+      thumb.style.width = `calc((100% - 6px) * ${spanCount} / ${count})`;
+      thumb.style.transform = `translateX(${(startIdx / spanCount) * 100}%)`;
+    }
+    const existingBtns = segEl.querySelectorAll('.map-steps-seg-btn');
+    if (existingBtns.length !== count) {
+      existingBtns.forEach(b => b.remove());
+      finalStops.forEach((s, i) => {
+        const isIn = i >= startIdx && i <= endIdx;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `map-steps-seg-btn${isIn ? ' active' : ''}`;
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', isIn ? 'true' : 'false');
+        b.textContent = s.label;
+        segEl.appendChild(b);
+      });
+    } else {
+      existingBtns.forEach((b, i) => {
+        const isIn = i >= startIdx && i <= endIdx;
+        b.textContent = finalStops[i].label;
+        b.classList.toggle('active', isIn);
+        b.setAttribute('aria-checked', isIn ? 'true' : 'false');
+      });
+    }
   }
 
+  const rangeStart = longSelectedCenturyRange.startC;
+  const rangeEnd = longSelectedCenturyRange.endC;
   const list = A.withLifespan.filter(n => {
-    if (period === '19c') return n.deathYear && n.deathYear < 1900;
-    if (period === '20c') return n.deathYear && n.deathYear >= 1900;
-    return true;
+    const refYr = n.deathYear || n.birthYear;
+    if (!refYr) return false;
+    const c = Math.floor(refYr / 100) + 1;
+    return c >= rangeStart && c <= rangeEnd;
   });
 
   const total = list.length;
@@ -22219,8 +23287,12 @@ function renderAnalysisHistory(key = '1914') {
 // 16. BENCHMARK NATIONAL INED / INSEE (DU DÉBUT À LA FIN, TRANCHES DE 20 ANS)
 // -----------------------------------------------------------------------------
 function getFranceRefByYear(yr) {
-  // Repères historiques France (INED / INSEE) : espérance adulte & enfants/couple
-  const lifePts = [[1600, 26], [1700, 28], [1750, 31], [1800, 36], [1850, 41], [1900, 48], [1925, 55], [1950, 66], [1975, 73], [2000, 79], [2025, 83]];
+  // Repères historiques France (INED Vallin-Meslé / INSEE) :
+  // - natLife : espérance de vie à la naissance (e0, tous décès)
+  // - natLifeNoSb : espérance de vie hors mortalité infantile / mort-nés (1 + e1, ayant dépassé 1 an)
+  // - natKids : nombre moyen d'enfants par couple
+  const lifePts = [[1600, 26], [1700, 28], [1750, 27], [1800, 33], [1850, 40], [1900, 47], [1925, 55], [1950, 66], [1975, 73], [2000, 79], [2025, 83]];
+  const lifeNoSbPts = [[1600, 36], [1700, 38], [1750, 38], [1800, 44], [1850, 50], [1900, 55], [1925, 60], [1950, 69], [1975, 74], [2000, 79.5], [2025, 83]];
   const kidsPts = [[1600, 5.2], [1700, 4.9], [1750, 4.6], [1800, 3.8], [1850, 3.4], [1900, 2.9], [1925, 2.3], [1950, 2.7], [1975, 2.0], [2000, 1.9], [2025, 1.8]];
   const interp = (pts) => {
     if (yr <= pts[0][0]) return pts[0][1];
@@ -22231,7 +23303,11 @@ function getFranceRefByYear(yr) {
     }
     return pts[pts.length - 1][1];
   };
-  return { natLife: Math.round(interp(lifePts)), natKids: interp(kidsPts) };
+  return {
+    natLife: Math.round(interp(lifePts)),
+    natLifeNoSb: Math.round(interp(lifeNoSbPts)),
+    natKids: interp(kidsPts)
+  };
 }
 
 function renderBenchmark(mode = 'life', btn = null) {
@@ -22253,10 +23329,11 @@ function renderBenchmark(mode = 'life', btn = null) {
   const cohorts = [];
   for (let y = minTreeY; y <= maxTreeY; y += step) {
     const ref = getFranceRefByYear(y + Math.round(step / 2));
-    cohorts.push({ label: `${y}`, min: y, max: y + step - 1, natLife: ref.natLife, natKids: ref.natKids });
+    cohorts.push({ label: `${y}`, min: y, max: y + step - 1, natLife: ref.natLife, natLifeNoSb: ref.natLifeNoSb, natKids: ref.natKids });
   }
   const labels = cohorts.map(c => c.label);
   const natLifeArr = cohorts.map(c => c.natLife);
+  const natLifeNoSbArr = cohorts.map(c => c.natLifeNoSb);
   const natKidsArr = cohorts.map(c => c.natKids);
 
   // 1. Espérance de vie moyenne (tous décès) vs Moyenne France
@@ -22277,24 +23354,24 @@ function renderBenchmark(mode = 'life', btn = null) {
     drawBenchLines(svgAll, labels, famAll, natLifeArr, 0, 95, " ans", "var(--blue)");
   }
 
-  // 2. Espérance de vie hors enfants mort-nés (lifespan >= 1 an) vs Moyenne France
+  // 2. Espérance de vie hors enfants mort-nés (lifespan >= 1 an) vs Moyenne France HORS MORT-NÉS (INED 1 + e1)
   if (svgNoSb) {
     const nonStillborn = A.withLifespan.filter(n => n.lifespan >= 1);
     const famNoSb = cohorts.map(c => {
       const grp = nonStillborn.filter(n => n.birthYear && n.birthYear >= c.min && n.birthYear <= c.max);
       return grp.length ? Math.round(grp.reduce((s, n) => s + n.lifespan, 0) / grp.length) : null;
     });
-    const validPairs = famNoSb.map((v, i) => v !== null ? v - natLifeArr[i] : null).filter(v => v !== null);
+    const validPairs = famNoSb.map((v, i) => v !== null ? v - natLifeNoSbArr[i] : null).filter(v => v !== null);
     const removedCount = A.withLifespan.length - nonStillborn.length;
     if (takeawayNoSb) {
       if (validPairs.length) {
         const avgVal = (nonStillborn.reduce((s, n) => s + n.lifespan, 0) / nonStillborn.length).toFixed(1).replace('.', ',');
-        takeawayNoSb.textContent = `Moyenne de ${avgVal} ans (${removedCount} enfant${removedCount > 1 ? 's' : ''} mort-né${removedCount > 1 ? 's' : ''} / < 1 an exclu${removedCount > 1 ? 's' : ''}).`;
+        takeawayNoSb.textContent = `Moyenne de ${avgVal} ans (${removedCount} enfant${removedCount > 1 ? 's' : ''} mort-né${removedCount > 1 ? 's' : ''} / < 1 an exclu${removedCount > 1 ? 's' : ''}) face à la moyenne France hors < 1 an.`;
       } else {
         takeawayNoSb.textContent = `Aucun décès daté au-delà de la naissance pour cette comparaison.`;
       }
     }
-    drawBenchLines(svgNoSb, labels, famNoSb, natLifeArr, 0, 95, " ans", "var(--green)");
+    drawBenchLines(svgNoSb, labels, famNoSb, natLifeNoSbArr, 0, 95, " ans", "var(--green)");
   }
 
   // 3. Nombre d'enfants par couple vs Moyenne France
@@ -22353,12 +23430,36 @@ function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix, accentColor =
     `;
   });
 
-  const natPts = nat.map((v, i) => `${mapX(i).toFixed(1)},${mapY(v).toFixed(1)}`).join(" ");
-  html += `<polyline points="${natPts}" fill="none" stroke="var(--text-tertiary)" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.8"/>`;
+  const buildSmoothCurve = (ptsArr) => {
+    if (!ptsArr.length) return '';
+    let d = `M ${ptsArr[0].x.toFixed(1)} ${ptsArr[0].y.toFixed(1)}`;
+    for (let i = 0; i < ptsArr.length - 1; i++) {
+      const p0 = ptsArr[Math.max(0, i - 1)];
+      const p1 = ptsArr[i];
+      const p2 = ptsArr[i + 1];
+      const p3 = ptsArr[Math.min(ptsArr.length - 1, i + 2)];
+      const cp1x = p1.x + (p2.x - p0.x) / 6;
+      const cp1y = Math.max(topY, Math.min(botY, p1.y + (p2.y - p0.y) / 6));
+      const cp2x = p2.x - (p3.x - p1.x) / 6;
+      const cp2y = Math.max(topY, Math.min(botY, p2.y - (p3.y - p1.y) / 6));
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  const natPtsArr = nat.map((v, i) => ({ x: mapX(i), y: mapY(v) }));
+  const natD = buildSmoothCurve(natPtsArr);
+  if (natD) {
+    html += `<path d="${natD}" fill="none" stroke="var(--text-tertiary)" stroke-width="1.8" stroke-dasharray="4 3" stroke-linecap="round" opacity="0.82"/>`;
+  }
 
   const famValid = fam.map((v, i) => v !== null ? { x: mapX(i), y: mapY(v), v, i, lbl: labels[i] } : null).filter(Boolean);
   if (famValid.length > 1) {
-    const famD = famValid.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+    const famD = buildSmoothCurve(famValid);
+    const areaD = `${famD} L ${famValid[famValid.length - 1].x.toFixed(1)} ${botY.toFixed(1)} L ${famValid[0].x.toFixed(1)} ${botY.toFixed(1)} Z`;
+    const gradId = `benchAreaGrad-${svg.id || 'g'}`;
+    html = `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${accentColor}" stop-opacity="0.20"/><stop offset="100%" stop-color="${accentColor}" stop-opacity="0.01"/></linearGradient></defs>` + html;
+    html += `<path d="${areaD}" fill="url(#${gradId})"/>`;
     html += `<path d="${famD}" fill="none" stroke="${accentColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 

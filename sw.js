@@ -6,20 +6,20 @@
    - On hosted PWA (iOS / Android / Mac / Win): stale-while-revalidate
      for instant (~0.25s) startup even on slow/flaky networks.
    ========================================================================== */
-const CACHE_NAME = 'lignee-pro-v2026.71';
+const CACHE_NAME = 'lignee-pro-v2026.78';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.9',
-  './styles.css?v=2026.96',
+  './styles.css?v=2026.100',
   './sf-icons.js?v=2026.8',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
-  './gedcom.js?v=2026.9',
+  './gedcom.js?v=2026.10',
   './map.js?v=2026.7',
-  './app.js?v=2026.177',
+  './app.js?v=2026.199',
   './Logo.png?v=2026.51',
   './vendor/leaflet/leaflet.css?v=1.9.4',
   './vendor/leaflet/leaflet.js?v=1.9.4'
