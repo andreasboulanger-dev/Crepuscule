@@ -16892,46 +16892,104 @@ function renderAnalysisOverviewMinis() {
   setText('hlSources', A.totalEvProof ? `${A.directPct} % d'événements en preuve directe sur ${A.totalEvProof} acte(s).` : `Aucun événement documenté pour le moment.`);
 
   // -------------------------------------------------------------
-  // MINI-CHARTS DES CATÉGORIES (100 % LIVE)
+  // MINI-CHARTS DES CATÉGORIES (100 % LIVE, APPLE HIG iOS 27)
   // -------------------------------------------------------------
   const catOrigins = document.getElementById("miniCatOrigins");
   if (catOrigins) {
-    const circ = 2 * Math.PI * 18;
-    const dash = ((A.completenessPct / 100) * circ).toFixed(1);
+    const { hubs, hubById, flows } = buildAnalysisMapGraphData(A);
+    let flowsSvg = '';
+    flows.slice(0, 45).forEach(f => {
+      const fromHub = hubById.get(f.from);
+      const toHub = hubById.get(f.to);
+      if (!fromHub || !toHub) return;
+      const routeD = getOrFetchRoadRouteD(f.id, fromHub, toHub);
+      if (!routeD) return;
+      flowsSvg += `<path d="${routeD}" fill="none" stroke="${f.col}" stroke-opacity="0.80" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    });
+    let hubsSvg = '';
+    hubs.forEach(h => {
+      const r = Math.max(9, Math.min(16, 8 + h.count * 0.45));
+      hubsSvg += `<circle cx="${h.x}" cy="${h.y}" r="${r.toFixed(1)}" fill="${h.col}" stroke="var(--card)" stroke-width="3.5"/>`;
+    });
     catOrigins.innerHTML = `
-      <svg width="100%" height="100%" viewBox="0 0 280 120">
-        <circle cx="80" cy="65" r="45" fill="none" stroke="var(--separator)" stroke-width="1" stroke-dasharray="3 3"/>
-        <circle cx="80" cy="65" r="28" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-opacity="0.3"/>
-        <circle cx="80" cy="65" r="12" fill="var(--teal)" fill-opacity="0.15"/>
-        <circle cx="80" cy="65" r="4" fill="var(--teal)"/>
-        <path d="M 80 65 Q 140 25 196 45" fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-dasharray="5 3"/>
-        <circle cx="196" cy="45" r="5" fill="var(--blue)"/>
-        <circle cx="235" cy="82" r="18" fill="none" stroke="var(--separator)" stroke-width="4.5"/>
-        <circle cx="235" cy="82" r="18" fill="none" stroke="var(--purple)" stroke-width="4.5" stroke-dasharray="${dash} ${circ.toFixed(1)}" transform="rotate(-90 235 82)"/>
-        <text x="235" y="86" text-anchor="middle" font-size="11" font-weight="800" fill="var(--text-primary)">${A.completenessPct}%</text>
-        <text x="80" y="112" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${A.avgDistKm !== null ? `Rayon ${A.avgDistKm} km` : `${A.placesAgg.size} lieu(x)`}</text>
-        <text x="196" y="32" text-anchor="middle" font-size="11" font-weight="700" fill="var(--blue)">${topPlace ? topPlace.short.slice(0, 12) : 'Arbre'}</text>
+      <svg width="100%" height="100%" viewBox="25 22 665 524" preserveAspectRatio="xMidYMid meet" style="display: block; max-height: 120px;">
+        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(0, 199, 190, 0.08)" stroke="var(--teal)" stroke-width="5.5" stroke-opacity="0.52" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(0, 199, 190, 0.08)" stroke="var(--teal)" stroke-width="4.5" stroke-opacity="0.52" stroke-linejoin="round"/>
+        ${flowsSvg}
+        ${hubsSvg}
       </svg>
     `;
   }
 
   const catDemo = document.getElementById("miniCatDemo");
   if (catDemo) {
-    const maxC = Math.max(1, ...cCounts);
-    const bars = cCounts.slice(0, 6).map((v, i) => {
-      const h = Math.max(10, Math.round((v / maxC) * 72));
-      return `<rect x="${22 + i * 24}" y="${102 - h}" width="16" height="${h}" rx="4" fill="var(--green)" opacity="${(0.35 + (v / maxC) * 0.65).toFixed(2)}"/>`;
-    }).join('');
-    catDemo.innerHTML = `
-      <svg width="100%" height="100%" viewBox="0 0 280 120">
-        ${bars}
-        <path d="M 176 85 Q 208 28 238 56 T 270 74" fill="none" stroke="var(--green)" stroke-width="2.5"/>
-        <circle cx="208" cy="40" r="4" fill="var(--green)"/>
-        <text x="208" y="25" text-anchor="middle" font-size="11" font-weight="700" fill="var(--green)">${cTotal ? `Pic ${fullMonths[cPeakIdx].slice(0, 4)}` : 'Saisons'}</text>
-        <text x="90" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${A.avgSiblings !== null ? `Fratrie : ${String(A.avgSiblings).replace('.', ',')} enf.` : `${A.couples.length} couples`}</text>
-        <text x="225" y="115" text-anchor="middle" font-size="11" font-weight="700" fill="var(--text-secondary)">${cTotal} datés</text>
-      </svg>
-    `;
+    const nowYr = new Date().getFullYear();
+    const intervals = [];
+    A.nodes.forEach(n => {
+      const b = n.birthYear || (n.deathYear ? n.deathYear - 62 : null);
+      if (!b || b < 1400 || b > nowYr) return;
+      const d = n.deathYear && n.deathYear >= b ? n.deathYear : Math.min(nowYr, b + 74);
+      intervals.push({ b, d });
+    });
+    if (!intervals.length) {
+      catDemo.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 280 110"><text x="140" y="58" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text></svg>`;
+    } else {
+      const minY = Math.floor(Math.min(...intervals.map(iv => iv.b)) / 10) * 10;
+      const maxY = nowYr;
+      const steps = 42;
+      const rawCounts = [];
+      for (let i = 0; i <= steps; i++) {
+        const yr = minY + (i / steps) * (maxY - minY);
+        let cnt = 0;
+        for (let j = 0; j < intervals.length; j++) {
+          if (yr >= intervals[j].b && yr <= intervals[j].d) cnt++;
+        }
+        rawCounts.push(cnt);
+      }
+      const maxRaw = Math.max(1, ...rawCounts);
+      const peakIdx = rawCounts.indexOf(maxRaw);
+      const smooth = rawCounts.map((v, i) => {
+        const p = rawCounts[Math.max(0, i - 1)];
+        const n = rawCounts[Math.min(steps, i + 1)];
+        return (p + 2 * v + n) / 4;
+      });
+      const maxS = Math.max(1, ...smooth);
+      const W = 280, H = 110, padX = 10, padT = 24, baseY = H - 8, usableH = baseY - padT;
+      const pts = smooth.map((v, i) => ({
+        x: padX + (i / steps) * (W - padX * 2),
+        y: baseY - (v / maxS) * usableH
+      }));
+      let lineD = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = Math.max(padT, Math.min(baseY, p1.y + (p2.y - p0.y) / 6));
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = Math.max(padT, Math.min(baseY, p2.y - (p3.y - p1.y) / 6));
+        lineD += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      }
+      const areaD = `${lineD} L ${(W - padX).toFixed(1)} ${baseY.toFixed(1)} L ${padX.toFixed(1)} ${baseY.toFixed(1)} Z`;
+      const peakPt = pts[peakIdx] || pts[0];
+      const lblX = Math.max(22, Math.min(W - 22, peakPt.x));
+      const lblY = Math.max(14, peakPt.y - 8);
+      catDemo.innerHTML = `
+        <svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display: block;">
+          <defs>
+            <linearGradient id="miniDemoTreeCurveFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--green)" stop-opacity="0.30"/>
+              <stop offset="100%" stop-color="var(--green)" stop-opacity="0.02"/>
+            </linearGradient>
+          </defs>
+          <path d="${areaD}" fill="url(#miniDemoTreeCurveFill)"/>
+          <path d="${lineD}" fill="none" stroke="var(--green)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="${peakPt.x.toFixed(1)}" cy="${peakPt.y.toFixed(1)}" r="4" fill="var(--green)" stroke="var(--card)" stroke-width="1.8"/>
+          <text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="12" font-weight="700" fill="var(--green)">${maxRaw}</text>
+        </svg>
+      `;
+    }
   }
 
   const catSociety = document.getElementById("miniCatSociety");
@@ -17221,17 +17279,35 @@ function renderAnalysisOverviewMinis() {
   // -------------------------------------------------------------
   const miniTimeline = document.getElementById("miniTimeline");
   if (miniTimeline) {
+    const nowYr = new Date().getFullYear();
     const sample = A.nodes.filter(n => n.birthYear).slice(0, 4);
     const minY = sample.length ? Math.min(...sample.map(s => s.birthYear)) : 1800;
-    const maxY = 2026;
+    const maxY = nowYr;
     const span = Math.max(20, maxY - minY);
+    const agesForAvg = A.nodes.map(n => {
+      if (n.lifespan !== null) return n.lifespan;
+      if (n.birthYear && !n.deathYear) {
+        const a = nowYr - n.birthYear;
+        if (a >= 0 && a <= 115) return a;
+      }
+      return null;
+    }).filter(v => v !== null);
+    const avgAgeLabel = agesForAvg.length
+      ? `${(agesForAvg.reduce((s, v) => s + v, 0) / agesForAvg.length).toFixed(1).replace('.', ',')} ans`
+      : '';
     const bars = sample.map((s, i) => {
-      const x = 18 + Math.round(((s.birthYear - minY) / span) * 160);
-      const endY = s.deathYear || Math.min(2026, s.birthYear + 70);
-      const w = Math.max(24, Math.round(((endY - s.birthYear) / span) * 180));
-      return `<rect x="${x}" y="${20 + i * 22}" width="${Math.min(230 - x, w)}" height="10" rx="5" fill="var(--c-orig-1)" opacity="${(0.45 + i * 0.16).toFixed(2)}"/>`;
+      const x = 14 + Math.round(((s.birthYear - minY) / span) * 155);
+      const endY = s.deathYear || Math.min(nowYr, s.birthYear + 70);
+      const w = Math.max(24, Math.round(((endY - s.birthYear) / span) * 175));
+      return `<rect x="${x}" y="${28 + i * 19}" width="${Math.min(242 - x, w)}" height="10" rx="5" fill="var(--c-orig-1)" opacity="${(0.42 + i * 0.17).toFixed(2)}"/>`;
     }).join('');
-    miniTimeline.innerHTML = `<svg width="260" height="120">${bars || '<text x="130" y="64" text-anchor="middle" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text>'}<line x1="145" y1="12" x2="145" y2="108" stroke="var(--c-orig-2)" stroke-width="2"/></svg>`;
+    miniTimeline.innerHTML = `
+      <svg width="100%" height="100%" viewBox="0 0 260 108" preserveAspectRatio="xMidYMid meet" style="display: block;">
+        ${bars || '<text x="130" y="60" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text>'}
+        <line x1="145" y1="22" x2="145" y2="102" stroke="var(--c-orig-2)" stroke-width="2" stroke-linecap="round"/>
+        ${avgAgeLabel ? `<text x="250" y="15" text-anchor="end" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="12" font-weight="700" fill="var(--c-orig-1)">${avgAgeLabel}</text>` : ''}
+      </svg>
+    `;
   }
 
   const miniTimeline2 = document.getElementById("miniTimeline2");
@@ -17245,9 +17321,9 @@ function renderAnalysisOverviewMinis() {
     }
     if (miniTimeline2) {
       if (streamMini.peakTotal === 0) {
-        miniTimeline2.innerHTML = `<svg width="260" height="120" viewBox="0 0 260 120"><text x="130" y="64" text-anchor="middle" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text></svg>`;
+        miniTimeline2.innerHTML = `<svg width="260" height="108" viewBox="0 0 260 108"><text x="130" y="58" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" fill="var(--text-tertiary)">Aucune date</text></svg>`;
       } else {
-        const W = 260, H = 104, padX = 8, padT = 10, baseY = H - 8, usableH = baseY - padT;
+        const W = 260, H = 108, padX = 8, padT = 22, baseY = H - 8, usableH = baseY - padT;
         const nPts = streamMini.years.length;
         const xAt = i => padX + (i / Math.max(1, nPts - 1)) * (W - padX * 2);
         const yAt = v => baseY - (v / streamMini.maxSmoothTotal) * usableH;
@@ -17259,7 +17335,13 @@ function renderAnalysisOverviewMinis() {
           }).join(' L ');
           return `<path d="M ${topPts} L ${botPts} Z" fill="${s.color}" fill-opacity="0.90"/>`;
         }).join('');
-        miniTimeline2.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+        const peakI = Math.max(0, Math.min(nPts - 1, streamMini.peakIdx || 0));
+        const topSeries = streamMini.series[streamMini.series.length - 1];
+        const peakX = xAt(peakI);
+        const peakY = topSeries ? yAt(topSeries.y1[peakI] || 0) : padT;
+        const lblX = Math.max(20, Math.min(W - 20, peakX));
+        const lblY = Math.max(14, peakY - 6);
+        miniTimeline2.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" style="display: block;">
           <defs>
             <linearGradient id="miniStreamTimeFadeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.10"/>
@@ -17271,6 +17353,8 @@ function renderAnalysisOverviewMinis() {
             </mask>
           </defs>
           <g mask="url(#miniStreamTimeFadeMask)">${layersSvg}</g>
+          <circle cx="${peakX.toFixed(1)}" cy="${peakY.toFixed(1)}" r="3.4" fill="var(--text-primary)" stroke="var(--card)" stroke-width="1.5"/>
+          <text x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="12" font-weight="700" fill="var(--text-primary)">${streamMini.peakTotal}</text>
         </svg>`;
       }
     }
@@ -17539,11 +17623,35 @@ function renderAnalysisOverviewMinis() {
 
   const miniBench = document.getElementById("miniBenchSvg");
   if (miniBench) {
-    miniBench.innerHTML = `<svg width="240" height="50" viewBox="0 0 240 50">
-      <path d="M10,42 Q80,38 140,26 T230,8" fill="none" stroke="var(--c-cmp-2)" stroke-width="2.5"/>
-      <path d="M10,48 Q80,44 140,34 T230,16" fill="none" stroke="var(--text-secondary)" stroke-width="1.8" stroke-dasharray="4 3"/>
-      <text x="176" y="24" font-size="11" font-weight="700" fill="var(--c-cmp-2)">${A.avgAdultLifespan ? `${A.avgAdultLifespan} ans` : 'INED'}</text>
-    </svg>`;
+    const birthYrs = A.withLifespan.map(n => n.birthYear).filter(Boolean);
+    if (birthYrs.length < 2) {
+      miniBench.innerHTML = `<svg width="100%" height="56" viewBox="0 0 240 56"><text x="120" y="32" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" fill="var(--text-tertiary)">Aucune donnée</text></svg>`;
+    } else {
+      const minY = Math.floor(Math.min(...birthYrs) / 25) * 25;
+      const maxY = Math.floor(Math.max(...birthYrs) / 25) * 25;
+      const step = Math.max(25, Math.ceil((maxY - minY) / 7 / 5) * 5);
+      const pts = [];
+      for (let y = minY; y <= maxY; y += step) {
+        const grp = A.withLifespan.filter(n => n.birthYear >= y && n.birthYear < y + step);
+        const ref = getFranceRefByYear(y + Math.round(step / 2));
+        const famVal = grp.length ? grp.reduce((s, n) => s + n.lifespan, 0) / grp.length : null;
+        pts.push({ fam: famVal, nat: ref.natLife });
+      }
+      const W = 240, H = 56, padX = 8, topY = 14, botY = 48;
+      const n = Math.max(2, pts.length);
+      const mapX = i => padX + (i / (n - 1)) * (W - padX * 2);
+      const mapY = v => botY - (Math.max(15, Math.min(90, v)) - 15) / 75 * (botY - topY);
+      const natD = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${mapX(i).toFixed(1)} ${mapY(p.nat).toFixed(1)}`).join(' ');
+      const famValid = pts.map((p, i) => p.fam !== null ? { x: mapX(i), y: mapY(p.fam), v: p.fam } : null).filter(Boolean);
+      const famD = famValid.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+      const lastFam = famValid[famValid.length - 1];
+      miniBench.innerHTML = `<svg width="100%" viewBox="0 0 ${W} ${H}" style="display:block;width:100%;height:auto;max-height:60px;">
+        <path d="${natD}" fill="none" stroke="var(--text-tertiary)" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.75"/>
+        ${famD ? `<path d="${famD}" fill="none" stroke="var(--c-cmp-2)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+        ${lastFam ? `<circle cx="${lastFam.x.toFixed(1)}" cy="${lastFam.y.toFixed(1)}" r="3.2" fill="var(--c-cmp-2)" stroke="var(--card)" stroke-width="1.4"/>` : ''}
+        ${A.avgLifespan !== null ? `<text x="${W - 6}" y="12" text-anchor="end" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11.5" font-weight="700" fill="var(--c-cmp-2)">${String(A.avgLifespan).replace('.', ',')} ans</text>` : ''}
+      </svg>`;
+    }
   }
 }
 
@@ -21184,35 +21292,48 @@ function renderAnalysisLongevity(period = 'all', btn = null) {
 
   const svg = document.getElementById("longChart");
   if (svg) {
+    const W = 420, H = 215, padL = 10, padR = 34, padT = 20, padB = 28;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
     if (!total) {
-      svg.innerHTML = `<text x="200" y="114" text-anchor="middle" font-size="12" fill="var(--text-secondary)">Ajoutez des dates de naissance et de décès dans votre arbre.</text>`;
+      svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates de naissance et de décès dans votre arbre.</text>`;
     } else {
-      const colors = ["var(--pink)", "var(--amber)", "var(--blue)", "var(--green)"];
-      const labels = ["0–5 ans (Infantile)", "6–25 ans (Jeunesse)", "26–59 ans (Adulte)", "60+ ans (Seniors)"];
-      const cx = 110, cy = 110, r = 70;
-      const circ = 2 * Math.PI * r;
-      let offset = 0;
-      let html = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--separator)" stroke-width="22"/>`;
+      // Axe X = Âge (tranches de 10 ans : 0..90+), Axe Y = Nombre de personnes décédées (à droite)
+      const bins = [];
+      for (let a = 0; a <= 90; a += 10) {
+        const isLast = a === 90;
+        const cnt = list.filter(n => isLast ? n.lifespan >= 90 : (n.lifespan >= a && n.lifespan < a + 10)).length;
+        bins.push({ age: a, lbl: isLast ? '90+' : String(a), cnt });
+      }
+      const maxCnt = Math.max(1, ...bins.map(b => b.cnt));
+      const niceMax = Math.max(2, Math.ceil(maxCnt / 2) * 2);
+      const peakCnt = Math.max(...bins.map(b => b.cnt));
 
-      segs.forEach((pct, i) => {
-        if (pct <= 0) return;
-        const dash = (pct / 100) * circ;
-        html += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${colors[i]}" stroke-width="22" stroke-dasharray="${Math.max(1, dash - 2)} ${circ}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})"/>`;
-        offset += dash;
+      let html = '';
+      [0, Math.round(niceMax / 2), niceMax].forEach((v, idx) => {
+        const y = padT + plotH - (v / niceMax) * plotH;
+        html += `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${idx === 0 ? '' : '3 3'}"/>`;
+        html += `<text x="${W - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${v}</text>`;
       });
 
-      html += `
-        <text x="${cx}" y="${cy - 3}" text-anchor="middle" font-size="17" font-weight="800" fill="var(--text-primary)">${adultAvg}</text>
-        <text x="${cx}" y="${cy + 15}" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text-secondary)">Moy. adulte</text>
-      `;
-
-      segs.forEach((pct, i) => {
-        const y = 45 + i * 38;
-        html += `
-          <rect x="225" y="${y - 8}" width="12" height="12" rx="3" fill="${colors[i]}"/>
-          <text x="245" y="${y + 2}" font-size="12" font-weight="700" fill="var(--text-primary)">${pct}%</text>
-          <text x="282" y="${y + 2}" font-size="11" fill="var(--text-secondary)">${labels[i]}</text>
-        `;
+      const slotW = plotW / bins.length;
+      const barW = Math.max(14, Math.min(24, Math.floor(slotW * 0.62)));
+      bins.forEach((b, i) => {
+        const cx = padL + i * slotW + slotW / 2;
+        const x = cx - barW / 2;
+        const h = b.cnt > 0 ? Math.max(4, (b.cnt / niceMax) * plotH) : 0;
+        const y = padT + plotH - h;
+        const r = Math.min(4, barW / 2, h);
+        const isPeak = b.cnt > 0 && b.cnt === peakCnt;
+        if (h > 0) {
+          const d = `M ${x.toFixed(1)} ${(y + h).toFixed(1)} V ${(y + r).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + r).toFixed(1)} ${y.toFixed(1)} H ${(x + barW - r).toFixed(1)} Q ${(x + barW).toFixed(1)} ${y.toFixed(1)} ${(x + barW).toFixed(1)} ${(y + r).toFixed(1)} V ${(y + h).toFixed(1)} Z`;
+          html += `<path d="${d}" fill="${isPeak ? 'var(--c-hlth-1)' : 'color-mix(in srgb, var(--c-hlth-1) 52%, transparent)'}"><title>${b.age === 90 ? '90+ ans' : `${b.age}–${b.age + 9} ans`} : ${b.cnt} décès</title></path>`;
+          if (isPeak) {
+            html += `<text x="${cx.toFixed(1)}" y="${(y - 6).toFixed(1)}" text-anchor="middle" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="700" fill="var(--c-hlth-1)">${b.cnt}</text>`;
+          }
+        }
+        html += `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isPeak ? '700' : '500'}" fill="${isPeak ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${b.lbl}</text>`;
       });
       svg.innerHTML = html;
     }
@@ -21513,6 +21634,62 @@ function renderAnalysisLineages() {
 
   const hlEl = document.getElementById("duelHeadline");
   if (hlEl) hlEl.textContent = `Paternel (${patTopPlace}) vs Maternel (${matTopPlace})`;
+
+  // Graphe de mise en relation Âge au décès selon le sexe : Gauche = Hommes, Droite = Femmes
+  const sexSvg = document.getElementById("lineageSexAgeSvg");
+  const sexHl = document.getElementById("lineageSexAgeHeadline");
+  if (sexSvg) {
+    const menLife = A.withLifespan.filter(n => n.sex === 'M');
+    const womenLife = A.withLifespan.filter(n => n.sex === 'F');
+    const mAvg = menLife.length ? (menLife.reduce((s, n) => s + n.lifespan, 0) / menLife.length).toFixed(1).replace('.', ',') : null;
+    const wAvg = womenLife.length ? (womenLife.reduce((s, n) => s + n.lifespan, 0) / womenLife.length).toFixed(1).replace('.', ',') : null;
+    if (sexHl) {
+      sexHl.textContent = (mAvg && wAvg)
+        ? `Hommes : ${mAvg} ans (${menLife.length}) · Femmes : ${wAvg} ans (${womenLife.length})`
+        : `Comparaison de l'âge au décès entre hommes (gauche) et femmes (droite).`;
+    }
+    const brackets = [
+      { lbl: '80+',   min: 80, max: 130 },
+      { lbl: '65–79', min: 65, max: 79 },
+      { lbl: '50–64', min: 50, max: 64 },
+      { lbl: '30–49', min: 30, max: 49 },
+      { lbl: '15–29', min: 15, max: 29 },
+      { lbl: '0–14',  min: 0,  max: 14 }
+    ];
+    const rows = brackets.map(b => ({
+      lbl: b.lbl,
+      m: menLife.filter(n => n.lifespan >= b.min && n.lifespan <= b.max).length,
+      f: womenLife.filter(n => n.lifespan >= b.min && n.lifespan <= b.max).length
+    }));
+    const maxCnt = Math.max(1, ...rows.map(r => Math.max(r.m, r.f)));
+    const W = 420, H = 215, centerX = 210, halfGap = 28, maxBarW = 148;
+    if (!menLife.length && !womenLife.length) {
+      sexSvg.innerHTML = `<text x="${centerX}" y="${H / 2}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="12.5" fill="var(--text-secondary)">Ajoutez des dates de naissance et de décès pour comparer H / F.</text>`;
+    } else {
+      let out = `
+        <text x="${centerX - halfGap}" y="14" text-anchor="end" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="var(--blue)">Hommes</text>
+        <text x="${centerX + halfGap}" y="14" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11.5" font-weight="700" fill="#FF5E7E">Femmes</text>
+      `;
+      rows.forEach((r, idx) => {
+        const y = 30 + idx * 30;
+        const barH = 16;
+        const wM = r.m ? Math.max(8, (r.m / maxCnt) * maxBarW) : 0;
+        const wF = r.f ? Math.max(8, (r.f / maxCnt) * maxBarW) : 0;
+        const xM = centerX - halfGap - wM;
+        const xF = centerX + halfGap;
+        out += `<text x="${centerX}" y="${y + 12}" text-anchor="middle" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600" fill="var(--text-secondary)">${r.lbl}</text>`;
+        if (wM > 0) {
+          out += `<rect x="${xM.toFixed(1)}" y="${y}" width="${wM.toFixed(1)}" height="${barH}" rx="5" fill="var(--blue)"><title>Hommes (${r.lbl} ans) : ${r.m}</title></rect>`;
+          out += `<text x="${(xM - 5).toFixed(1)}" y="${y + 12}" text-anchor="end" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600" fill="var(--text-primary)">${r.m}</text>`;
+        }
+        if (wF > 0) {
+          out += `<rect x="${xF.toFixed(1)}" y="${y}" width="${wF.toFixed(1)}" height="${barH}" rx="5" fill="#FF5E7E"><title>Femmes (${r.lbl} ans) : ${r.f}</title></rect>`;
+          out += `<text x="${(xF + wF + 5).toFixed(1)}" y="${y + 12}" text-anchor="start" font-family="ui-rounded, 'SF Pro Rounded', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="600" fill="var(--text-primary)">${r.f}</text>`;
+        }
+      });
+      sexSvg.innerHTML = out;
+    }
+  }
 
   const duelContainer = document.getElementById("duelContainer");
   if (duelContainer) {
@@ -22060,12 +22237,13 @@ function getFranceRefByYear(yr) {
 function renderBenchmark(mode = 'life', btn = null) {
   const A = computeTreeAnalytics();
   currentBenchMode = mode;
-  if (btn) {
-    btn.parentElement.querySelectorAll(".pill-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-  }
-  const svg = document.getElementById("benchSvg");
-  const takeaway = document.getElementById("benchTakeaway");
+
+  const svgAll = document.getElementById("benchSvg");
+  const takeawayAll = document.getElementById("benchTakeaway");
+  const svgNoSb = document.getElementById("benchNoStillbornSvg");
+  const takeawayNoSb = document.getElementById("benchNoStillbornTakeaway");
+  const svgKids = document.getElementById("benchKidsSvg");
+  const takeawayKids = document.getElementById("benchKidsTakeaway");
   const namesListEl = document.getElementById("benchNamesList");
 
   const allBirthYears = A.nodes.map(n => n.birthYear).filter(Boolean);
@@ -22077,41 +22255,64 @@ function renderBenchmark(mode = 'life', btn = null) {
     const ref = getFranceRefByYear(y + Math.round(step / 2));
     cohorts.push({ label: `${y}`, min: y, max: y + step - 1, natLife: ref.natLife, natKids: ref.natKids });
   }
+  const labels = cohorts.map(c => c.label);
+  const natLifeArr = cohorts.map(c => c.natLife);
+  const natKidsArr = cohorts.map(c => c.natKids);
 
-  if (svg) {
-    if (mode === "life") {
-      const fam = cohorts.map(c => {
-        const grp = A.adultLifespans.filter(n => n.birthYear && n.birthYear >= c.min && n.birthYear <= c.max);
-        return grp.length ? Math.round(grp.reduce((s, n) => s + n.lifespan, 0) / grp.length) : null;
-      });
-      const nat = cohorts.map(c => c.natLife);
-      const validPairs = fam.map((v, i) => v !== null ? v - nat[i] : null).filter(v => v !== null);
-      if (takeaway) {
-        if (validPairs.length) {
-          const avgDiff = (validPairs.reduce((s, d) => s + d, 0) / validPairs.length).toFixed(1).replace('.', ',');
-          takeaway.textContent = `De ${minTreeY} à ${maxTreeY + step - 1} : écart moyen de ${Number(avgDiff.replace(',', '.')) >= 0 ? '+' : ''}${avgDiff} ans face à la moyenne France INED (${A.adultLifespans.length} adultes datés).`;
-        } else {
-          takeaway.textContent = `Ajoutez des dates de naissance et de décès pour comparer votre arbre à la moyenne France INED.`;
-        }
+  // 1. Espérance de vie moyenne (tous décès) vs Moyenne France
+  if (svgAll) {
+    const famAll = cohorts.map(c => {
+      const grp = A.withLifespan.filter(n => n.birthYear && n.birthYear >= c.min && n.birthYear <= c.max);
+      return grp.length ? Math.round(grp.reduce((s, n) => s + n.lifespan, 0) / grp.length) : null;
+    });
+    const validPairs = famAll.map((v, i) => v !== null ? v - natLifeArr[i] : null).filter(v => v !== null);
+    if (takeawayAll) {
+      if (validPairs.length) {
+        const avgDiff = (validPairs.reduce((s, d) => s + d, 0) / validPairs.length).toFixed(1).replace('.', ',');
+        takeawayAll.textContent = `Écart moyen de ${Number(avgDiff.replace(',', '.')) >= 0 ? '+' : ''}${avgDiff} ans face à la moyenne France INED (${A.withLifespan.length} décès datés).`;
+      } else {
+        takeawayAll.textContent = `Ajoutez des dates de naissance et de décès pour comparer votre arbre à la moyenne France.`;
       }
-      drawBenchLines(svg, cohorts.map(c => c.label), fam, nat, 20, 95, " ans");
-    } else {
-      const fam = cohorts.map(c => {
-        const grp = A.couples.filter(cp => {
-          const yrs = cp.children.map(ch => ch.birthYear).filter(Boolean);
-          const refYr = yrs.length ? Math.min(...yrs) : null;
-          return refYr !== null && refYr >= c.min && refYr <= c.max;
-        });
-        return grp.length ? +(grp.reduce((s, cp) => s + cp.children.length, 0) / grp.length).toFixed(1) : null;
-      });
-      const nat = cohorts.map(c => c.natKids);
-      if (takeaway) {
-        takeaway.textContent = A.avgSiblings !== null
-          ? `De ${minTreeY} à ${maxTreeY + step - 1} : moyenne de ${String(A.avgSiblings).replace('.', ',')} enfant(s)/couple face aux repères INED.`
-          : `Reliez parents et enfants avec leurs années de naissance pour comparer la fécondité.`;
-      }
-      drawBenchLines(svg, cohorts.map(c => c.label), fam, nat, 0, 8, "");
     }
+    drawBenchLines(svgAll, labels, famAll, natLifeArr, 0, 95, " ans", "var(--blue)");
+  }
+
+  // 2. Espérance de vie hors enfants mort-nés (lifespan >= 1 an) vs Moyenne France
+  if (svgNoSb) {
+    const nonStillborn = A.withLifespan.filter(n => n.lifespan >= 1);
+    const famNoSb = cohorts.map(c => {
+      const grp = nonStillborn.filter(n => n.birthYear && n.birthYear >= c.min && n.birthYear <= c.max);
+      return grp.length ? Math.round(grp.reduce((s, n) => s + n.lifespan, 0) / grp.length) : null;
+    });
+    const validPairs = famNoSb.map((v, i) => v !== null ? v - natLifeArr[i] : null).filter(v => v !== null);
+    const removedCount = A.withLifespan.length - nonStillborn.length;
+    if (takeawayNoSb) {
+      if (validPairs.length) {
+        const avgVal = (nonStillborn.reduce((s, n) => s + n.lifespan, 0) / nonStillborn.length).toFixed(1).replace('.', ',');
+        takeawayNoSb.textContent = `Moyenne de ${avgVal} ans (${removedCount} enfant${removedCount > 1 ? 's' : ''} mort-né${removedCount > 1 ? 's' : ''} / < 1 an exclu${removedCount > 1 ? 's' : ''}).`;
+      } else {
+        takeawayNoSb.textContent = `Aucun décès daté au-delà de la naissance pour cette comparaison.`;
+      }
+    }
+    drawBenchLines(svgNoSb, labels, famNoSb, natLifeArr, 0, 95, " ans", "var(--green)");
+  }
+
+  // 3. Nombre d'enfants par couple vs Moyenne France
+  if (svgKids) {
+    const famKids = cohorts.map(c => {
+      const grp = A.couples.filter(cp => {
+        const yrs = cp.children.map(ch => ch.birthYear).filter(Boolean);
+        const refYr = yrs.length ? Math.min(...yrs) : null;
+        return refYr !== null && refYr >= c.min && refYr <= c.max;
+      });
+      return grp.length ? +(grp.reduce((s, cp) => s + cp.children.length, 0) / grp.length).toFixed(1) : null;
+    });
+    if (takeawayKids) {
+      takeawayKids.textContent = A.avgSiblings !== null
+        ? `Moyenne de ${String(A.avgSiblings).replace('.', ',')} enfant(s)/couple face aux repères INED/INSEE.`
+        : `Reliez parents et enfants avec leurs années de naissance pour comparer la fécondité.`;
+    }
+    drawBenchLines(svgKids, labels, famKids, natKidsArr, 0, 8, "", "var(--c-demo-3)");
   }
 
   if (namesListEl) {
@@ -22133,45 +22334,52 @@ function renderBenchmark(mode = 'life', btn = null) {
   }
 }
 
-function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix) {
-  const vbW = 860, vbH = 260;
+function drawBenchLines(svg, labels, fam, nat, minV, maxV, suffix, accentColor = 'var(--blue)') {
+  const vbW = 420, vbH = 200;
   svg.setAttribute('viewBox', `0 0 ${vbW} ${vbH}`);
-  const padL = 48, padR = 26, topY = 26, botY = 216;
+  const padL = 12, padR = 36, topY = 18, botY = 170;
   const chartW = vbW - padL - padR;
   const chartH = botY - topY;
   const mapX = i => labels.length > 1 ? padL + (i / (labels.length - 1)) * chartW : vbW / 2;
   const mapY = v => botY - ((Math.max(minV, Math.min(maxV, v)) - minV) / (maxV - minV)) * chartH;
 
   let html = "";
-  for (let s = 0; s <= 4; s++) {
-    const val = minV + ((maxV - minV) / 4) * s;
+  const yTicks = [minV, minV + (maxV - minV) / 2, maxV];
+  yTicks.forEach((val, idx) => {
     const y = mapY(val);
     html += `
-      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="var(--separator)" stroke-dasharray="${s === 0 ? 'none' : '3 3'}"/>
-      <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${Math.round(val)}</text>
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${vbW - padR}" y2="${y.toFixed(1)}" stroke="rgba(142, 142, 147, 0.14)" stroke-width="1" stroke-dasharray="${idx === 0 ? '' : '3 3'}"/>
+      <text x="${vbW - padR + 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="start" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" fill="var(--text-tertiary)">${Math.round(val)}</text>
     `;
-  }
+  });
 
   const natPts = nat.map((v, i) => `${mapX(i).toFixed(1)},${mapY(v).toFixed(1)}`).join(" ");
-  html += `<polyline points="${natPts}" fill="none" stroke="var(--text-secondary)" stroke-width="2.2" stroke-dasharray="5 4"/>`;
+  html += `<polyline points="${natPts}" fill="none" stroke="var(--text-tertiary)" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.8"/>`;
 
-  const famPts = fam.map((v, i) => v !== null ? `${mapX(i).toFixed(1)},${mapY(v).toFixed(1)}` : null).filter(Boolean).join(" ");
-  if (famPts.includes(' ')) {
-    html += `<polyline points="${famPts}" fill="none" stroke="var(--blue)" stroke-width="3"/>`;
+  const famValid = fam.map((v, i) => v !== null ? { x: mapX(i), y: mapY(v), v, i, lbl: labels[i] } : null).filter(Boolean);
+  if (famValid.length > 1) {
+    const famD = famValid.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+    html += `<path d="${famD}" fill="none" stroke="${accentColor}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
   }
 
+  famValid.forEach(p => {
+    html += `
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.6" fill="${accentColor}" stroke="var(--card)" stroke-width="1.5">
+        <title>${p.lbl} : Votre arbre ${String(p.v).replace('.', ',')}${suffix} vs France ${nat[p.i]}${suffix}</title>
+      </circle>
+    `;
+  });
+
+  // Axe X sans chevauchement + dernière année en gras
+  let lastLblX = -999;
+  const lastIdx = labels.length - 1;
+  const lastX = mapX(lastIdx);
   labels.forEach((lbl, i) => {
     const x = mapX(i);
-    if (fam[i] !== null) {
-      const fy = mapY(fam[i]);
-      html += `
-        <circle cx="${x.toFixed(1)}" cy="${fy.toFixed(1)}" r="4.5" fill="var(--blue)" stroke="var(--card)" stroke-width="1.5">
-          <title>${lbl} : Votre arbre ${fam[i]}${suffix} vs France ${nat[i]}${suffix}</title>
-        </circle>
-        <text x="${x.toFixed(1)}" y="${(fy - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--blue)">${String(fam[i]).replace('.', ',')}</text>
-      `;
-    }
-    html += `<text x="${x.toFixed(1)}" y="240" text-anchor="middle" font-size="${labels.length > 14 ? '9' : '10.5'}" font-weight="600" fill="var(--text-secondary)">${lbl}</text>`;
+    const isLast = i === lastIdx;
+    if (!isLast && (x - lastLblX < 48 || lastX - x < 44)) return;
+    lastLblX = x;
+    html += `<text x="${x.toFixed(1)}" y="${vbH - 9}" text-anchor="${isLast ? 'end' : (i === 0 ? 'start' : 'middle')}" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isLast ? '700' : '500'}" fill="${isLast ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${lbl}</text>`;
   });
   svg.innerHTML = html;
 }

@@ -4042,6 +4042,16 @@
 
               <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
                 <div class="stage-card">
+                  <div class="ah-card-head !mb-2">
+                    <span class="ah-card-title" style="color: var(--c-cmp-1);">Âge au décès selon le sexe</span>
+                    <p class="ah-card-desc" id="lineageSexAgeHeadline">Comparaison Hommes (gauche) vs Femmes (droite)</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="lineageSexAgeSvg" width="100%" viewBox="0 0 420 215" style="display: block; width: 100%; height: auto; max-height: 240px;"></svg>
+                  </div>
+                </div>
+
+                <div class="stage-card">
                   <div class="ah-card-head">
                     <span class="ah-card-title" style="color: var(--c-cmp-1);">Vitesse de renouvellement</span>
                     <p class="ah-card-desc"><span id="renewalRangeLabel">—</span> · <span id="renewalHeadline">Comparaison des années moyennes de naissance par génération.</span></p>
@@ -4145,20 +4155,16 @@
               </div>
             </div>
 
-            <!-- VUE 16 : BENCHMARK NATIONAL INED (BANDE HÉROÏQUE) -->
+            <!-- VUE 16 : BENCHMARK NATIONAL INED (3 GRAPHES DISTINCTS : ESPÉRANCE TOUS DÉCÈS, HORS MORT-NÉS, ENFANTS/COUPLE) -->
             <div id="ana-view-benchmark" class="ana-subview hidden flex flex-col gap-4 w-full pb-8">
               <div class="ah-chart-hero-band">
                 <div class="max-w-4xl mx-auto flex flex-col gap-3">
                   <div class="flex flex-col gap-0.5">
-                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-cmp-2);">Famille vs Moyenne France</div>
+                    <div style="font-family: 'SF Pro Text', -apple-system, sans-serif; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-cmp-2);">Espérance de vie moyenne vs France</div>
                     <p class="ah-card-desc !mb-0" id="benchTakeaway">Comparatif calculé à partir de votre arbre face aux moyennes INED/INSEE.</p>
                   </div>
-                  <div class="flex items-center gap-1.5 p-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] backdrop-blur-md self-start">
-                    <button class="pill-btn active cursor-pointer" onclick="renderBenchmark('life', this)">Espérance de vie</button>
-                    <button class="pill-btn cursor-pointer" onclick="renderBenchmark('kids', this)">Enfants / couple</button>
-                  </div>
                   <div class="w-full">
-                    <svg id="benchSvg" width="100%" viewBox="0 0 860 260" style="display: block; width: 100%; height: auto; max-height: 260px;"></svg>
+                    <svg id="benchSvg" width="100%" viewBox="0 0 420 200" style="display: block; width: 100%; height: auto; max-height: 230px;"></svg>
                   </div>
                   <div class="legend-row">
                     <span><i class="dot" style="background:var(--blue)"></i>Votre arbre</span>
@@ -4168,6 +4174,26 @@
               </div>
 
               <div class="w-full max-w-4xl mx-auto flex flex-col gap-4">
+                <div class="stage-card">
+                  <div class="ah-card-head !mb-2">
+                    <span class="ah-card-title" style="color: var(--green);">Espérance de vie (hors mort-nés)</span>
+                    <p class="ah-card-desc" id="benchNoStillbornTakeaway">Comparatif excluant les enfants mort-nés (0 an) face à la moyenne France.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="benchNoStillbornSvg" width="100%" viewBox="0 0 420 200" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                  </div>
+                </div>
+
+                <div class="stage-card">
+                  <div class="ah-card-head !mb-2">
+                    <span class="ah-card-title" style="color: var(--c-demo-3);">Enfants par couple vs France</span>
+                    <p class="ah-card-desc" id="benchKidsTakeaway">Nombre moyen d'enfants par couple face aux repères INED/INSEE.</p>
+                  </div>
+                  <div class="w-full">
+                    <svg id="benchKidsSvg" width="100%" viewBox="0 0 420 200" style="display: block; width: 100%; height: auto; max-height: 220px;"></svg>
+                  </div>
+                </div>
+
                 <div class="stage-card">
                   <div class="ah-card-head">
                     <span class="ah-card-title" style="color: var(--c-cmp-2);">Tradition des prénoms</span>
@@ -4876,7 +4902,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.9"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.178"></script>
+  <script src="app.js?v=2026.180"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
