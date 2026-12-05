@@ -23,7 +23,7 @@ const DEFAULT_DEMO_DB = {
 let db = JSON.parse(JSON.stringify(DEFAULT_DEMO_DB));
 
 let currentView = 'dashboard';
-let treeMode = 'RADIAL_CONE'; // 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FAN' | 'VERIFIED_PEDIGREE'
+let treeMode = 'RADIAL_CONE'; // 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FAN' | 'VERIFIED_PEDIGREE' | 'FREE_LAYOUT' | 'TEST'
 let treeColorMode = 'GENDER'; // 'GENDER' | 'CONFIRMATION' | 'PROGRESS' | 'GENERATION'
 let treeDepth = 5;
 let treeRootPersonId = null; // Sujet racine affiché dans l'arbre (par défaut De Cujus)
@@ -814,6 +814,8 @@ function restoreNavState(state) {
       const modeMeta = {
         RADIAL_CONE: { icon: 'sun', label: 'Cône Radial' },
         ANCESTORS: { icon: 'git-fork', label: 'Ascendance' },
+        FREE_LAYOUT: { icon: 'move', label: 'Placement libre' },
+        TEST: { icon: 'sparkles', label: 'TEST' },
         DESCENDANTS: { icon: 'git-branch', label: 'Descendance' },
         FAN: { icon: 'compass', label: 'Éventail' },
         VERIFIED_PEDIGREE: { icon: 'shield-check', label: 'Pedigree Vérifié (Enquête)' }
@@ -1176,6 +1178,7 @@ function toggleExportSubmenu(e) {
 }
 
 function openExportSubmenu() {
+  closeSyncSubmenu();
   if (exportSubmenuTimeout) {
     clearTimeout(exportSubmenuTimeout);
     exportSubmenuTimeout = null;
@@ -1200,6 +1203,66 @@ function closeExportSubmenu() {
 
 window.toggleExportSubmenu = toggleExportSubmenu;
 
+let syncSubmenuTimeout = null;
+
+function toggleSyncSubmenu(e) {
+  if (e) {
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+  }
+  const submenu = document.getElementById('toolbar-sync-submenu');
+  if (!submenu) return;
+  if (submenu.classList.contains('is-open')) {
+    closeSyncSubmenu();
+  } else {
+    openSyncSubmenu();
+  }
+}
+
+function openSyncSubmenu() {
+  closeExportSubmenu();
+  if (syncSubmenuTimeout) {
+    clearTimeout(syncSubmenuTimeout);
+    syncSubmenuTimeout = null;
+  }
+  const btn = document.getElementById('toolbar-menu-sync-btn');
+  const submenu = document.getElementById('toolbar-sync-submenu');
+  if (!btn || !submenu) return;
+  const rect = btn.getBoundingClientRect();
+  submenu.style.top = (rect.top - 4) + 'px';
+  submenu.style.right = Math.max(16, window.innerWidth - rect.left + 8) + 'px';
+  submenu.classList.add('is-open');
+}
+
+function closeSyncSubmenu() {
+  if (syncSubmenuTimeout) {
+    clearTimeout(syncSubmenuTimeout);
+    syncSubmenuTimeout = null;
+  }
+  const submenu = document.getElementById('toolbar-sync-submenu');
+  if (submenu) submenu.classList.remove('is-open');
+}
+
+function scheduleCloseSyncSubmenu() {
+  if (syncSubmenuTimeout) clearTimeout(syncSubmenuTimeout);
+  syncSubmenuTimeout = setTimeout(() => {
+    closeSyncSubmenu();
+  }, 160);
+}
+
+function cancelCloseSyncSubmenu() {
+  if (syncSubmenuTimeout) {
+    clearTimeout(syncSubmenuTimeout);
+    syncSubmenuTimeout = null;
+  }
+}
+
+window.toggleSyncSubmenu = toggleSyncSubmenu;
+window.openSyncSubmenu = openSyncSubmenu;
+window.closeSyncSubmenu = closeSyncSubmenu;
+window.scheduleCloseSyncSubmenu = scheduleCloseSyncSubmenu;
+window.cancelCloseSyncSubmenu = cancelCloseSyncSubmenu;
+
 function scheduleCloseExportSubmenu() {
   if (exportSubmenuTimeout) clearTimeout(exportSubmenuTimeout);
   exportSubmenuTimeout = setTimeout(() => {
@@ -1216,6 +1279,7 @@ function cancelCloseExportSubmenu() {
 
 function closeToolbarMoreMenu() {
   closeExportSubmenu();
+  closeSyncSubmenu();
   const menu = document.getElementById('toolbar-more-menu');
   const btn = document.getElementById('btn-toolbar-more');
   if (menu && menu.classList.contains('is-open')) {
@@ -1273,8 +1337,244 @@ const SETTINGS_SUBPAGE_TITLES = {
   trees: 'Arbres & Sessions',
   appearance: 'Liquid Glass',
   gemini: 'Clé API Gemini',
-  export: 'Export'
+  export: 'Export',
+  sync: 'Synchronisation'
 };
+
+const SYNC_TARGET_LABELS = {
+  gdrive: 'Google Drive',
+  icloud: 'iCloud Drive',
+  folder: 'Dossier local',
+  download: 'Téléchargement'
+};
+
+const SYNC_PREFS_KEY = 'lignee_sync_prefs_v1';
+
+function getSyncPreferences() {
+  const defaults = {
+    gedcom: true,
+    json: true,
+    media: true,
+    sources: true,
+    enquetes: true,
+    settings: false,
+    target: 'gdrive',
+    lastSyncAt: null
+  };
+  try {
+    const raw = JSON.parse(localStorage.getItem(SYNC_PREFS_KEY) || 'null');
+    if (raw && typeof raw === 'object') {
+      return Object.assign({}, defaults, raw);
+    }
+  } catch (_) {}
+  return defaults;
+}
+
+function saveSyncPreferences(prefs) {
+  try {
+    localStorage.setItem(SYNC_PREFS_KEY, JSON.stringify(prefs));
+  } catch (_) {}
+}
+
+function formatSyncTimestamp(isoStr) {
+  if (!isoStr) return 'Jamais';
+  try {
+    const d = new Date(isoStr);
+    if (isNaN(d.getTime())) return 'Jamais';
+    return d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  } catch (_) {
+    return 'Jamais';
+  }
+}
+
+function syncSyncSettingsUI() {
+  const prefs = getSyncPreferences();
+  const setChk = (id, val) => { const el = document.getElementById(id); if (el) el.checked = !!val; };
+  setChk('sync-opt-gedcom', prefs.gedcom);
+  setChk('sync-opt-json', prefs.json);
+  setChk('sync-opt-media', prefs.media);
+  setChk('sync-opt-sources', prefs.sources);
+  setChk('sync-opt-enquetes', prefs.enquetes);
+  setChk('sync-opt-settings', prefs.settings);
+  const tgt = document.getElementById('settings-sync-target');
+  if (tgt) tgt.value = prefs.target || 'gdrive';
+  const lastEl = document.getElementById('settings-sync-last-val');
+  if (lastEl) lastEl.textContent = formatSyncTimestamp(prefs.lastSyncAt);
+}
+
+function handleSyncPreferencesChange() {
+  const prev = getSyncPreferences();
+  const getChk = (id, fb) => { const el = document.getElementById(id); return el ? !!el.checked : fb; };
+  const tgtEl = document.getElementById('settings-sync-target');
+  const next = {
+    gedcom: getChk('sync-opt-gedcom', prev.gedcom),
+    json: getChk('sync-opt-json', prev.json),
+    media: getChk('sync-opt-media', prev.media),
+    sources: getChk('sync-opt-sources', prev.sources),
+    enquetes: getChk('sync-opt-enquetes', prev.enquetes),
+    settings: getChk('sync-opt-settings', prev.settings),
+    target: tgtEl ? tgtEl.value : prev.target,
+    lastSyncAt: prev.lastSyncAt
+  };
+  saveSyncPreferences(next);
+  updateSettingsCategorySummaries();
+}
+
+function buildSyncFiles(prefs) {
+  const files = [];
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const activeTreeObj = (typeof availableTrees !== 'undefined' && Array.isArray(availableTrees))
+    ? availableTrees.find(t => t.id === activeTreeId)
+    : null;
+  const rawTreeName = (activeTreeObj && activeTreeObj.name) ? activeTreeObj.name : 'Arbre';
+  const safeTree = rawTreeName.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'Arbre';
+
+  const includeJsonPack = prefs.json || prefs.media || prefs.sources || prefs.enquetes || prefs.settings;
+  if (includeJsonPack) {
+    const peopleData = (db && Array.isArray(db.people))
+      ? db.people.map(p => {
+          if (prefs.media) return p;
+          const clone = Object.assign({}, p);
+          delete clone.photo;
+          delete clone.avatar;
+          delete clone.media;
+          return clone;
+        })
+      : [];
+
+    const bundle = {
+      ligneeSyncBundle: 1,
+      schema: 'lignee-pro-v2',
+      exportedAt: new Date().toISOString(),
+      treeName: rawTreeName,
+      included: {
+        json: !!prefs.json,
+        media: !!prefs.media,
+        sources: !!prefs.sources,
+        enquetes: !!prefs.enquetes,
+        settings: !!prefs.settings
+      },
+      people: peopleData,
+      genealogicalEdges: (db && Array.isArray(db.genealogicalEdges)) ? db.genealogicalEdges : [],
+      edges: (db && Array.isArray(db.edges)) ? db.edges : [],
+      sources: prefs.sources && db && Array.isArray(db.sources) ? db.sources : []
+    };
+
+    if (prefs.enquetes) {
+      if (typeof researchMissions !== 'undefined') bundle.researchMissions = researchMissions;
+      if (typeof negativeSearches !== 'undefined') bundle.negativeSearches = negativeSearches;
+      if (typeof proofVerdicts !== 'undefined') bundle.proofVerdicts = proofVerdicts;
+      if (typeof stagedRecords !== 'undefined') bundle.stagedRecords = stagedRecords;
+      if (typeof enqueteDrafts !== 'undefined') bundle.enqueteDrafts = enqueteDrafts;
+    }
+
+    if (prefs.settings) {
+      bundle.appSettings = {
+        liquidUnified: localStorage.getItem('lignee_liquid_unified') || '50',
+        exportSettings: localStorage.getItem('lignee_export_settings_v1') || null,
+        geminiApiKey: localStorage.getItem('gemini_api_key') || ''
+      };
+    }
+
+    const jsonStr = JSON.stringify(bundle, null, 2);
+    files.push(new File([jsonStr], `LigneePro_Sync_${safeTree}_${dateTag}.json`, { type: 'application/json' }));
+  }
+
+  if (prefs.gedcom && typeof GedcomEngine !== 'undefined' && typeof GedcomEngine.exportToGedcom === 'function') {
+    const expCfg = (typeof getExportSettings === 'function') ? getExportSettings() : { version: '5.5.1' };
+    const gedVer = (expCfg && expCfg.format === 'gedcom' && expCfg.version) ? expCfg.version : '5.5.1';
+    const gedStr = GedcomEngine.exportToGedcom(db, { version: gedVer });
+    files.push(new File([gedStr], `LigneePro_${safeTree}_${dateTag}.ged`, { type: 'text/plain;charset=utf-8' }));
+  }
+
+  return files;
+}
+
+function triggerFileDownload(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+async function runSyncExport() {
+  const prefs = getSyncPreferences();
+  const files = buildSyncFiles(prefs);
+  if (!files.length) {
+    showToast('Activez au moins un élément dans Paramètres > Synchronisation');
+    return;
+  }
+
+  const targetLabel = SYNC_TARGET_LABELS[prefs.target] || 'Google Drive';
+
+  try {
+    // 1. Dossier local synchronisé sur PC/Mac (Chrome/Edge File System Access API)
+    if (prefs.target === 'folder' && typeof window.showDirectoryPicker === 'function') {
+      const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+      for (const f of files) {
+        const fh = await dirHandle.getFileHandle(f.name, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(f);
+        await writable.close();
+      }
+      prefs.lastSyncAt = new Date().toISOString();
+      saveSyncPreferences(prefs);
+      syncSyncSettingsUI();
+      showToast(`Synchronisé dans le dossier (${files.length} fichier${files.length > 1 ? 's' : ''})`);
+      return;
+    }
+
+    // 2. Partage natif iOS / mobile vers Google Drive ou iCloud Drive / Fichiers
+    if ((prefs.target === 'gdrive' || prefs.target === 'icloud') && navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({
+        files,
+        title: 'Synchronisation Lignée Pro',
+        text: `Sauvegarde vers ${targetLabel}`
+      });
+      prefs.lastSyncAt = new Date().toISOString();
+      saveSyncPreferences(prefs);
+      syncSyncSettingsUI();
+      showToast(`Synchronisation envoyée vers ${targetLabel}`);
+      return;
+    }
+
+    // 3. Repli universel (PC/Mac ou Téléchargement direct)
+    files.forEach((f, i) => {
+      setTimeout(() => triggerFileDownload(f), i * 260);
+    });
+    prefs.lastSyncAt = new Date().toISOString();
+    saveSyncPreferences(prefs);
+    syncSyncSettingsUI();
+    showToast(
+      prefs.target === 'download'
+        ? `Téléchargement lancé (${files.length} fichier${files.length > 1 ? 's' : ''})`
+        : `Fichier${files.length > 1 ? 's' : ''} prêt${files.length > 1 ? 's' : ''} — déposez dans ${targetLabel}`
+    );
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    files.forEach((f, i) => setTimeout(() => triggerFileDownload(f), i * 260));
+    showToast(`Téléchargé — déposez dans ${targetLabel}`);
+  }
+}
+
+function triggerSyncImport() {
+  const inp = document.getElementById('toolbar-gedcom-import-input');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  } else {
+    showToast('Sélecteur de fichiers indisponible');
+  }
+}
+
+window.syncSyncSettingsUI = syncSyncSettingsUI;
+window.handleSyncPreferencesChange = handleSyncPreferencesChange;
+window.runSyncExport = runSyncExport;
+window.triggerSyncImport = triggerSyncImport;
 
 function updateSettingsCategorySummaries() {
   const treesEl = document.getElementById('settings-cat-val-trees');
@@ -1297,6 +1597,11 @@ function updateSettingsCategorySummaries() {
     expEl.textContent = format === 'gedcom'
       ? `GEDCOM ${version}`
       : (version === 'gedcom-json' ? 'GEDCOM-JSON' : `JSON ${version}`);
+  }
+  const syncEl = document.getElementById('settings-cat-val-sync');
+  if (syncEl) {
+    const prefs = getSyncPreferences();
+    syncEl.textContent = SYNC_TARGET_LABELS[prefs.target] || 'Google Drive';
   }
 }
 
@@ -1546,8 +1851,9 @@ function openSettingsSidebar() {
     if (slider) slider.value = savedVal;
     handleUnifiedLiquidGlassChange(savedVal);
 
-    // Synchroniser les paramètres de format d'export
+    // Synchroniser les paramètres de format d'export et de synchronisation
     if (typeof syncExportSettingsUI === 'function') syncExportSettingsUI();
+    if (typeof syncSyncSettingsUI === 'function') syncSyncSettingsUI();
 
     updateSettingsCategorySummaries();
 
@@ -1778,13 +2084,9 @@ window.setTreeDepth = setTreeDepth;
 window.toggleTheme = toggleDarkMode;
 
 function setInspectorOpen(open) {
-  inspectorOpen = !!open;
-  const insp = document.getElementById('right-inspector');
-  if (insp) {
-    insp.classList.toggle('hidden', !inspectorOpen);
-  }
-  if (window.lucide && typeof lucide.createIcons === 'function') {
-    try { lucide.createIcons(); } catch (err) {}
+  inspectorOpen = false;
+  if (open && db && db.selectedPersonId && typeof openPersonFiche === 'function') {
+    openPersonFiche(db.selectedPersonId);
   }
 }
 
@@ -1896,8 +2198,10 @@ function syncMainToolbarScrolled() {
   const toolbar = document.querySelector('header.liquid-toolbar');
   if (!toolbar) return;
   const activeView = document.querySelector('main > section[id^="view-"]:not(.hidden)');
-  const isScrolled = !!(activeView && activeView.scrollTop > 2);
+  const isTreeView = !!(activeView && activeView.id === 'view-tree');
+  const isScrolled = isTreeView || !!(activeView && activeView.scrollTop > 2);
   toolbar.classList.toggle('is-scrolled', isScrolled);
+  toolbar.classList.toggle('is-tree-liquid-header', isTreeView);
 }
 
 function initMainToolbarScrollListener() {
@@ -2071,6 +2375,17 @@ function selectPerson(personId) {
   const p = db.people.find(x => x.id === personId);
   if (!p) return;
 
+  // En mode TEST (Focus dynamique) : taper une carte non-centrée la glisse au centre et déploie ses branches ;
+  // taper à nouveau sur la carte déjà au centre ouvre sa Fiche.
+  if (currentView === 'tree' && treeMode === 'TEST' && testFocusState) {
+    const targetNode = testFocusState.nodesByPersonId.get(personId);
+    if (targetNode && testFocusState.focusNode && testFocusState.focusNode.person.id !== personId) {
+      db.selectedPersonId = personId;
+      focusTestNodeAndCenter(targetNode);
+      return;
+    }
+  }
+
   const isAlreadySelected = (db.selectedPersonId === personId);
 
   if (!isAlreadySelected) {
@@ -2080,14 +2395,19 @@ function selectPerson(personId) {
     historyIndex = selectionHistory.length - 1;
   }
 
-  setInspectorOpen(true);
-  renderInspector();
-
   if (currentView === 'tree') {
     renderTreeView();
-    if (treeMode !== 'FAN') {
+    if (treeMode !== 'FAN' && treeMode !== 'TEST') {
       centerTreeOnPerson(personId, true);
     }
+  }
+
+  // Ouvrir la page Fiche de la personne
+  if (typeof openPersonFiche === 'function') {
+    openPersonFiche(personId);
+  } else {
+    setInspectorOpen(true);
+    renderInspector();
   }
 
   if (!isAlreadySelected && typeof pushNavState === 'function') {
@@ -2184,6 +2504,8 @@ function updateTreeTypeMenu() {
   const modes = [
     { id: 'RADIAL_CONE', label: 'Cône Radial (Logarithmique)', icon: 'sun' },
     { id: 'ANCESTORS', label: 'Ascendance', icon: 'git-fork' },
+    { id: 'FREE_LAYOUT', label: 'Placement libre', icon: 'move' },
+    { id: 'TEST', label: 'TEST', icon: 'sparkles' },
     { id: 'DESCENDANTS', label: 'Descendance', icon: 'git-branch' },
     { id: 'FAN', label: 'Éventail', icon: 'compass' },
     { id: 'VERIFIED_PEDIGREE', label: 'Pedigree Vérifié (Enquête)', icon: 'shield-check' }
@@ -2382,6 +2704,8 @@ function setTreeMode(mode) {
   const modeMeta = {
     RADIAL_CONE: { icon: 'sun', label: 'Cône Radial' },
     ANCESTORS: { icon: 'git-fork', label: 'Ascendance' },
+    FREE_LAYOUT: { icon: 'move', label: 'Placement libre' },
+    TEST: { icon: 'sparkles', label: 'TEST' },
     DESCENDANTS: { icon: 'git-branch', label: 'Descendance' },
     FAN: { icon: 'compass', label: 'Éventail' },
     VERIFIED_PEDIGREE: { icon: 'shield-check', label: 'Pedigree Vérifié (Enquête)' }
@@ -2475,7 +2799,12 @@ function getPersonMainPlace(p) {
 function renderTreeView() {
   const connectorsLayer = document.getElementById('svg-connectors-layer');
   const nodesLayer = document.getElementById('svg-nodes-layer');
+  const container = document.getElementById('view-tree');
   if (!connectorsLayer || !nodesLayer) return;
+
+  if (container) {
+    container.classList.toggle('is-free-layout', treeMode === 'FREE_LAYOUT');
+  }
 
   connectorsLayer.innerHTML = '';
   nodesLayer.innerHTML = '';
@@ -2486,10 +2815,18 @@ function renderTreeView() {
     renderRadialConeVector(nodesLayer, connectorsLayer);
   } else if (treeMode === 'VERIFIED_PEDIGREE') {
     renderVerifiedPedigreeVector(nodesLayer, connectorsLayer);
+  } else if (treeMode === 'FREE_LAYOUT') {
+    renderFreeLayoutVector(nodesLayer, connectorsLayer);
+  } else if (treeMode === 'TEST') {
+    renderTestFunnelVector(nodesLayer, connectorsLayer);
   } else {
     renderPedigreeVector(nodesLayer, connectorsLayer);
   }
+  updateFreeLayoutResetButton();
   updateTreeTransform();
+  if (currentView === 'tree' && typeof syncMainToolbarScrolled === 'function') {
+    requestAnimationFrame(syncMainToolbarScrolled);
+  }
 }
 
 /**
@@ -3517,6 +3854,256 @@ function renderPedigreeVector(nodesLayer, connectorsLayer) {
   nodesLayer.innerHTML = nodesSvg;
 }
 
+// =============================================================================
+// 5.2a VUE PLACEMENT LIBRE (BASE ASCENDANCE + DÉPLACEMENT LIBRE DES CARTES)
+// =============================================================================
+const FREE_LAYOUT_STORAGE_KEY = 'lignee_free_layout_positions_v1';
+let freeLayoutPositions = {};
+try {
+  const _rawFreePos = localStorage.getItem(FREE_LAYOUT_STORAGE_KEY);
+  if (_rawFreePos) freeLayoutPositions = JSON.parse(_rawFreePos) || {};
+} catch (e) { freeLayoutPositions = {}; }
+
+let freeLayoutState = null;
+
+function saveFreeLayoutPositions() {
+  try {
+    localStorage.setItem(FREE_LAYOUT_STORAGE_KEY, JSON.stringify(freeLayoutPositions));
+  } catch (e) {}
+}
+
+function getFreeLayoutKey(rootId, personId) {
+  return `${rootId}::${personId}`;
+}
+
+function updateFreeLayoutResetButton() {
+  const btn = document.getElementById('btn-tree-reset-free-layout');
+  if (!btn) return;
+  const activeRootId = treeRootPersonId || db.rootPersonId || '';
+  const prefix = `${activeRootId}::`;
+  const hasCustom = Object.keys(freeLayoutPositions).some(k => k.startsWith(prefix));
+  btn.classList.toggle('hidden', !(treeMode === 'FREE_LAYOUT' && hasCustom));
+}
+
+function resetFreeLayoutPositions() {
+  const activeRootId = treeRootPersonId || db.rootPersonId || '';
+  const prefix = `${activeRootId}::`;
+  Object.keys(freeLayoutPositions).forEach(k => {
+    if (k.startsWith(prefix)) delete freeLayoutPositions[k];
+  });
+  saveFreeLayoutPositions();
+  if (treeMode === 'FREE_LAYOUT') {
+    renderTreeView();
+    recenterOnRoot();
+  }
+  updateFreeLayoutResetButton();
+  showToast('Placement libre réinitialisé');
+}
+window.resetFreeLayoutPositions = resetFreeLayoutPositions;
+
+function computeFreeLayoutEdgePath(child, parent, cardH) {
+  const halfH = cardH / 2;
+  const dy = parent.y - child.y;
+  let fromX = child.x;
+  let fromY = child.y - halfH;
+  let toX = parent.x;
+  let toY = parent.y + halfH;
+
+  if (dy > cardH * 0.4) {
+    // Parent déplacé sous l'enfant
+    fromY = child.y + halfH;
+    toY = parent.y - halfH;
+    const midY = (fromY + toY) / 2;
+    return `M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`;
+  }
+  if (Math.abs(dy) <= cardH * 0.4) {
+    // Parent et enfant sur le même niveau horizontal
+    const dir = parent.x >= child.x ? 1 : -1;
+    fromX = child.x + dir * halfH;
+    fromY = child.y;
+    toX = parent.x - dir * halfH;
+    toY = parent.y;
+    const midX = (fromX + toX) / 2;
+    return `M ${fromX} ${fromY} C ${midX} ${fromY}, ${midX} ${toY}, ${toX} ${toY}`;
+  }
+  const midY = (fromY + toY) / 2;
+  return `M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`;
+}
+
+function updateFreeLayoutNodeAndEdges(node) {
+  if (!freeLayoutState || !node) return;
+  if (node.el) {
+    node.el.setAttribute('transform', `translate(${node.x}, ${node.y})`);
+  }
+  treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+  const edges = freeLayoutState.edgesByUid.get(node.uid) || [];
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (e.el) {
+      e.el.setAttribute('d', computeFreeLayoutEdgePath(e.child, e.parent, freeLayoutState.cardH));
+    }
+  }
+}
+
+function renderFreeLayoutVector(nodesLayer, connectorsLayer) {
+  freeLayoutState = null;
+  if (!db.people || db.people.length === 0) return;
+
+  const peopleMap = new Map(db.people.map(p => [p.id, p]));
+  const activeRootId = treeRootPersonId || db.rootPersonId;
+  let root = peopleMap.get(activeRootId) || db.people[0];
+  if (!root) return;
+
+  const implexCounts = WrightEngine.computeImplexCounts(db.rootPersonId, db.people, peopleMap);
+  const cardW = computeDynamicCardWidth();
+  const cardH = 76;
+  const minGapX = 28;
+  const slotUnit = cardW + minGapX;
+  const rowHeight = 135;
+
+  let uidCounter = 0;
+  function buildAncestryTree(personId, gen) {
+    if (!personId || gen >= treeDepth) return null;
+    const person = peopleMap.get(personId);
+    if (!person) return null;
+
+    uidCounter++;
+    const node = {
+      uid: `free-${person.id}-${gen}-${uidCounter}`,
+      person,
+      gen,
+      father: null,
+      mother: null,
+      subtreeWidth: 0,
+      x: 0,
+      y: 0,
+      el: null
+    };
+
+    if (gen < treeDepth - 1) {
+      if (person.fatherId) node.father = buildAncestryTree(person.fatherId, gen + 1);
+      if (person.motherId) node.mother = buildAncestryTree(person.motherId, gen + 1);
+    }
+    return node;
+  }
+
+  const rootNode = buildAncestryTree(root.id, 0);
+  if (!rootNode) return;
+
+  function computeSubtreeWidth(node) {
+    if (!node) return 0;
+    if (!node.father && !node.mother) {
+      node.subtreeWidth = slotUnit;
+      return node.subtreeWidth;
+    }
+    const fw = node.father ? computeSubtreeWidth(node.father) : (slotUnit / 2);
+    const mw = node.mother ? computeSubtreeWidth(node.mother) : (slotUnit / 2);
+    node.subtreeWidth = Math.max(fw + mw, slotUnit);
+    return node.subtreeWidth;
+  }
+  computeSubtreeWidth(rootNode);
+
+  const allNodes = [];
+  function assignX(node, leftX) {
+    if (!node) return;
+    const fw = node.father ? node.father.subtreeWidth : (slotUnit / 2);
+    if (node.father && node.mother) {
+      assignX(node.father, leftX);
+      assignX(node.mother, leftX + fw);
+      node.x = (node.father.x + node.mother.x) / 2;
+    } else if (node.father) {
+      assignX(node.father, leftX);
+      node.x = node.father.x;
+    } else if (node.mother) {
+      assignX(node.mother, leftX + fw);
+      node.x = node.mother.x;
+    } else {
+      node.x = leftX + node.subtreeWidth / 2;
+    }
+    allNodes.push(node);
+  }
+  assignX(rootNode, 0);
+
+  let maxGenFound = 0;
+  allNodes.forEach(n => { if (n.gen > maxGenFound) maxGenFound = n.gen; });
+
+  const topY = 120;
+  allNodes.forEach(n => {
+    n.y = topY + (maxGenFound - n.gen) * rowHeight;
+  });
+
+  const shiftX = 2600 - rootNode.x;
+  allNodes.forEach(n => { n.x += shiftX; });
+
+  // Appliquer les positions personnalisées enregistrées pour cette racine
+  allNodes.forEach(n => {
+    const saved = freeLayoutPositions[getFreeLayoutKey(root.id, n.person.id)];
+    if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') {
+      n.x = saved.x;
+      n.y = saved.y;
+    }
+  });
+
+  lastRootPos = { x: rootNode.x, y: rootNode.y };
+
+  // Connecteurs avec IDs pour mise à jour live au drag
+  let connectorsSvg = '';
+  const edges = [];
+  const edgesByUid = new Map();
+  let edgeIdx = 0;
+
+  allNodes.forEach(child => {
+    [child.father, child.mother].forEach(parent => {
+      if (!parent) return;
+      const edgeId = `free-edge-${edgeIdx++}`;
+      const d = computeFreeLayoutEdgePath(child, parent, cardH);
+      connectorsSvg += `
+        <path id="${edgeId}" d="${d}" fill="none" stroke="rgba(134,134,139,0.42)" stroke-width="2" vector-effect="non-scaling-stroke" />
+      `;
+      const edge = { id: edgeId, child, parent, el: null };
+      edges.push(edge);
+      if (!edgesByUid.has(child.uid)) edgesByUid.set(child.uid, []);
+      if (!edgesByUid.has(parent.uid)) edgesByUid.set(parent.uid, []);
+      edgesByUid.get(child.uid).push(edge);
+      edgesByUid.get(parent.uid).push(edge);
+    });
+  });
+
+  connectorsLayer.innerHTML = connectorsSvg;
+
+  treeNodePositions.clear();
+  const nodesByUid = new Map();
+  let nodesSvg = '';
+  allNodes.forEach(node => {
+    treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    nodesByUid.set(node.uid, node);
+    const p = node.person;
+    const isSelected = p.id === db.selectedPersonId;
+    const implexCount = implexCounts[p.id] || 0;
+    const status = getPersonVerificationStatus(p);
+    const statusInfo = getStatusColor(status);
+    const cardHtml = generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
+    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="free-node-${node.uid}" data-free-uid="${node.uid}" class="svg-node"`);
+  });
+
+  nodesLayer.innerHTML = nodesSvg;
+
+  allNodes.forEach(node => {
+    node.el = document.getElementById(`free-node-${node.uid}`);
+  });
+  edges.forEach(edge => {
+    edge.el = document.getElementById(edge.id);
+  });
+
+  freeLayoutState = {
+    rootId: root.id,
+    nodesByUid,
+    edges,
+    edgesByUid,
+    cardH
+  };
+}
+
 /**
  * Détermine si un individu a reçu la validation finale (OK / Promotion GPS)
  * depuis la page Enquête de l'onglet "Recherche & Archives".
@@ -3803,12 +4390,131 @@ function renderVerifiedPedigreeVector(nodesLayer, connectorsLayer) {
   nodesLayer.innerHTML = nodesSvg;
 }
 
+// État d'animation organique pour la vue Cône Radial (symétrie binaire + 0 chevauchement)
+let radialConeLayoutState = null;
+let radialConeAnchorGen = 0;
+let radialConeAnimRaf = null;
+let isRadialConeSyncingTransform = false;
+
+function stopRadialConeAnimation() {
+  if (radialConeAnimRaf) {
+    cancelAnimationFrame(radialConeAnimRaf);
+    radialConeAnimRaf = null;
+  }
+}
+
+function computeRadialConeTargetAnchor(layout) {
+  if (!layout || layout.maxGen <= 0) return 0;
+  const container = document.getElementById('view-tree');
+  const rect = container ? container.getBoundingClientRect() : null;
+  const w = (rect && rect.width > 80) ? rect.width : ((container && container.clientWidth > 80) ? container.clientWidth : window.innerWidth);
+  const scale = treeTransform.scale || 1;
+  const padX = w <= 768 ? 24 : 48;
+
+  // Nombre maximum de cartes sans chevauchement pouvant tenir sur la largeur de l'écran au zoom actuel
+  const maxCardsFitX = Math.max(1, (w - padX) / (layout.minDist * scale));
+  // Plus grande génération binaire complète (2^g cartes) qui tient entièrement dans l'écran
+  const fitGen = Math.floor(Math.log2(maxCardsFitX));
+  return Math.max(0, Math.min(layout.maxGen, fitGen));
+}
+
+function applyRadialConePositions(layout, anchorGen) {
+  if (!layout) return;
+  const { nodes, edges, apexX, minDist, cardH } = layout;
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.gen === 0) {
+      n.x = apexX;
+    } else {
+      // Symétrie binaire stricte : ΔX(g) = minDist * 2^max(0, anchorGen - g)
+      // Garantit X_enfant === (X_père + X_mère) / 2 et ZÉRO chevauchement (pitch >= minDist)
+      const pitch = minDist * Math.pow(2, Math.max(0, anchorGen - n.gen));
+      n.x = apexX + (n.slotIdx - (n.totalSlots - 1) / 2.0) * pitch;
+    }
+    if (n.el) {
+      n.el.setAttribute('transform', `translate(${n.x}, ${n.y})`);
+    }
+    treeNodePositions.set(n.person.id, { x: n.x, y: n.y });
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (!e.el) continue;
+    const fromX = e.child.x;
+    const fromY = e.child.y - cardH / 2;
+    const toX = e.parent.x;
+    const toY = e.parent.y + cardH / 2;
+    const midY = (fromY + toY) / 2;
+    e.el.setAttribute('d', `M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}`);
+  }
+  if (currentView === 'tree' && typeof syncMainToolbarScrolled === 'function') {
+    syncMainToolbarScrolled();
+  }
+}
+
+function scheduleRadialConeOrganicUpdate() {
+  if (treeMode !== 'RADIAL_CONE' || !radialConeLayoutState || radialConeLayoutState.maxGen <= 0) return;
+  if (radialConeAnimRaf) return;
+
+  const step = () => {
+    radialConeAnimRaf = null;
+    if (treeMode !== 'RADIAL_CONE' || !radialConeLayoutState) return;
+
+    const layout = radialConeLayoutState;
+    const targetAnchor = computeRadialConeTargetAnchor(layout);
+    const diff = targetAnchor - radialConeAnchorGen;
+
+    if (Math.abs(diff) < 0.0025) {
+      if (radialConeAnchorGen !== targetAnchor) {
+        const prevAnchor = radialConeAnchorGen;
+        radialConeAnchorGen = targetAnchor;
+        compensateRadialConeFocalX(layout, prevAnchor, radialConeAnchorGen);
+        applyRadialConePositions(layout, radialConeAnchorGen);
+      }
+      return;
+    }
+
+    const prevAnchor = radialConeAnchorGen;
+    radialConeAnchorGen += diff * 0.14;
+    compensateRadialConeFocalX(layout, prevAnchor, radialConeAnchorGen);
+    applyRadialConePositions(layout, radialConeAnchorGen);
+    radialConeAnimRaf = requestAnimationFrame(step);
+  };
+
+  radialConeAnimRaf = requestAnimationFrame(step);
+}
+
+function compensateRadialConeFocalX(layout, prevAnchor, nextAnchor) {
+  const container = document.getElementById('view-tree');
+  const rect = container ? container.getBoundingClientRect() : null;
+  const w = (rect && rect.width > 80) ? rect.width : window.innerWidth;
+  const scale = treeTransform.scale || 1;
+  const dxOld = ((w / 2) - treeTransform.x) / scale - layout.apexX;
+  if (Math.abs(dxOld) < 0.5) return;
+
+  const ratio = Math.pow(2, nextAnchor - prevAnchor);
+  treeTransform.x = (w / 2) - (layout.apexX + dxOld * ratio) * scale;
+
+  isRadialConeSyncingTransform = true;
+  const g = document.getElementById('tree-svg-viewport');
+  if (g) {
+    g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
+  }
+  isRadialConeSyncingTransform = false;
+}
+
 /**
- * 5.3 Rendu Cône Radial avec Progression Logarithmique sur l'Axe Y
- * - Sur l'axe Y : Rapprochement logarithmique progressif (les générations de parents sont de plus en plus proches les unes des autres)
- * - Faisceau radial : Les cartes restent 100% horizontales avec un léger arc concentrique conique
+ * 5.3 Rendu Cône Radial Binaire Organique (Option B)
+ * - Symétrie binaire stricte : chaque enfant est exactement au milieu X de ses deux parents
+ * - Zéro chevauchement garanti (pitch >= cardW + minGapX) ; les générations trop larges débordent à gauche/droite
+ * - Hauteur constante entre chaque génération sur l'axe Y
+ * - Animation organique fluide au zoom / dézoom / scroll
  */
 function renderRadialConeVector(nodesLayer, connectorsLayer) {
+  stopRadialConeAnimation();
+  radialConeLayoutState = null;
+
   if (!db.people || db.people.length === 0) return;
 
   const peopleMap = new Map(db.people.map(p => [p.id, p]));
@@ -3824,21 +4530,15 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
 
   const cardW = computeDynamicCardWidth();
   const cardH = 76;
-  const minGapX = 28;
-  const minDist = cardW + minGapX; // 232px
+  const minGapX = 24;
+  const minDist = cardW + minGapX; // 100px : espacement minimal sans chevauchement
+  const rowHeight = 132;           // Distance verticale strictement constante entre chaque génération
   const apexX = 2600;
   const apexY = 1600;
 
-  // Progression logarithmique stricte sur l'axe Y :
-  // Les sauts verticaux entre générations diminuent au fur et à mesure (comme un logarithme)
-  const yLogOffsets = [0];
-  const logSteps = [145, 122, 102, 85, 72, 62, 54, 48];
-  for (let i = 0; i < logSteps.length; i++) {
-    yLogOffsets.push(yLogOffsets[yLogOffsets.length - 1] + logSteps[i]);
-  }
-
   let allNodes = [];
   let uidCounter = 0;
+  let maxGenFound = 0;
 
   function buildAncestryTree(personId, gen, slotPath) {
     if (!personId || gen >= treeDepth) return null;
@@ -3846,34 +4546,23 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
     // RÈGLE STRICTE : Uniquement les personnes possédant un numéro SOSA
     if (!person || !person.sosa || person.sosa < 1) return null;
 
+    if (gen > maxGenFound) maxGenFound = gen;
     uidCounter++;
+    const slotIdx = gen === 0 ? 0 : parseInt(slotPath, 2);
+    const totalSlots = Math.pow(2, gen);
+
     const node = {
       uid: `rcone-${person.id}-${gen}-${uidCounter}`,
       person,
       gen,
+      slotIdx,
+      totalSlots,
       father: null,
       mother: null,
-      x: 0,
-      y: 0
+      x: apexX,
+      y: apexY - gen * rowHeight,
+      el: null
     };
-
-    if (gen === 0) {
-      node.x = apexX;
-      node.y = apexY;
-    } else {
-      const slotIdx = parseInt(slotPath, 2);
-      const totalSlots = Math.pow(2, gen);
-      // Répartition symétrique en éventail sur l'axe X
-      node.x = apexX + (slotIdx - (totalSlots - 1) / 2.0) * minDist;
-
-      // Courbure conique radiale douce sur l'arc
-      const dx = node.x - apexX;
-      const arcDrop = Math.pow(dx / 1800.0, 2) * 40.0;
-
-      // Position Y avec compression logarithmique
-      const yOffset = yLogOffsets[gen] || (yLogOffsets[yLogOffsets.length - 1] + gen * 45);
-      node.y = (apexY - yOffset) + arcDrop;
-    }
 
     allNodes.push(node);
 
@@ -3897,22 +4586,54 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
   const rootNode = buildAncestryTree(root.id, 0, '');
   if (!rootNode) return;
 
-  lastRootPos = { x: rootNode.x, y: rootNode.y };
+  lastRootPos = { x: apexX, y: apexY };
 
-  // Connecteurs fluides reliant l'enfant à ses parents
+  const layout = {
+    nodes: allNodes,
+    edges: [],
+    apexX,
+    apexY,
+    minDist,
+    cardH,
+    rowHeight,
+    maxGen: maxGenFound
+  };
+
+  // Calcul initial de l'ancre pour le viewport courant
+  const targetAnchor = computeRadialConeTargetAnchor(layout);
+  if (radialConeAnchorGen > maxGenFound || radialConeAnchorGen < 0) {
+    radialConeAnchorGen = targetAnchor;
+  }
+  const initialAnchor = targetAnchor;
+  radialConeAnchorGen = initialAnchor;
+
+  // Positionner tous les nœuds avant le rendu SVG initial
+  allNodes.forEach(n => {
+    if (n.gen === 0) {
+      n.x = apexX;
+    } else {
+      const pitch = minDist * Math.pow(2, Math.max(0, initialAnchor - n.gen));
+      n.x = apexX + (n.slotIdx - (n.totalSlots - 1) / 2.0) * pitch;
+    }
+  });
+
+  // Connecteurs fluides reliant chaque enfant (en bas) à ses parents (en haut)
   let connectorsSvg = '';
+  let edgeIdx = 0;
   allNodes.forEach(child => {
     [child.father, child.mother].forEach(parent => {
       if (!parent) return;
+      const edgeId = `rcone-edge-${edgeIdx++}`;
       const fromX = child.x;
       const fromY = child.y - cardH / 2;
       const toX = parent.x;
       const toY = parent.y + cardH / 2;
-      const midY = fromY - (fromY - toY) * 0.48;
+      const midY = (fromY + toY) / 2;
 
       connectorsSvg += `
-        <path d="M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}" fill="none" stroke="rgba(134,134,139,0.38)" stroke-width="2" vector-effect="non-scaling-stroke" />
+        <path id="${edgeId}" d="M ${fromX} ${fromY} C ${fromX} ${midY}, ${toX} ${midY}, ${toX} ${toY}" fill="none" stroke="rgba(134,134,139,0.42)" stroke-width="2" vector-effect="non-scaling-stroke" />
       `;
+      layout.edges.push({ id: edgeId, child, parent, el: null });
     });
   });
 
@@ -3930,10 +4651,561 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
     const implexCount = implexCounts[p.id] || 0;
     const status = getPersonVerificationStatus(p);
     const statusInfo = getStatusColor(status);
-    nodesSvg += generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
+    const cardHtml = generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
+    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="rcone-node-${node.uid}" class="svg-node"`);
   });
 
   nodesLayer.innerHTML = nodesSvg;
+
+  // Mise en cache des références DOM pour les animations organiques 60/120fps sans reconstruction HTML
+  allNodes.forEach(node => {
+    node.el = document.getElementById(`rcone-node-${node.uid}`);
+  });
+  layout.edges.forEach(edge => {
+    edge.el = document.getElementById(edge.id);
+  });
+
+  radialConeLayoutState = layout;
+}
+
+// =============================================================================
+// 5.4 VUE TEST — FOCUS DYNAMIQUE DOUX & TOUTES GÉNÉRATIONS VISIBLES (60–120 FPS)
+// - Toutes les générations jusqu'à treeDepth restent visibles (culling uniquement hors écran)
+// - Les parents de la carte au centre restent toujours proches au-dessus, même à 10G+
+// - Focus subtil et transitions calmes/fluides (anti-saccades au drag)
+// =============================================================================
+let testFocusState = null;
+let testFocusAnimRaf = null;
+let testFocusLastFrameTs = 0;
+let testFocusLastSwitchTs = 0;
+let testCameraTarget = null; // { x, y } pour glisser doucement une carte tapée au centre
+
+function stopTestFocusAnimation() {
+  if (testFocusAnimRaf) {
+    cancelAnimationFrame(testFocusAnimRaf);
+    testFocusAnimRaf = null;
+  }
+  testFocusLastFrameTs = 0;
+  testCameraTarget = null;
+}
+
+function computeTestFocusTargets(state, focusNode, anchorWorld = true) {
+  if (!state || !focusNode) return;
+  const { nodes } = state;
+
+  const anchorX = anchorWorld ? focusNode.x : state.apexX;
+  const anchorY = anchorWorld ? focusNode.y : state.apexY;
+  const rowH = 116;
+  const minDist = 88; // Zéro chevauchement pour les générations supérieures (76 * 0.88 = 67px < 88px)
+
+  const placed = new Set();
+
+  function placeNode(node, tx, ty, tScale, tOpacity) {
+    if (!node || placed.has(node.uid)) return;
+    placed.add(node.uid);
+    node.tx = tx;
+    node.ty = ty;
+    node.tScale = tScale;
+    node.tOpacity = tOpacity;
+  }
+
+  // 1. Carte focale au centre (focus doux et équilibré)
+  placeNode(focusNode, anchorX, anchorY, 1.06, 1.0);
+
+  // 2. Tous les ancêtres de focusNode jusqu'à treeDepth (toutes générations visibles, 0 chevauchement)
+  // RÈGLE : les parents de la carte au centre sont TOUJOURS au-dessus d'elle de façon parfaitement symétrique
+  // (±86px si les 2 parents sont connus, pile au-dessus si un seul parent est connu)
+  function placeAncestorsBfs(rootFocus) {
+    const queue = [];
+    const hasBoth = !!(rootFocus.father && rootFocus.mother);
+    // Parent unique : recentré pile au-dessus du focus (décalage propagé à toute sa branche)
+    const singleShift = 172 / 2; // annule le décalage naturel du créneau ±86px
+    if (rootFocus.father) queue.push({ node: rootFocus.father, depth: 1, slotIdx: 0, offsetX: hasBoth ? 0 : singleShift });
+    if (rootFocus.mother) queue.push({ node: rootFocus.mother, depth: 1, slotIdx: 1, offsetX: hasBoth ? 0 : -singleShift });
+
+    while (queue.length > 0) {
+      const { node, depth, slotIdx, offsetX } = queue.shift();
+      const totalSlots = Math.pow(2, depth);
+      let pitch = minDist;
+      let sc = 0.86;
+      let op = 0.88;
+
+      if (depth === 1) {
+        pitch = 172; // ±86px : parents proches juste au-dessus du focus
+        sc = 1.0;
+        op = 1.0;
+      } else if (depth === 2) {
+        pitch = 104; // 4 grands-parents bien répartis juste au-dessus
+        sc = 0.94;
+        op = 0.96;
+      } else if (depth === 3) {
+        pitch = 92;
+        sc = 0.88;
+        op = 0.92;
+      } else {
+        pitch = minDist;
+        sc = 0.84;
+        op = 0.86;
+      }
+
+      const dx = (slotIdx - (totalSlots - 1) / 2.0) * pitch + offsetX;
+      const ty = anchorY - depth * rowH;
+      placeNode(node, anchorX + dx, ty, sc, op);
+
+      if (node.father) queue.push({ node: node.father, depth: depth + 1, slotIdx: slotIdx * 2, offsetX });
+      if (node.mother) queue.push({ node: node.mother, depth: depth + 1, slotIdx: slotIdx * 2 + 1, offsetX });
+    }
+  }
+  placeAncestorsBfs(focusNode);
+
+  // 3. Descendance directe sous le focus (enfant, petit-enfant… jusqu'à Sosa 1) + autres branches visibles sur les côtés
+  let curChild = focusNode.child;
+  let prevNode = focusNode;
+  let downStep = 1;
+  let childOffsetX = 0;
+
+  while (curChild) {
+    const isPrevFather = (curChild.father === prevNode);
+    const otherParent = isPrevFather ? curChild.mother : curChild.father;
+    const sideDir = isPrevFather ? 1 : -1;
+
+    if (downStep === 1 && otherParent) {
+      childOffsetX = sideDir * 44;
+    }
+
+    const childX = anchorX + childOffsetX;
+    const childY = anchorY + downStep * rowH;
+    const childScale = Math.max(0.84, 0.96 - (downStep - 1) * 0.04);
+    const childOp = Math.max(0.82, 0.94 - (downStep - 1) * 0.04);
+    placeNode(curChild, childX, childY, childScale, childOp);
+
+    // Placer l'autre branche parentale de manière compacte et visible sur le côté
+    if (otherParent && !placed.has(otherParent.uid)) {
+      const sideBaseX = childX + sideDir * (downStep === 1 ? 156 : 140);
+      const sideBaseY = childY - rowH;
+      placeNode(otherParent, sideBaseX, sideBaseY, 0.88, 0.84);
+
+      const sideQueue = [];
+      if (otherParent.father) sideQueue.push({ node: otherParent.father, d: 1, s: 0 });
+      if (otherParent.mother) sideQueue.push({ node: otherParent.mother, d: 1, s: 1 });
+      while (sideQueue.length > 0) {
+        const item = sideQueue.shift();
+        const slots = Math.pow(2, item.d);
+        const offsetInSide = (item.s - (slots - 1) / 2.0) * minDist;
+        // Décaler la branche latérale vers l'extérieur pour éviter tout chevauchement avec la branche focale
+        const outwardShift = sideDir * (item.d * minDist * 0.65);
+        placeNode(
+          item.node,
+          sideBaseX + outwardShift + offsetInSide,
+          sideBaseY - item.d * rowH,
+          0.84,
+          0.80
+        );
+        if (item.node.father) sideQueue.push({ node: item.node.father, d: item.d + 1, s: item.s * 2 });
+        if (item.node.mother) sideQueue.push({ node: item.node.mother, d: item.d + 1, s: item.s * 2 + 1 });
+      }
+    }
+
+    prevNode = curChild;
+    curChild = curChild.child;
+    downStep++;
+  }
+
+  // 4. Sécurité : tout nœud restant non encore placé reste visible à sa génération
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!placed.has(n.uid)) {
+      placeNode(n, n.x, anchorY - (n.gen - focusNode.gen) * rowH, 0.84, 0.80);
+    }
+  }
+
+  // 5. GARANTIE STRICTE ZÉRO CHEVAUCHEMENT (résolution ligne par ligne depuis le centre focal)
+  // Préserve exactement la proximité autour du focus et repousse uniquement vers l'extérieur si deux cartes se touchent
+  const byGen = new Map();
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!byGen.has(n.gen)) byGen.set(n.gen, []);
+    byGen.get(n.gen).push(n);
+  }
+
+  const cardHalfPad = 10; // 20px d'espace minimum garanti entre deux cartes voisines
+  byGen.forEach(rowNodes => {
+    if (rowNodes.length < 2) return;
+    // Trier de gauche à droite selon l'ordre binaire naturel (tx, puis sosa/uid)
+    // Ordre binaire canonique (jamais modifié) : garantit un arbre planaire, sans croisement
+    // et sans que deux cartes ne se traversent pendant les animations de focus
+    rowNodes.sort((a, b) => a.slotKey - b.slotKey);
+
+    // Pivots fixes (jamais déplacés par la résolution) :
+    // - rangée du focus : la carte au centre
+    // - rangée des parents du focus : le père ET la mère (symétrie stricte au-dessus du focus)
+    // - autres rangées : le nœud le plus proche du centre focal
+    let leftPivotIdx = -1;
+    let rightPivotIdx = -1;
+    const focusIdx = rowNodes.indexOf(focusNode);
+    const fIdx = focusNode.father ? rowNodes.indexOf(focusNode.father) : -1;
+    const mIdx = focusNode.mother ? rowNodes.indexOf(focusNode.mother) : -1;
+
+    if (focusIdx >= 0) {
+      leftPivotIdx = rightPivotIdx = focusIdx;
+    } else if (fIdx >= 0 || mIdx >= 0) {
+      const idxs = [fIdx, mIdx].filter(i => i >= 0);
+      leftPivotIdx = Math.min(...idxs);
+      rightPivotIdx = Math.max(...idxs);
+    } else {
+      let bestPivotDist = Infinity;
+      for (let i = 0; i < rowNodes.length; i++) {
+        const d = Math.abs(rowNodes[i].tx - anchorX);
+        if (d < bestPivotDist) {
+          bestPivotDist = d;
+          leftPivotIdx = rightPivotIdx = i;
+        }
+      }
+    }
+
+    // Balayage vers la droite depuis le pivot droit
+    for (let i = rightPivotIdx + 1; i < rowNodes.length; i++) {
+      const prev = rowNodes[i - 1];
+      const curr = rowNodes[i];
+      const minSep = (76 * prev.tScale) / 2 + (76 * curr.tScale) / 2 + cardHalfPad * 2;
+      if (curr.tx < prev.tx + minSep) {
+        curr.tx = prev.tx + minSep;
+      }
+    }
+
+    // Balayage vers la gauche depuis le pivot gauche
+    for (let i = leftPivotIdx - 1; i >= 0; i--) {
+      const next = rowNodes[i + 1];
+      const curr = rowNodes[i];
+      const minSep = (76 * next.tScale) / 2 + (76 * curr.tScale) / 2 + cardHalfPad * 2;
+      if (curr.tx > next.tx - minSep) {
+        curr.tx = next.tx - minSep;
+      }
+    }
+  });
+}
+
+function applyTestFocusDom(state) {
+  if (!state) return;
+  const { nodes, edges, cardH } = state;
+
+  const container = document.getElementById('view-tree');
+  const rect = container ? container.getBoundingClientRect() : null;
+  const viewW = (rect && rect.width > 80) ? rect.width : window.innerWidth;
+  const viewH = (rect && rect.height > 80) ? rect.height : window.innerHeight;
+  const scale = treeTransform.scale || 1;
+  const margin = 140; // Marge hors écran pour une entrée/sortie fluide sans pop
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n.el) continue;
+    const sx = n.x * scale + treeTransform.x;
+    const sy = n.y * scale + treeTransform.y;
+    const inView = (sx >= -margin && sx <= viewW + margin && sy >= -margin && sy <= viewH + margin);
+    n.inView = inView;
+
+    if (!inView) {
+      if (n.el.style.display !== 'none') n.el.style.display = 'none';
+      continue;
+    }
+    if (n.el.style.display === 'none') n.el.style.display = '';
+    n.el.setAttribute('transform', `translate(${n.x.toFixed(1)}, ${n.y.toFixed(1)}) scale(${n.scale.toFixed(3)})`);
+    n.el.style.opacity = n.opacity.toFixed(3);
+    treeNodePositions.set(n.person.id, { x: n.x, y: n.y });
+  }
+
+  for (let i = 0; i < edges.length; i++) {
+    const e = edges[i];
+    if (!e.el) continue;
+    if (!e.child.inView && !e.parent.inView) {
+      if (e.el.style.display !== 'none') e.el.style.display = 'none';
+      continue;
+    }
+    if (e.el.style.display === 'none') e.el.style.display = '';
+    const fromX = e.child.x;
+    const fromY = e.child.y - (cardH / 2) * e.child.scale;
+    const toX = e.parent.x;
+    const toY = e.parent.y + (cardH / 2) * e.parent.scale;
+    const midY = (fromY + toY) / 2;
+    e.el.setAttribute('d', `M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${toY.toFixed(1)}`);
+    const edgeOp = Math.min(e.child.opacity, e.parent.opacity) * 0.62;
+    e.el.style.opacity = edgeOp.toFixed(3);
+  }
+}
+
+function startTestFocusAnimationLoop() {
+  if (testFocusAnimRaf) return;
+  testFocusLastFrameTs = performance.now();
+
+  const step = (now) => {
+    testFocusAnimRaf = null;
+    if (treeMode !== 'TEST' || !testFocusState) return;
+
+    const dt = Math.min(Math.max((now - testFocusLastFrameTs) / 1000, 0.004), 0.05);
+    testFocusLastFrameTs = now;
+    // Lissage doux et posé (indépendant 60/90/120Hz)
+    const alpha = 1 - Math.exp(-6.8 * dt);
+
+    const state = testFocusState;
+    const nodes = state.nodes;
+    let moving = false;
+
+    if (testCameraTarget) {
+      const dxC = testCameraTarget.x - treeTransform.x;
+      const dyC = testCameraTarget.y - treeTransform.y;
+      if (Math.abs(dxC) > 0.35 || Math.abs(dyC) > 0.35) {
+        treeTransform.x += dxC * alpha;
+        treeTransform.y += dyC * alpha;
+        moving = true;
+      } else {
+        treeTransform.x = testCameraTarget.x;
+        treeTransform.y = testCameraTarget.y;
+        testCameraTarget = null;
+      }
+      const g = document.getElementById('tree-svg-viewport');
+      if (g) {
+        g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
+      }
+    }
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      const dx = n.tx - n.x;
+      const dy = n.ty - n.y;
+      const ds = n.tScale - n.scale;
+      const dop = n.tOpacity - n.opacity;
+
+      if (Math.abs(dx) > 0.25 || Math.abs(dy) > 0.25 || Math.abs(ds) > 0.002 || Math.abs(dop) > 0.004) {
+        n.x += dx * alpha;
+        n.y += dy * alpha;
+        n.scale += ds * alpha;
+        n.opacity += dop * alpha;
+        moving = true;
+      } else {
+        n.x = n.tx;
+        n.y = n.ty;
+        n.scale = n.tScale;
+        n.opacity = n.tOpacity;
+      }
+    }
+
+    applyTestFocusDom(state);
+
+    if (moving) {
+      testFocusAnimRaf = requestAnimationFrame(step);
+    }
+  };
+  testFocusAnimRaf = requestAnimationFrame(step);
+}
+
+function setTestFocusNode(node, anchorWorld = true) {
+  if (!testFocusState || !node) return;
+  if (testFocusState.focusNode === node) return;
+  testFocusState.focusNode = node;
+  testFocusLastSwitchTs = performance.now();
+  computeTestFocusTargets(testFocusState, node, anchorWorld);
+  startTestFocusAnimationLoop();
+}
+
+function focusTestNodeAndCenter(node) {
+  if (!testFocusState || !node) return;
+  const container = document.getElementById('view-tree');
+  const rect = container ? container.getBoundingClientRect() : null;
+  const w = (rect && rect.width > 80) ? rect.width : window.innerWidth;
+  const h = (rect && rect.height > 80) ? rect.height : window.innerHeight;
+  const scale = treeTransform.scale || 1;
+
+  testFocusState.focusNode = node;
+  testFocusLastSwitchTs = performance.now();
+  computeTestFocusTargets(testFocusState, node, true);
+  testCameraTarget = {
+    x: (w / 2) - node.tx * scale,
+    y: (h * 0.56) - node.ty * scale
+  };
+  startTestFocusAnimationLoop();
+}
+
+function updateTestFocusFromViewportCenter() {
+  if (treeMode !== 'TEST' || !testFocusState) return;
+  // Toujours rafraîchir le culling hors-écran pour que les cartes qui entrent dans l'écran apparaissent instantanément
+  if (!testFocusAnimRaf) {
+    applyTestFocusDom(testFocusState);
+  }
+  if (testCameraTarget) return;
+
+  // Anti-saccade au drag : léger délai minimal entre deux changements de focus
+  const now = performance.now();
+  if (now - testFocusLastSwitchTs < 120) return;
+
+  const container = document.getElementById('view-tree');
+  const rect = container ? container.getBoundingClientRect() : null;
+  const w = (rect && rect.width > 80) ? rect.width : window.innerWidth;
+  const h = (rect && rect.height > 80) ? rect.height : window.innerHeight;
+  const scale = treeTransform.scale || 1;
+
+  const centerWorldX = (w / 2 - treeTransform.x) / scale;
+  const centerWorldY = (h * 0.52 - treeTransform.y) / scale;
+
+  const nodes = testFocusState.nodes;
+  const currentFocus = testFocusState.focusNode;
+  let currentDist = Infinity;
+  if (currentFocus) {
+    currentDist = Math.hypot(currentFocus.x - centerWorldX, currentFocus.y - centerWorldY);
+  }
+
+  let bestNode = currentFocus;
+  // Hystérésis plus calme (0.62) pour éviter que le drag ne soit trop nerveux
+  let bestDist = Math.min(currentDist * 0.62, 180 / scale);
+
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n === currentFocus || !n.inView) continue;
+    const d = Math.hypot(n.x - centerWorldX, n.y - centerWorldY);
+    if (d < bestDist) {
+      bestDist = d;
+      bestNode = n;
+    }
+  }
+
+  if (bestNode && bestNode !== currentFocus) {
+    setTestFocusNode(bestNode, true);
+  }
+}
+
+function renderTestFunnelVector(nodesLayer, connectorsLayer) {
+  stopTestFocusAnimation();
+  testFocusState = null;
+
+  if (!db.people || db.people.length === 0) return;
+
+  const peopleMap = new Map(db.people.map(p => [p.id, p]));
+  const activeRootId = treeRootPersonId || db.rootPersonId;
+  let root = peopleMap.get(activeRootId) || db.people.find(p => p.sosa === 1) || db.people[0];
+  if (!root) return;
+
+  const implexCounts = WrightEngine.computeImplexCounts(db.rootPersonId, db.people, peopleMap);
+  const cardH = 76;
+  const apexX = 2600;
+  const apexY = 1600;
+
+  const allNodes = [];
+  const nodesByPersonId = new Map();
+  let uidCounter = 0;
+
+  function buildTree(personId, gen, childNode, visited, slotKey) {
+    if (!personId || gen >= treeDepth || visited.has(personId)) return null;
+    const person = peopleMap.get(personId);
+    if (!person) return null;
+
+    const nextVisited = new Set(visited);
+    nextVisited.add(personId);
+
+    uidCounter++;
+    const node = {
+      uid: `testf-${person.id}-${gen}-${uidCounter}`,
+      person,
+      gen,
+      slotKey, // Ordre binaire canonique gauche→droite dans la génération (père = 2k, mère = 2k+1)
+      child: childNode,
+      father: null,
+      mother: null,
+      inView: true,
+      x: apexX,
+      y: apexY,
+      tx: apexX,
+      ty: apexY,
+      scale: 0.9,
+      tScale: 0.9,
+      opacity: 0.9,
+      tOpacity: 0.9,
+      el: null
+    };
+
+    allNodes.push(node);
+    if (!nodesByPersonId.has(person.id)) nodesByPersonId.set(person.id, node);
+
+    if (gen < treeDepth - 1) {
+      if (person.fatherId) node.father = buildTree(person.fatherId, gen + 1, node, nextVisited, slotKey * 2);
+      if (person.motherId) node.mother = buildTree(person.motherId, gen + 1, node, nextVisited, slotKey * 2 + 1);
+    }
+    return node;
+  }
+
+  const rootNode = buildTree(root.id, 0, null, new Set(), 0);
+  if (!rootNode) return;
+
+  const initialFocus = (db.selectedPersonId && nodesByPersonId.get(db.selectedPersonId)) || rootNode;
+
+  const state = {
+    rootNode,
+    focusNode: initialFocus,
+    nodes: allNodes,
+    nodesByPersonId,
+    edges: [],
+    apexX,
+    apexY,
+    cardH
+  };
+
+  computeTestFocusTargets(state, initialFocus, false);
+  allNodes.forEach(n => {
+    n.x = n.tx;
+    n.y = n.ty;
+    n.scale = n.tScale;
+    n.opacity = n.tOpacity;
+  });
+
+  lastRootPos = { x: initialFocus.x, y: initialFocus.y };
+
+  let connectorsSvg = '';
+  let edgeIdx = 0;
+  allNodes.forEach(child => {
+    [child.father, child.mother].forEach(parent => {
+      if (!parent) return;
+      const edgeId = `testf-edge-${edgeIdx++}`;
+      const fromX = child.x;
+      const fromY = child.y - (cardH / 2) * child.scale;
+      const toX = parent.x;
+      const toY = parent.y + (cardH / 2) * parent.scale;
+      const midY = (fromY + toY) / 2;
+      const edgeOp = Math.min(child.opacity, parent.opacity) * 0.62;
+
+      connectorsSvg += `
+        <path id="${edgeId}" d="M ${fromX.toFixed(1)} ${fromY.toFixed(1)} C ${fromX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${midY.toFixed(1)}, ${toX.toFixed(1)} ${toY.toFixed(1)}" fill="none" stroke="rgba(134,134,139,0.75)" stroke-width="2" style="opacity:${edgeOp.toFixed(3)};" vector-effect="non-scaling-stroke" />
+      `;
+      state.edges.push({ id: edgeId, child, parent, el: null });
+    });
+  });
+
+  connectorsLayer.innerHTML = connectorsSvg;
+
+  treeNodePositions.clear();
+  let nodesSvg = '';
+  allNodes.forEach(node => {
+    treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    const p = node.person;
+    const isSelected = p.id === db.selectedPersonId;
+    const implexCount = implexCounts[p.id] || 0;
+    const status = getPersonVerificationStatus(p);
+    const statusInfo = getStatusColor(status);
+    const cardHtml = generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
+    nodesSvg += cardHtml.replace(
+      `<g class="svg-node" transform="translate(${node.x}, ${node.y})"`,
+      `<g id="testf-node-${node.uid}" class="svg-node" transform="translate(${node.x.toFixed(1)}, ${node.y.toFixed(1)}) scale(${node.scale.toFixed(3)})" style="opacity:${node.opacity.toFixed(3)};cursor:pointer;"`
+    );
+  });
+
+  nodesLayer.innerHTML = nodesSvg;
+
+  allNodes.forEach(node => {
+    node.el = document.getElementById(`testf-node-${node.uid}`);
+  });
+  state.edges.forEach(edge => {
+    edge.el = document.getElementById(edge.id);
+  });
+
+  testFocusState = state;
+  applyTestFocusDom(state);
 }
 
 // Zoom vectoriel natif fluide (mise à l'échelle via le viewport SVG)
@@ -4005,9 +5277,25 @@ function recenterOnRoot() {
       y: midScreenY - ((centerY - (maxR - lineageHeight) / 2) * scale),
       scale: scale
     };
+  } else if (treeMode === 'TEST') {
+    const scale = isMobile ? 0.92 : 1.05;
+    const rootX = lastRootPos ? lastRootPos.x : 2600;
+    const rootY = lastRootPos ? lastRootPos.y : 1600;
+    treeTransform = {
+      x: (w / 2) - (rootX * scale),
+      y: (h * 0.56) - (rootY * scale),
+      scale: scale
+    };
   } else if (treeMode === 'RADIAL_CONE') {
-    const baseScale = treeDepth > 4 ? 0.48 : (treeDepth > 3 ? 0.62 : 0.78);
-    const scale = isMobile ? Math.max(baseScale * 0.78, 0.34) : baseScale;
+    const visibleGenCount = Math.min(treeDepth, 5);
+    const rowHeight = 132;
+    const minDist = 100;
+    const targetSpanW = Math.pow(2, Math.max(0, visibleGenCount - 1)) * minDist;
+    const targetSpanH = Math.max(1, visibleGenCount - 1) * rowHeight + 100;
+    const fitScale = Math.min((w - (isMobile ? 32 : 80)) / targetSpanW, usableH / targetSpanH);
+    const scale = isMobile
+      ? Math.min(Math.max(fitScale, 0.42), 0.92)
+      : Math.min(Math.max(fitScale, 0.45), 0.95);
     const rootY = lastRootPos ? lastRootPos.y : 1600;
     treeTransform = {
       x: (w / 2) - (2600 * scale),
@@ -4034,13 +5322,14 @@ function recenterOnRoot() {
         scale: targetScale
       };
     }
-  } else if (treeMode === 'ANCESTORS') {
-    // Dans l'arbre d'ascendance classique, la racine est en bas
+  } else if (treeMode === 'ANCESTORS' || treeMode === 'FREE_LAYOUT') {
+    // Dans l'arbre d'ascendance / placement libre, la racine est en bas
     const baseScale = treeDepth > 5 ? 0.65 : 0.85;
     const targetScale = isMobile ? Math.max(baseScale * 0.82, 0.50) : baseScale;
+    const rootX = lastRootPos ? lastRootPos.x : 2600;
     const rootY = lastRootPos ? lastRootPos.y : 600;
     treeTransform = {
-      x: (w / 2) - (2600 * targetScale),
+      x: (w / 2) - (rootX * targetScale),
       y: (h - bottomClearance) - (rootY * targetScale),
       scale: targetScale
     };
@@ -4149,6 +5438,11 @@ function updateTreeTransform() {
   if (g) {
     g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
   }
+  if (treeMode === 'RADIAL_CONE' && !isRadialConeSyncingTransform) {
+    scheduleRadialConeOrganicUpdate();
+  } else if (treeMode === 'TEST') {
+    updateTestFocusFromViewportCenter();
+  }
 }
 
 function setupTreePanAndZoom() {
@@ -4160,12 +5454,40 @@ function setupTreePanAndZoom() {
   let mouseStart = { x: 0, y: 0 };
   let suppressNextClick = false;
   let momentumRaf = null;
+  let draggingFreeNode = null;
+  let freeDragOriginWorld = { x: 0, y: 0 };
+  let freeDragOriginClient = { x: 0, y: 0 };
+
+  function getFreeNodeFromTarget(target) {
+    if (treeMode !== 'FREE_LAYOUT' || !freeLayoutState || !target || !target.closest) return null;
+    const nodeEl = target.closest('.svg-node[data-free-uid]');
+    if (!nodeEl) return null;
+    const uid = nodeEl.getAttribute('data-free-uid');
+    return freeLayoutState.nodesByUid.get(uid) || null;
+  }
+
+  function finishFreeNodeDrag(didMove) {
+    if (!draggingFreeNode) return;
+    const node = draggingFreeNode;
+    if (node.el) node.el.classList.remove('is-dragging');
+    draggingFreeNode = null;
+    if (didMove && freeLayoutState) {
+      freeLayoutPositions[getFreeLayoutKey(freeLayoutState.rootId, node.person.id)] = {
+        x: Math.round(node.x * 10) / 10,
+        y: Math.round(node.y * 10) / 10
+      };
+      saveFreeLayoutPositions();
+      updateFreeLayoutResetButton();
+      if (typeof syncMainToolbarScrolled === 'function') syncMainToolbarScrolled();
+    }
+  }
 
   function stopMomentum() {
     if (momentumRaf) {
       cancelAnimationFrame(momentumRaf);
       momentumRaf = null;
     }
+    testCameraTarget = null;
   }
 
   function isTreeUiControl(target) {
@@ -4189,6 +5511,14 @@ function setupTreePanAndZoom() {
   container.addEventListener('mousedown', (e) => {
     if (e.button !== 0 || isTreeUiControl(e.target)) return;
     stopMomentum();
+    const freeNode = getFreeNodeFromTarget(e.target);
+    if (freeNode) {
+      draggingFreeNode = freeNode;
+      dragMoved = false;
+      freeDragOriginClient = { x: e.clientX, y: e.clientY };
+      freeDragOriginWorld = { x: freeNode.x, y: freeNode.y };
+      return;
+    }
     isPanning = true;
     dragMoved = false;
     mouseStart = { x: e.clientX, y: e.clientY };
@@ -4196,6 +5526,28 @@ function setupTreePanAndZoom() {
   });
 
   window.addEventListener('mousemove', (e) => {
+    if (draggingFreeNode) {
+      const dx = e.clientX - freeDragOriginClient.x;
+      const dy = e.clientY - freeDragOriginClient.y;
+      if (!dragMoved && Math.hypot(dx, dy) > 5) {
+        dragMoved = true;
+        if (draggingFreeNode.el) {
+          draggingFreeNode.el.classList.add('is-dragging');
+          const nodesLayer = document.getElementById('svg-nodes-layer');
+          if (nodesLayer && draggingFreeNode.el.parentNode === nodesLayer) {
+            nodesLayer.appendChild(draggingFreeNode.el);
+          }
+        }
+      }
+      if (dragMoved) {
+        const scale = treeTransform.scale || 1;
+        draggingFreeNode.x = freeDragOriginWorld.x + dx / scale;
+        draggingFreeNode.y = freeDragOriginWorld.y + dy / scale;
+        updateFreeLayoutNodeAndEdges(draggingFreeNode);
+        if (typeof syncMainToolbarScrolled === 'function') syncMainToolbarScrolled();
+      }
+      return;
+    }
     if (!isPanning) return;
     const dx = e.clientX - mouseStart.x;
     const dy = e.clientY - mouseStart.y;
@@ -4210,6 +5562,16 @@ function setupTreePanAndZoom() {
   });
 
   window.addEventListener('mouseup', () => {
+    if (draggingFreeNode) {
+      const moved = dragMoved;
+      finishFreeNodeDrag(moved);
+      if (moved) {
+        suppressNextClick = true;
+        setTimeout(() => { suppressNextClick = false; }, 60);
+      }
+      dragMoved = false;
+      return;
+    }
     if (isPanning && dragMoved) {
       suppressNextClick = true;
       setTimeout(() => { suppressNextClick = false; }, 60);
@@ -4232,8 +5594,8 @@ function setupTreePanAndZoom() {
     zoomTreeAtPoint(factor, mouseX, mouseY);
   }, { passive: false });
 
-  // --- 2. TACTILE MOBILE / iOS / iPadOS (1 DOIGT PAN + INERTIE, 2 DOIGTS PINCH-ZOOM + PAN, DOUBLE-TAP) ---
-  let touchMode = 'none'; // 'none' | 'pan' | 'pinch'
+  // --- 2. TACTILE MOBILE / iOS / iPadOS (1 DOIGT PAN / DRAG CARTE + INERTIE, 2 DOIGTS PINCH-ZOOM + PAN, DOUBLE-TAP) ---
+  let touchMode = 'none'; // 'none' | 'pan' | 'pinch' | 'drag-node'
   let touchPanStart = { x: 0, y: 0 };
   let touchOrigin = { x: 0, y: 0 };
   let touchMoved = false;
@@ -4267,6 +5629,15 @@ function setupTreePanAndZoom() {
 
     if (e.touches.length === 1) {
       const t = e.touches[0];
+      const freeNode = getFreeNodeFromTarget(e.target);
+      if (freeNode) {
+        touchMode = 'drag-node';
+        draggingFreeNode = freeNode;
+        touchMoved = false;
+        freeDragOriginClient = { x: t.clientX, y: t.clientY };
+        freeDragOriginWorld = { x: freeNode.x, y: freeNode.y };
+        return;
+      }
       touchMode = 'pan';
       touchMoved = false;
       touchOrigin = { x: t.clientX, y: t.clientY };
@@ -4276,6 +5647,7 @@ function setupTreePanAndZoom() {
       velocity = { vx: 0, vy: 0 };
     } else if (e.touches.length >= 2) {
       e.preventDefault();
+      if (draggingFreeNode) finishFreeNodeDrag(touchMoved);
       touchMode = 'pinch';
       touchMoved = true;
       velocity = { vx: 0, vy: 0 };
@@ -4289,6 +5661,7 @@ function setupTreePanAndZoom() {
     e.preventDefault();
 
     if (e.touches.length >= 2) {
+      if (draggingFreeNode) finishFreeNodeDrag(touchMoved);
       const dist = getTouchDist(e.touches[0], e.touches[1]);
       const mid = getTouchMid(e.touches[0], e.touches[1]);
 
@@ -4318,6 +5691,30 @@ function setupTreePanAndZoom() {
       return;
     }
 
+    if (e.touches.length === 1 && touchMode === 'drag-node' && draggingFreeNode) {
+      const t = e.touches[0];
+      const dx = t.clientX - freeDragOriginClient.x;
+      const dy = t.clientY - freeDragOriginClient.y;
+      if (!touchMoved && Math.hypot(dx, dy) > 6) {
+        touchMoved = true;
+        if (draggingFreeNode.el) {
+          draggingFreeNode.el.classList.add('is-dragging');
+          const nodesLayer = document.getElementById('svg-nodes-layer');
+          if (nodesLayer && draggingFreeNode.el.parentNode === nodesLayer) {
+            nodesLayer.appendChild(draggingFreeNode.el);
+          }
+        }
+      }
+      if (touchMoved) {
+        const scale = treeTransform.scale || 1;
+        draggingFreeNode.x = freeDragOriginWorld.x + dx / scale;
+        draggingFreeNode.y = freeDragOriginWorld.y + dy / scale;
+        updateFreeLayoutNodeAndEdges(draggingFreeNode);
+        if (typeof syncMainToolbarScrolled === 'function') syncMainToolbarScrolled();
+      }
+      return;
+    }
+
     if (e.touches.length === 1 && touchMode === 'pan') {
       const t = e.touches[0];
       const distFromOrigin = Math.hypot(t.clientX - touchOrigin.x, t.clientY - touchOrigin.y);
@@ -4341,6 +5738,18 @@ function setupTreePanAndZoom() {
 
   function handleTouchEnd(e) {
     if (touchMode === 'none') return;
+
+    if (touchMode === 'drag-node') {
+      const hadMoved = touchMoved;
+      finishFreeNodeDrag(hadMoved);
+      touchMode = 'none';
+      touchMoved = false;
+      if (hadMoved) {
+        suppressNextClick = true;
+        setTimeout(() => { suppressNextClick = false; }, 120);
+      }
+      return;
+    }
 
     // Transition fluide 2 doigts -> 1 doigt (sans saut)
     if (e.touches.length === 1) {
@@ -4408,6 +5817,15 @@ function setupTreePanAndZoom() {
     container.addEventListener(evtName, (e) => {
       e.preventDefault();
     }, { passive: false });
+  });
+
+  // Recalculer l'ancre organique lors d'un redimensionnement / rotation d'écran
+  window.addEventListener('resize', () => {
+    if (currentView === 'tree' && treeMode === 'RADIAL_CONE') {
+      scheduleRadialConeOrganicUpdate();
+    } else if (currentView === 'tree' && treeMode === 'TEST') {
+      updateTestFocusFromViewportCenter();
+    }
   });
 }
 
@@ -4501,6 +5919,7 @@ function quickAddRelative(personId, relationType) {
 
 function renderInspector() {
   const container = document.getElementById('inspector-content');
+  if (!container) return;
   const headerBadge = document.getElementById('inspector-header-badge');
   const p = db.people.find(x => x.id === db.selectedPersonId);
   if (!p) {
@@ -5754,6 +7173,19 @@ async function handleJsonImportText(rawText) {
   }
 
   // Restauration complète des Enquêtes, recherches négatives, verdicts GPS, Bac à Sable, brouillons & historique (si présents)
+  if (parsed.appSettings && typeof parsed.appSettings === 'object') {
+    if (parsed.appSettings.liquidUnified != null) {
+      try { localStorage.setItem('lignee_liquid_unified', String(parsed.appSettings.liquidUnified)); } catch (_) {}
+      if (typeof handleUnifiedLiquidGlassChange === 'function') handleUnifiedLiquidGlassChange(parsed.appSettings.liquidUnified, true);
+    }
+    if (parsed.appSettings.exportSettings) {
+      try { localStorage.setItem('lignee_export_settings_v1', String(parsed.appSettings.exportSettings)); } catch (_) {}
+      if (typeof syncExportSettingsUI === 'function') syncExportSettingsUI();
+    }
+    if (parsed.appSettings.geminiApiKey) {
+      try { localStorage.setItem('gemini_api_key', String(parsed.appSettings.geminiApiKey)); } catch (_) {}
+    }
+  }
   if (Array.isArray(parsed.researchMissions)) {
     researchMissions = parsed.researchMissions;
     for (const m of researchMissions) {
@@ -8563,31 +9995,32 @@ function saveFicheNotes(value) {
 }
 
 function scrollToFicheDocuments() {
-  if (!ficheAddDocOpen) {
-    ficheAddDocOpen = true;
-    fichePendingFileData = null;
-    renderPersonFiche();
-  }
-  requestAnimationFrame(() => {
-    const scrollEl = document.getElementById('person-fiche-scroll');
-    const docSec = document.getElementById('fiche-section-documents');
-    const headerEl = document.querySelector('#person-fiche-sheet .fiche-floating-header');
-    if (!scrollEl || !docSec) return;
-    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
-    const scrollRect = scrollEl.getBoundingClientRect();
-    const docRect = docSec.getBoundingClientRect();
-    const targetTop = Math.max(0, scrollEl.scrollTop + (docRect.top - scrollRect.top) - headerH - 8);
-    const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-    scrollEl.scrollTo({ top: Math.min(targetTop, maxScroll), behavior: 'smooth' });
-  });
+  const scrollEl = document.getElementById('person-fiche-scroll');
+  const docSec = document.getElementById('fiche-section-documents');
+  const headerEl = document.querySelector('#person-fiche-sheet .fiche-floating-header');
+  if (!scrollEl || !docSec) return;
+  const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
+  const scrollRect = scrollEl.getBoundingClientRect();
+  const docRect = docSec.getBoundingClientRect();
+  const targetTop = Math.max(0, scrollEl.scrollTop + (docRect.top - scrollRect.top) - headerH - 8);
+  const maxScroll = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+  scrollEl.scrollTo({ top: Math.min(targetTop, maxScroll), behavior: 'smooth' });
 }
 
 function openEnqueteFromFiche(personId, actKey) {
+  if (!personId) return;
   // Ne PAS fermer la Fiche : elle reste immobile dessous (z-index 90) pendant qu'Enquête (z-index 92) glisse par-dessus
   window._enqueteReturnToFichePersonId = personId;
   window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'dashboard';
   closeFicheGlobalSearch();
-  openEnqueteFromCockpit(personId, actKey || null);
+  // Basculer sur #view-search sans appeler returnToSearchHome() ni ajouter d'historique parasite
+  switchView('search', false);
+  if (typeof selectPersonForSearch === 'function') {
+    selectPersonForSearch(personId);
+    if (actKey && typeof handleEnquetePillClick === 'function') {
+      setTimeout(() => handleEnquetePillClick(actKey), 180);
+    }
+  }
 }
 
 function openTreeFromFiche(personId) {
@@ -9003,7 +10436,7 @@ function renderPersonFiche() {
           <span>Arbre</span>
         </button>
         <button type="button" onclick="scrollToFicheDocuments()" class="fiche-lg-pill">
-          <i data-lucide="file-plus"></i>
+          <i data-lucide="file-text"></i>
           <span>Document</span>
         </button>
       </div>
@@ -11715,6 +13148,10 @@ function selectPersonForSearch(personId) {
     sheetBackdrop.classList.remove('hidden');
   }
   if (nextPage) {
+    if (window._enqueteHideTimer) {
+      clearTimeout(window._enqueteHideTimer);
+      window._enqueteHideTimer = null;
+    }
     nextPage.classList.remove('is-open', 'is-dragging');
     nextPage.style.removeProperty('transform');
     nextPage.classList.remove('hidden');
@@ -12022,7 +13459,9 @@ function returnToSearchHome() {
 
   if (nextPage) {
     nextPage.classList.remove('is-open');
-    setTimeout(() => {
+    if (window._enqueteHideTimer) clearTimeout(window._enqueteHideTimer);
+    window._enqueteHideTimer = setTimeout(() => {
+      window._enqueteHideTimer = null;
       if (!nextPage.classList.contains('is-open')) {
         nextPage.classList.add('hidden');
         if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
@@ -13921,6 +15360,10 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
   if (photoPage) photoPage.classList.remove('hidden');
   if (sheetBackdrop) sheetBackdrop.classList.remove('hidden');
   if (nextPage) {
+    if (window._enqueteHideTimer) {
+      clearTimeout(window._enqueteHideTimer);
+      window._enqueteHideTimer = null;
+    }
     nextPage.classList.remove('is-open', 'is-dragging');
     nextPage.style.removeProperty('transform');
     nextPage.classList.remove('hidden');
@@ -23924,16 +25367,8 @@ const analysisSnapState = {
 };
 
 function isAnalysisMobileViewport() {
-  if (typeof window === 'undefined') return false;
-  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) ? navigator.userAgent : '';
-  const isMobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet|IEMobile|Opera Mini/i.test(ua);
-  const isTouchOnly = window.matchMedia && (
-    window.matchMedia('(pointer: coarse)').matches ||
-    window.matchMedia('(hover: none)').matches
-  );
-  const isNarrow = window.innerWidth <= 1024 ||
-    (window.matchMedia && window.matchMedia('(max-width: 1024px)').matches);
-  return isMobileUa || isTouchOnly || isNarrow;
+  // Vue unique mobile : la vue Desktop reprend exactement les mêmes paramètres que la vue mobile
+  return true;
 }
 
 function isAnalysisCardGridActive() {

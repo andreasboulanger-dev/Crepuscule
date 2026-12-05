@@ -37,7 +37,7 @@
   <script src="sf-icons.js?v=2026.8"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.100" />
+  <link rel="stylesheet" href="styles.css?v=2026.104" />
   <style>
     /* Launch Screen Apple HIG — fondu en 2 temps : logo+barre -> page blanche -> app */
     #app-launch-screen {
@@ -254,13 +254,19 @@
       <div class="liquid-macos-menu-divider"></div>
 
       <!-- 1. Importer -->
-      <button type="button" onclick="handleToolbarMenuAction('import')" class="liquid-macos-menu-item" onmouseenter="closeExportSubmenu()">
+      <button type="button" onclick="handleToolbarMenuAction('import')" class="liquid-macos-menu-item" onmouseenter="closeExportSubmenu(); closeSyncSubmenu();">
         <span>Importer</span>
       </button>
 
       <!-- 2. Exporter avec Sous-Menu Hiérarchique -->
-      <button id="toolbar-menu-export-btn" type="button" onclick="toggleExportSubmenu(event)" class="liquid-macos-menu-item justify-between w-full" onmouseenter="if(window.matchMedia('(hover: hover)').matches) openExportSubmenu()" onmouseleave="if(window.matchMedia('(hover: hover)').matches) scheduleCloseExportSubmenu()">
+      <button id="toolbar-menu-export-btn" type="button" onclick="toggleExportSubmenu(event)" class="liquid-macos-menu-item justify-between w-full" onmouseenter="if(window.matchMedia('(hover: hover)').matches){ closeSyncSubmenu(); openExportSubmenu(); }" onmouseleave="if(window.matchMedia('(hover: hover)').matches) scheduleCloseExportSubmenu()">
         <span>Exporter</span>
+        <span class="text-[13px] leading-none text-[#86868B] ml-auto font-mono select-none">›</span>
+      </button>
+
+      <!-- 3. Synchro. avec Sous-Menu Envoyer / Récupérer -->
+      <button id="toolbar-menu-sync-btn" type="button" onclick="toggleSyncSubmenu(event)" class="liquid-macos-menu-item justify-between w-full" onmouseenter="if(window.matchMedia('(hover: hover)').matches){ closeExportSubmenu(); openSyncSubmenu(); }" onmouseleave="if(window.matchMedia('(hover: hover)').matches) scheduleCloseSyncSubmenu()">
+        <span>Synchro.</span>
         <span class="text-[13px] leading-none text-[#86868B] ml-auto font-mono select-none">›</span>
       </button>
     </div>
@@ -274,6 +280,18 @@
       </button>
       <button type="button" onclick="handleToolbarMenuAction('export-json')" class="liquid-macos-menu-item">
         <span>JSON</span>
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
+    <!-- SOUS-MENU SYNCHRO. LIQUID GLASS (ENVOYER / RÉCUPÉRER)               -->
+    <!-- =================================================================== -->
+    <div id="toolbar-sync-submenu" class="liquid-macos-submenu" onmouseenter="cancelCloseSyncSubmenu()" onmouseleave="scheduleCloseSyncSubmenu()">
+      <button type="button" onclick="closeToolbarMoreMenu(); runSyncExport();" class="liquid-macos-menu-item">
+        <span>Envoyer</span>
+      </button>
+      <button type="button" onclick="closeToolbarMoreMenu(); triggerSyncImport();" class="liquid-macos-menu-item">
+        <span>Récupérer</span>
       </button>
     </div>
 
@@ -795,6 +813,11 @@
               <span id="tree-root-person-name" class="tree-ctrl-label">Sosa 1</span>
             </button>
 
+            <!-- Bouton Réinitialiser le placement libre (visible uniquement en mode Placement libre si déplacé) -->
+            <button type="button" id="btn-tree-reset-free-layout" onclick="resetFreeLayoutPositions()" class="hidden macos-round-btn tree-ctrl-btn shrink-0" title="Réinitialiser le placement des cartes" aria-label="Réinitialiser le placement">
+              <i data-lucide="rotate-ccw" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+
             <!-- 1. Bouton type d'arbre -->
             <button type="button" id="btn-tree-type" onclick="toggleTreeTypeMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Type d'arbre" aria-label="Type d'arbre" aria-haspopup="menu">
               <i id="active-tree-mode-icon" data-lucide="sun" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
@@ -826,7 +849,7 @@
               </button>
               <span class="tree-zoom-divider" aria-hidden="true"></span>
               <button type="button" id="btn-tree-zoom-out" onclick="zoomTreeByStep(0.8)" class="tree-zoom-capsule-btn" title="Zoom arrière" aria-label="Zoom arrière">
-                <i data-lucide="minus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
               </button>
             </div>
           </div>
@@ -4249,24 +4272,6 @@
     </div>
 
     <!-- =================================================================== -->
-    <!-- COLONNE 3 : INSPECTEUR LATÉRAL CONTEXTUEL                           -->
-    <!-- =================================================================== -->
-    <aside id="right-inspector" class="hidden liquid-glass hairline-l w-80 xl:w-96 shrink-0 h-full flex flex-col z-20 apple-transition max-md:fixed max-md:inset-y-0 max-md:right-0 no-print pt-14">
-      <!-- En-tête fixe avec bouton de fermeture direct -->
-      <div class="px-4 py-3.5 flex items-center justify-between border-b border-black/[0.06] dark:border-white/[0.08] shrink-0">
-        <div class="flex items-center gap-2.5">
-          <button onclick="setInspectorOpen(false)" title="Fermer l'inspecteur" class="macos-round-btn shrink-0" aria-label="Fermer">
-            <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-          </button>
-          <span class="text-[13.5px] font-semibold tracking-tight text-[#1D1D1F] dark:text-[#F5F5F7]">Inspecteur de Fiche</span>
-        </div>
-        <span id="inspector-header-badge" class="text-[10.5px] font-mono px-2 py-0.5 rounded bg-[#007AFF]/10 text-[#007AFF] font-semibold">Sosa 1</span>
-      </div>
-
-      <!-- Contenu défilant de l'inspecteur -->
-      <div id="inspector-content" class="p-4 space-y-5 overflow-y-auto flex-1"></div>
-    </aside>
-
     <!-- =================================================================== -->
     <!-- PAGE FICHE INDIVIDUELLE PLEIN ÉCRAN (APPLE HEALTH PROFILE iOS 27)   -->
     <!-- =================================================================== -->
@@ -4365,6 +4370,21 @@
                 </span>
                 <span class="settings-cat-label">Export</span>
                 <span id="settings-cat-val-export" class="settings-cat-value">GEDCOM 5.5.1</span>
+                <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
+              </button>
+
+              <!-- Catégorie 5 : Synchronisation -->
+              <button type="button" onclick="openSettingsSubpage('sync')" class="settings-cat-row">
+                <span class="settings-cat-icon is-sync">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+                    <path d="M16 16h5v5"></path>
+                  </svg>
+                </span>
+                <span class="settings-cat-label">Synchronisation</span>
+                <span id="settings-cat-val-sync" class="settings-cat-value">Google Drive</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
             </div>
@@ -4525,6 +4545,88 @@
                     <p><strong>JSON Complet</strong> — Sauvegarde intégrale : arbre, sources, enquêtes, verdicts et brouillons.</p>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SOUS-PAGE 5 : SYNCHRONISATION -->
+        <div id="settings-subpage-sync" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
+          <div class="settings-sheet-body">
+            <!-- Contenu à synchroniser -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Contenu à synchroniser</span>
+              </div>
+              <div class="settings-group-card">
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">GEDCOM (.ged)</span>
+                  <input type="checkbox" id="sync-opt-gedcom" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
+                </label>
+                <div class="settings-group-divider"></div>
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">JSON Complet (.json)</span>
+                  <input type="checkbox" id="sync-opt-json" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
+                </label>
+                <div class="settings-group-divider"></div>
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">Médias &amp; Photos</span>
+                  <input type="checkbox" id="sync-opt-media" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
+                </label>
+                <div class="settings-group-divider"></div>
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">Sources &amp; Preuves</span>
+                  <input type="checkbox" id="sync-opt-sources" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
+                </label>
+                <div class="settings-group-divider"></div>
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">Enquêtes &amp; Brouillons</span>
+                  <input type="checkbox" id="sync-opt-enquetes" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
+                </label>
+                <div class="settings-group-divider"></div>
+                <label class="settings-input-row justify-between gap-3 cursor-pointer">
+                  <span class="settings-row-label mb-0">Réglages de l'app</span>
+                  <input type="checkbox" id="sync-opt-settings" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Lieu préféré de synchronisation -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Destination préférée</span>
+              </div>
+              <div class="settings-group-card">
+                <div class="settings-input-row justify-between gap-3">
+                  <label for="settings-sync-target" class="settings-row-label mb-0 shrink-0">Lieu</label>
+                  <select id="settings-sync-target" onchange="handleSyncPreferencesChange()" class="bg-transparent text-right text-[17px] font-normal text-[#8E8E93] focus:outline-none cursor-pointer">
+                    <option value="gdrive">Google Drive</option>
+                    <option value="icloud">iCloud Drive / Fichiers</option>
+                    <option value="folder">Dossier local (PC/Mac)</option>
+                    <option value="download">Téléchargement direct</option>
+                  </select>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-input-row justify-between gap-3">
+                  <span class="settings-row-label mb-0">Dernière synchro</span>
+                  <span id="settings-sync-last-val" class="text-[15px] text-[#8E8E93] tabular-nums">Jamais</span>
+                </div>
+              </div>
+              <p class="text-[13px] text-[#8E8E93] px-4 pt-1.5 leading-snug">
+                Sur iOS, « Envoyer » ouvre le partage natif vers Google Drive ou Fichiers. « Récupérer » permet de charger un fichier déposé depuis votre PC.
+              </p>
+            </div>
+
+            <!-- Actions rapides -->
+            <div class="settings-section">
+              <div class="settings-group-card">
+                <button type="button" onclick="runSyncExport()" class="settings-primary-action-row">
+                  Envoyer maintenant
+                </button>
+                <div class="settings-group-divider"></div>
+                <button type="button" onclick="triggerSyncImport()" class="settings-secondary-action-row">
+                  Récupérer depuis Drive / Fichiers
+                </button>
               </div>
             </div>
           </div>
@@ -4944,7 +5046,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.199"></script>
+  <script src="app.js?v=2026.212"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
