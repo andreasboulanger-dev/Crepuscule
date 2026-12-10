@@ -1,13 +1,13 @@
 {
-  "name": "Lignée Pro — Généalogie",
-  "short_name": "Lignée Pro",
-  "description": "Station de généalogie professionnelle 100 % hors-ligne (macOS / iOS Liquid Glass).",
+  "name": "Empreinte — Généalogie",
+  "short_name": "Empreinte",
+  "description": "Station de généalogie professionnelle 100 % hors-ligne (Apple HIG macOS 27 / iOS 27 Liquid Glass).",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#F5F5F7",
-  "theme_color": "#007AFF",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0088FF",
   "lang": "fr",
   "icons": [
     {

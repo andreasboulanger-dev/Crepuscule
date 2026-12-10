@@ -1,25 +1,25 @@
 /* ==========================================================================
-   Lignée Pro — Offline-First PWA Service Worker
+   Empreinte — Offline-First PWA Service Worker
    - Precaches all core static assets for instant Airplane Mode startup.
    - Never caches /api/* or /media/* (preserves live local app.py workflow).
    - On localhost: network-first (local edits show up immediately).
    - On hosted PWA (iOS / Android / Mac / Win): stale-while-revalidate
      for instant (~0.25s) startup even on slow/flaky networks.
    ========================================================================== */
-const CACHE_NAME = 'lignee-pro-v2026.115';
+const CACHE_NAME = 'empreinte-v2026.127';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.9',
-  './styles.css?v=2026.121',
-  './sf-icons.js?v=2026.8',
+  './styles.css?v=2026.127',
+  './sf-icons.js?v=2026.9',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
   './gedcom.js?v=2026.10',
-  './map.js?v=2026.7',
-  './app.js?v=2026.236',
+  './map.js?v=2026.9',
+  './app.js?v=2026.240',
   './Logo.png?v=2026.51',
   './vendor/leaflet/leaflet.css?v=1.9.4',
   './vendor/leaflet/leaflet.js?v=1.9.4'

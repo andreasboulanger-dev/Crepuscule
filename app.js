@@ -153,7 +153,7 @@ function renderSettingsTreesList() {
       return `
         <div onclick="event.stopPropagation()" class="settings-tree-row">
           <input type="text" id="settings-rename-tree-input-${safeId}" value="${safeName}"
-                 onkeydown="if(event.key==='Enter'){event.preventDefault();commitRenameTreeSession('${safeId}');}else if(event.key==='Escape'){event.preventDefault();cancelRenameTreeSession();}"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();commitRenameTreeSession('${safeId}');}else if(event.key==='Escape'){event.preventDefault();event.stopPropagation();cancelRenameTreeSession();}"
                  onblur="handleRenameTreeBlur('${safeId}')"
                  class="settings-field-input flex-1 min-w-0" />
           <div class="flex items-center gap-1.5 shrink-0">
@@ -327,7 +327,7 @@ async function deleteTreeSession(treeId, evt) {
     showToast('Impossible de supprimer le dernier arbre');
     return;
   }
-  if (!confirm(`Supprimer définitivement l'arbre « ${target.name} » et toutes ses données isolées ?`)) return;
+  if (!(await appleConfirm(`Supprimer définitivement l'arbre « ${target.name} » et toutes ses données isolées ?`, { title: "Supprimer l'arbre", confirmText: 'Supprimer', destructive: true }))) return;
   const wasActive = (treeId === activeTreeId);
   const res = await StorageAPI.deleteTree(treeId);
   if (!res || !res.ok) {
@@ -1158,6 +1158,8 @@ function handleToolbarSearchIconClick(e) {
 }
 
 function handleToolbarSearchInput(val) {
+  const box = document.getElementById('toolbar-search-box');
+  if (box) box.classList.toggle('has-value', String(val || '').trim().length > 0);
   if (currentView === 'directory') {
     const dirInput = document.getElementById('dir-search-input');
     if (dirInput) {
@@ -1169,6 +1171,7 @@ function handleToolbarSearchInput(val) {
 
 function handleToolbarSearchKeydown(e) {
   if (e.key === 'Escape') {
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
     collapseToolbarSearch(e);
   } else if (e.key === 'Enter') {
     const input = document.getElementById('toolbar-search-input');
@@ -1814,7 +1817,7 @@ async function submitCustomAiModel() {
 }
 
 async function deleteCustomAiModel(cid) {
-  if (!window.confirm('Retirer ce modèle personnalisé de la liste ?')) return;
+  if (!(await appleConfirm('Retirer ce modèle personnalisé de la liste ?', { title: 'Retirer le modèle', confirmText: 'Retirer', destructive: true }))) return;
   try {
     const resp = await fetch('/api/ai/custom/delete', {
       method: 'POST',
@@ -1993,7 +1996,7 @@ async function pauseAiModelDownload(modelId) {
 async function deleteAiModel(modelId, skipConfirm = false) {
   const item = (aiSettingsState.catalog || AI_DEFAULT_CATALOG).find(m => m.id === modelId);
   const label = item ? item.name : modelId;
-  if (!skipConfirm && !window.confirm(`Supprimer le modèle « ${label} » du dossier de l'application ?`)) return;
+  if (!skipConfirm && !(await appleConfirm(`Supprimer le modèle « ${label} » du dossier de l'application ?`, { title: 'Supprimer le modèle IA', confirmText: 'Supprimer', destructive: true }))) return;
 
   delete aiSettingsState.downloads[modelId];
   delete aiSettingsState.installedModels[modelId];
@@ -2135,7 +2138,7 @@ function renderAiModelsSettings() {
       progressHtml = `
         <div class="settings-ai-mini-progress">
           <div class="settings-ai-mini-track">
-            <div class="settings-ai-mini-fill" style="width:${pct}%;${isPaused ? 'background:#FF9500;' : ''}"></div>
+            <div class="settings-ai-mini-fill" style="width:${pct}%;${isPaused ? 'background:var(--apple-orange);' : ''}"></div>
           </div>
           <div class="settings-ai-mini-meta">
             <span>${pct}% · ${escapeHtml(etaLabel)}</span>
@@ -2144,7 +2147,7 @@ function renderAiModelsSettings() {
         </div>
       `;
     } else if (isError) {
-      progressHtml = `<div style="font-size:12px;color:#FF3B30;">${escapeHtml(dl.error || 'Échec du téléchargement')}</div>`;
+      progressHtml = `<div style="font-size:12px;color:var(--apple-red);">${escapeHtml(dl.error || 'Échec du téléchargement')}</div>`;
     }
 
     const tierHtml = m.tier
@@ -2332,6 +2335,8 @@ function initSettingsScrollHeader() {
   });
 }
 
+let _lastDesktopSettingsCategory = 'trees';
+
 function openSettingsSubpage(catId) {
   const viewport = document.getElementById('settings-nav-viewport');
   const titleEl = document.getElementById('settings-nav-title');
@@ -2341,10 +2346,19 @@ function openSettingsSubpage(catId) {
 
   initSettingsScrollHeader();
   activeSettingsSubpage = catId;
+  if (catId && catId !== 'ai-local') {
+    _lastDesktopSettingsCategory = catId;
+  }
   viewport.querySelectorAll('.settings-nav-subpage').forEach(el => {
     const isTarget = el.id === `settings-subpage-${catId}`;
     el.classList.toggle('is-active', isTarget);
     if (isTarget) el.scrollTop = 0;
+  });
+  const rootCat = (catId === 'ai-local') ? 'ai' : catId;
+  viewport.querySelectorAll('#settings-page-root .settings-cat-row').forEach(row => {
+    const isMatch = row.getAttribute('data-settings-cat') === rootCat;
+    row.classList.toggle('is-desktop-selected', isMatch);
+    row.setAttribute('aria-current', isMatch ? 'page' : 'false');
   });
   viewport.classList.add('has-subpage');
   const sidebarEl = document.getElementById('right-settings-sidebar');
@@ -2369,6 +2383,9 @@ function openSettingsSubpage(catId) {
   }
   if (catId === 'trees' && typeof renderSettingsSessionCard === 'function') {
     renderSettingsSessionCard();
+  }
+  if (catId === 'appearance' && typeof syncDesktopSidebarStyleUI === 'function') {
+    syncDesktopSidebarStyleUI();
   }
   if ((catId === 'ai' || catId === 'ai-local') && typeof openAiTranscriptionSubpage === 'function') {
     openAiTranscriptionSubpage();
@@ -2464,6 +2481,11 @@ async function handleSettingsBackClick() {
     openSettingsSubpage('ai');
     return;
   }
+  // Sur Desktop (vue scindée 2 colonnes), le bouton Retour ferme Paramètres (sauf sous-page ai-local ci-dessus)
+  if (document.documentElement.classList.contains('platform-desktop')) {
+    closeSettingsSidebar();
+    return;
+  }
   if (activeSettingsSubpage) {
     closeSettingsSubpage();
   } else {
@@ -2489,12 +2511,24 @@ function openSettingsSidebar() {
   const backdrop = document.getElementById('settings-desktop-backdrop');
   if (backdrop) backdrop.classList.add('is-open');
 
-  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => {
+    b.classList.remove('active');
+    b.removeAttribute('aria-current');
+  });
   const navSet = document.getElementById('nav-settings');
-  if (navSet) navSet.classList.add('active');
+  if (navSet) {
+    navSet.classList.add('active');
+    navSet.setAttribute('aria-current', 'page');
+  }
 
   try { if (typeof closeSettingsSubpage === 'function') closeSettingsSubpage(); } catch (_) {}
   try { if (typeof renderSettingsTreesList === 'function') renderSettingsTreesList(); } catch (_) {}
+  try { if (typeof syncDesktopSidebarStyleUI === 'function') syncDesktopSidebarStyleUI(); } catch (_) {}
+
+  // Sur Desktop macOS 27 (vue scindée 2 colonnes), restaurer la dernière catégorie consultée (par défaut 'trees')
+  if (document.documentElement.classList.contains('platform-desktop')) {
+    try { openSettingsSubpage(_lastDesktopSettingsCategory || 'trees'); } catch (_) {}
+  }
 
   try {
     const keyInput = document.getElementById('sidebar-gemini-key-input');
@@ -2526,10 +2560,16 @@ function closeSettingsSidebar() {
   const backdrop = document.getElementById('settings-desktop-backdrop');
   if (backdrop) backdrop.classList.remove('is-open');
   const navSet = document.getElementById('nav-settings');
-  if (navSet) navSet.classList.remove('active');
+  if (navSet) {
+    navSet.classList.remove('active');
+    navSet.removeAttribute('aria-current');
+  }
   if (typeof currentView === 'string') {
     const curBtn = document.getElementById(`nav-${currentView}`);
-    if (curBtn) curBtn.classList.add('active');
+    if (curBtn) {
+      curBtn.classList.add('active');
+      curBtn.setAttribute('aria-current', 'page');
+    }
   }
   setTimeout(() => {
     if (!sidebar || !sidebar.classList.contains('is-open')) {
@@ -2767,6 +2807,17 @@ function applyDeviceColorScheme(isDark) {
       renderSimplifiedLineageFan(selectedLineageSosa);
     }
   } catch (e) {}
+  // Réactivité temps réel Clair <-> Sombre sur l'Arbre SVG et la Carte Leaflet
+  try {
+    if (typeof renderTreeView === 'function' && db && Array.isArray(db.people) && db.people.length > 0) {
+      renderTreeView();
+    }
+  } catch (e) {}
+  try {
+    if (window.MapEngine && typeof MapEngine.refreshTheme === 'function') {
+      MapEngine.refreshTheme();
+    }
+  } catch (e) {}
   if (window.lucide) lucide.createIcons();
 }
 
@@ -2934,7 +2985,10 @@ function switchView(viewName, addToHistory = true) {
 
   ['dashboard', 'search', 'tree', 'fiche', 'sources', 'tools', 'analysis', 'settings'].forEach(v => {
     const btn = document.getElementById(`nav-${v}`);
-    if (btn) btn.classList.remove('active');
+    if (btn) {
+      btn.classList.remove('active');
+      btn.removeAttribute('aria-current');
+    }
   });
 
   const activeView = document.getElementById(`view-${viewName}`);
@@ -2945,7 +2999,10 @@ function switchView(viewName, addToHistory = true) {
   if (viewName === 'stats') navTarget = 'tools';
 
   const activeBtn = document.getElementById(`nav-${navTarget}`);
-  if (activeBtn) activeBtn.classList.add('active');
+  if (activeBtn) {
+    activeBtn.classList.add('active');
+    activeBtn.setAttribute('aria-current', 'page');
+  }
 
   if (autoOpenPersonId && typeof selectPersonForSearch === 'function') {
     requestAnimationFrame(() => selectPersonForSearch(autoOpenPersonId));
@@ -2970,6 +3027,8 @@ function switchView(viewName, addToHistory = true) {
   const mainWord = document.getElementById('title-main-word');
   const breadcrumb = document.getElementById('title-breadcrumb');
   const subWord = document.getElementById('title-sub-word');
+  const desktopTitle = document.getElementById('desktop-toolbar-title');
+  if (desktopTitle) desktopTitle.textContent = tabTitles[viewName] || 'Empreinte';
   if (typeof updateToolbarMenuPill === 'function') {
     updateToolbarMenuPill(viewName);
   }
@@ -3172,7 +3231,6 @@ function updateTreeTypeMenu() {
     { id: 'RADIAL_CONE', label: 'Cône Radial (Logarithmique)', icon: 'sun' },
     { id: 'ANCESTORS', label: 'Ascendance', icon: 'git-fork' },
     { id: 'FREE_LAYOUT', label: 'Placement libre', icon: 'move' },
-    { id: 'TEST', label: 'TEST', icon: 'sparkles' },
     { id: 'DESCENDANTS', label: 'Descendance', icon: 'git-branch' },
     { id: 'FAN', label: 'Éventail', icon: 'compass' },
     { id: 'VERIFIED_PEDIGREE', label: 'Pedigree Vérifié (Enquête)', icon: 'shield-check' }
@@ -3583,7 +3641,7 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
   const isDark = document.documentElement.classList.contains('dark');
   if (isSelected) {
     return {
-      fill: isDark ? '#0A84FF' : '#007AFF',
+      fill: isDark ? '#0091FF' : '#0088FF',
       stroke: '#FFFFFF',
       strokeWidth: 2.5,
       textColor: '#FFFFFF',
@@ -3593,8 +3651,8 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
 
   if (implexCount > 1) {
     return {
-      fill: isDark ? 'rgba(191, 90, 242, 0.22)' : 'rgba(175, 82, 222, 0.14)',
-      stroke: isDark ? '#BF5AF2' : '#AF52DE',
+      fill: isDark ? 'rgba(219, 52, 242, 0.22)' : 'rgba(203, 48, 224, 0.14)',
+      stroke: isDark ? '#DB34F2' : '#CB30E0',
       strokeWidth: 2,
       textColor: isDark ? '#F5F5F7' : '#1C1C1E',
       datesColor: isDark ? '#AEAEB2' : '#6E6E73'
@@ -3637,23 +3695,23 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
         };
       } else if (status === 'IN_CONSTRUCTION') {
         return {
-          fill: isDark ? 'rgba(255, 214, 10, 0.20)' : 'rgba(255, 204, 0, 0.18)',
-          stroke: isDark ? '#FFD60A' : '#FFCC00',
+          fill: isDark ? 'rgba(255, 214, 0, 0.20)' : 'rgba(255, 204, 0, 0.18)',
+          stroke: isDark ? '#FFD600' : '#FFCC00',
           strokeWidth: 1.5,
           textColor: isDark ? '#F5F5F7' : '#1C1C1E',
-          datesColor: isDark ? '#FFD60A' : '#FF9500'
+          datesColor: isDark ? '#FFD600' : '#FF8D28'
         };
       } else if (status === 'INCOMPLETE') {
         return {
-          fill: isDark ? 'rgba(255, 69, 58, 0.20)' : 'rgba(255, 59, 48, 0.15)',
-          stroke: isDark ? '#FF453A' : '#FF3B30',
+          fill: isDark ? 'rgba(255, 66, 69, 0.20)' : 'rgba(255, 56, 60, 0.15)',
+          stroke: isDark ? '#FF4245' : '#FF383C',
           strokeWidth: 1.5,
           textColor: isDark ? '#F5F5F7' : '#1C1C1E',
-          datesColor: isDark ? '#FF453A' : '#FF3B30'
+          datesColor: isDark ? '#FF4245' : '#FF383C'
         };
       } else {
         return {
-          fill: isDark ? '#2C2C2E' : '#F2F2F7',
+          fill: isDark ? '#28282A' : '#F5F5F7',
           stroke: isDark ? '#3A3A3C' : '#D1D1D6',
           strokeWidth: 1.5,
           textColor: isDark ? '#AEAEB2' : '#6E6E73',
@@ -3672,32 +3730,32 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
         };
       } else {
         return {
-          fill: isDark ? 'rgba(255, 159, 10, 0.20)' : 'rgba(255, 149, 0, 0.15)',
-          stroke: isDark ? '#FF9F0A' : '#FF9500',
+          fill: isDark ? 'rgba(255, 146, 48, 0.20)' : 'rgba(255, 141, 40, 0.15)',
+          stroke: isDark ? '#FF9230' : '#FF8D28',
           strokeWidth: 1.5,
           textColor: isDark ? '#F5F5F7' : '#1C1C1E',
-          datesColor: isDark ? '#FF9F0A' : '#FF9500'
+          datesColor: isDark ? '#FF9230' : '#FF8D28'
         };
       }
     }
     case 'GENERATION': {
-      // Apple HIG System Accent Colors per generation ring
+      // Apple HIG macOS 27 / iOS 27 Official System Accent Colors per generation ring
       const genColors = isDark ? [
-        { fill: 'rgba(255, 214, 10, 0.20)', stroke: '#FFD60A', text: '#F5F5F7' }, // Gen 1 (systemYellow)
-        { fill: 'rgba(10, 132, 255, 0.20)', stroke: '#0A84FF', text: '#F5F5F7' }, // Gen 2 (systemBlue)
-        { fill: 'rgba(255, 55, 95, 0.20)',  stroke: '#FF375F', text: '#F5F5F7' }, // Gen 3 (systemPink)
-        { fill: 'rgba(48, 209, 88, 0.20)',  stroke: '#30D158', text: '#F5F5F7' }, // Gen 4 (systemGreen)
-        { fill: 'rgba(191, 90, 242, 0.20)', stroke: '#BF5AF2', text: '#F5F5F7' }, // Gen 5 (systemPurple)
-        { fill: 'rgba(255, 159, 10, 0.20)', stroke: '#FF9F0A', text: '#F5F5F7' }, // Gen 6 (systemOrange)
-        { fill: 'rgba(64, 200, 224, 0.20)', stroke: '#40C8E0', text: '#F5F5F7' }  // Gen 7+ (systemTeal)
+        { fill: 'rgba(255, 214, 0, 0.20)',  stroke: '#FFD600', text: '#F5F5F7' }, // Gen 1 (Yellow)
+        { fill: 'rgba(0, 145, 255, 0.20)',  stroke: '#0091FF', text: '#F5F5F7' }, // Gen 2 (Blue)
+        { fill: 'rgba(255, 55, 95, 0.20)',  stroke: '#FF375F', text: '#F5F5F7' }, // Gen 3 (Pink)
+        { fill: 'rgba(48, 209, 88, 0.20)',  stroke: '#30D158', text: '#F5F5F7' }, // Gen 4 (Green)
+        { fill: 'rgba(219, 52, 242, 0.20)', stroke: '#DB34F2', text: '#F5F5F7' }, // Gen 5 (Purple)
+        { fill: 'rgba(255, 146, 48, 0.20)', stroke: '#FF9230', text: '#F5F5F7' }, // Gen 6 (Orange)
+        { fill: 'rgba(0, 210, 224, 0.20)',  stroke: '#00D2E0', text: '#F5F5F7' }  // Gen 7+ (Teal)
       ] : [
-        { fill: 'rgba(255, 204, 0, 0.18)',  stroke: '#FFCC00', text: '#1C1C1E' }, // Gen 1 (systemYellow)
-        { fill: 'rgba(0, 122, 255, 0.14)',  stroke: '#007AFF', text: '#1C1C1E' }, // Gen 2 (systemBlue)
-        { fill: 'rgba(255, 45, 85, 0.14)',  stroke: '#FF2D55', text: '#1C1C1E' }, // Gen 3 (systemPink)
-        { fill: 'rgba(52, 199, 89, 0.16)',  stroke: '#34C759', text: '#1C1C1E' }, // Gen 4 (systemGreen)
-        { fill: 'rgba(175, 82, 222, 0.15)', stroke: '#AF52DE', text: '#1C1C1E' }, // Gen 5 (systemPurple)
-        { fill: 'rgba(255, 149, 0, 0.16)',  stroke: '#FF9500', text: '#1C1C1E' }, // Gen 6 (systemOrange)
-        { fill: 'rgba(48, 176, 199, 0.16)', stroke: '#30B0C7', text: '#1C1C1E' }  // Gen 7+ (systemTeal)
+        { fill: 'rgba(255, 204, 0, 0.18)',  stroke: '#FFCC00', text: '#1C1C1E' }, // Gen 1 (Yellow)
+        { fill: 'rgba(0, 136, 255, 0.14)',  stroke: '#0088FF', text: '#1C1C1E' }, // Gen 2 (Blue)
+        { fill: 'rgba(255, 45, 85, 0.14)',  stroke: '#FF2D55', text: '#1C1C1E' }, // Gen 3 (Pink)
+        { fill: 'rgba(52, 199, 89, 0.16)',  stroke: '#34C759', text: '#1C1C1E' }, // Gen 4 (Green)
+        { fill: 'rgba(203, 48, 224, 0.15)', stroke: '#CB30E0', text: '#1C1C1E' }, // Gen 5 (Purple)
+        { fill: 'rgba(255, 141, 40, 0.16)', stroke: '#FF8D28', text: '#1C1C1E' }, // Gen 6 (Orange)
+        { fill: 'rgba(0, 195, 208, 0.16)',  stroke: '#00C3D0', text: '#1C1C1E' }  // Gen 7+ (Teal)
       ];
       const c = genColors[(gen - 1) % genColors.length];
       return { fill: c.fill, stroke: c.stroke, strokeWidth: 1.5, textColor: c.text, datesColor: isDark ? '#AEAEB2' : '#6E6E73' };
@@ -3707,9 +3765,9 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
       const isMale = (p.gender === 'M' || isFather);
       return {
         fill: isMale
-          ? (isDark ? 'rgba(10, 132, 255, 0.18)' : 'rgba(0, 122, 255, 0.10)')
+          ? (isDark ? 'rgba(0, 145, 255, 0.18)' : 'rgba(0, 136, 255, 0.11)')
           : (isDark ? 'rgba(255, 55, 95, 0.18)' : 'rgba(255, 45, 85, 0.10)'),
-        stroke: isDark ? '#2C2C2E' : '#FFFFFF',
+        stroke: isDark ? '#28282A' : '#FFFFFF',
         strokeWidth: 1.5,
         textColor: isDark ? '#F5F5F7' : '#1C1C1E',
         datesColor: isDark ? '#AEAEB2' : '#6E6E73'
@@ -3773,7 +3831,7 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
   const isSelectedRoot = root.id === db.selectedPersonId;
   const isDeCujus = root.id === db.rootPersonId;
   const rootColors = getFanSectorColors(root, 1, (root.gender === 'M'), isSelectedRoot, implexCounts[root.id] || 0);
-  const rootFill = isSelectedRoot ? '#007AFF' : rootColors.fill;
+  const rootFill = isSelectedRoot ? 'var(--apple-blue)' : rootColors.fill;
   const rootStroke = isSelectedRoot ? '#FFFFFF' : rootColors.stroke;
   const rootTextColor = isSelectedRoot ? '#FFFFFF' : rootColors.textColor;
   const rootSubTextColor = isSelectedRoot ? 'rgba(255,255,255,0.85)' : rootColors.datesColor;
@@ -4024,8 +4082,8 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
       // Badge d'en-tête de la filiation descendante
       svgElements += `
         <g transform="translate(${centerX}, ${headerY})">
-          <rect x="-160" y="-15" width="320" height="30" rx="15" fill="rgba(255,149,0,0.12)" stroke="rgba(255,149,0,0.35)" stroke-width="1.2" />
-          <text x="0" y="5" text-anchor="middle" font-size="11" font-weight="700" fill="#FF9500" letter-spacing="0.4px">LIGNÉE JUSQU'À SOSA 1 (${lineagePath.length} GÉNÉRATIONS)</text>
+          <rect x="-160" y="-15" width="320" height="30" rx="15" fill="rgba(255,141,40,0.12)" stroke="rgba(255,141,40,0.35)" stroke-width="1.2" />
+          <text x="0" y="5" text-anchor="middle" font-size="11" font-weight="700" fill="var(--apple-orange)" letter-spacing="0.4px">LIGNÉE JUSQU'À SOSA 1 (${lineagePath.length} GÉNÉRATIONS)</text>
         </g>
       `;
 
@@ -4042,8 +4100,8 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
 
         // Ligne de connexion descendante
         svgElements += `
-          <line x1="${centerX}" y1="${prevY}" x2="${centerX}" y2="${cardTopY}" stroke="rgba(0,122,255,0.45)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
-          <polygon points="${centerX - 4},${cardTopY - 6} ${centerX + 4},${cardTopY - 6} ${centerX},${cardTopY}" fill="#007AFF" />
+          <line x1="${centerX}" y1="${prevY}" x2="${centerX}" y2="${cardTopY}" stroke="rgba(0,136,255,0.45)" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+          <polygon points="${centerX - 4},${cardTopY - 6} ${centerX + 4},${cardTopY - 6} ${centerX},${cardTopY}" fill="var(--apple-blue)" />
         `;
 
         const isSelected = p.id === db.selectedPersonId;
@@ -4063,8 +4121,8 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
         if (p.id === sosa1Id) {
           svgElements += `
             <g transform="translate(${centerX}, ${cardBottomY + 22})">
-              <rect x="-95" y="-12" width="190" height="24" rx="12" fill="rgba(255,149,0,0.16)" stroke="rgba(255,149,0,0.45)" stroke-width="1.2" />
-              <text x="0" y="4.5" text-anchor="middle" font-size="11" font-weight="800" fill="#FF9500">★ SOSA 1 · DE CUJUS</text>
+              <rect x="-95" y="-12" width="190" height="24" rx="12" fill="rgba(255,141,40,0.16)" stroke="rgba(255,141,40,0.45)" stroke-width="1.2" />
+              <text x="0" y="4.5" text-anchor="middle" font-size="11" font-weight="800" fill="var(--apple-orange)">★ SOSA 1 · DE CUJUS</text>
             </g>
           `;
         }
@@ -4077,8 +4135,8 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
     // Si Sosa 1 est déjà au centre sans autre sélection : invitation interactive
     svgElements += `
       <g transform="translate(${centerX}, ${startY + 38})">
-        <rect x="-185" y="-16" width="370" height="32" rx="16" fill="rgba(0,122,255,0.07)" stroke="rgba(0,122,255,0.22)" stroke-width="1.2" />
-        <text x="0" y="5" text-anchor="middle" font-size="11.5" font-weight="600" fill="#007AFF">✦ Cliquez sur un ancêtre pour tracer sa lignée jusqu'à Sosa 1</text>
+        <rect x="-185" y="-16" width="370" height="32" rx="16" fill="rgba(0,136,255,0.08)" stroke="rgba(0,136,255,0.24)" stroke-width="1.2" />
+        <text x="0" y="5" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--apple-blue)">✦ Cliquez sur un ancêtre pour tracer sa lignée jusqu'à Sosa 1</text>
       </g>
     `;
   }
@@ -4118,9 +4176,9 @@ function getPersonVerificationStatus(p) {
 
 function getStatusColor(status) {
   switch (status) {
-    case 'CONFIRMED': return { color: '#34C759', label: 'Confirmé' };
-    case 'IN_CONSTRUCTION': return { color: '#FFCC00', label: 'En construction' };
-    case 'INCOMPLETE': return { color: '#FF3B30', label: 'Incomplet' };
+    case 'CONFIRMED': return { color: 'var(--apple-green)', label: 'Confirmé' };
+    case 'IN_CONSTRUCTION': return { color: 'var(--apple-yellow)', label: 'En construction' };
+    case 'INCOMPLETE': return { color: 'var(--apple-red)', label: 'Incomplet' };
     case 'EMPTY': default: return { color: '#1D1D1F', label: 'Rien' };
   }
 }
@@ -4178,7 +4236,7 @@ function computeDynamicCardWidth() {
  * Angle bas droit : Pastille de couleur pour l'avancement de recherche
  */
 function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
-  const strokeColor = isSelected ? 'var(--tree-accent, #007AFF)' : implexCount > 1 ? '#AF52DE' : 'var(--tree-card-border, rgba(60,60,67,0.16))';
+  const strokeColor = isSelected ? 'var(--tree-accent, var(--apple-blue))' : implexCount > 1 ? 'var(--apple-purple)' : 'var(--tree-card-border, rgba(60,60,67,0.16))';
   const strokeW = isSelected ? 2.5 : implexCount > 1 ? 2 : 1;
   const cardBg = 'var(--tree-card-bg, #FFFFFF)';
   const cardW = 76;
@@ -4242,7 +4300,7 @@ function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
       <!-- Fond de carte carré 76x76 adaptatif Clair / Sombre -->
       <rect x="-${halfW}" y="-${halfH}" width="${cardW}" height="${cardH}" rx="12" fill="${cardBg}" stroke="${strokeColor}" stroke-width="${strokeW}" vector-effect="non-scaling-stroke" />
 
-      ${implexCount > 1 ? `<rect x="-${halfW}" y="-${halfH + 4}" width="3" height="${cardH - 8}" rx="1.5" fill="#AF52DE"><title>Ancêtre en implexe (×${implexCount})</title></rect>` : ''}
+      ${implexCount > 1 ? `<rect x="-${halfW}" y="-${halfH + 4}" width="3" height="${cardH - 8}" rx="1.5" fill="var(--apple-purple)"><title>Ancêtre en implexe (×${implexCount})</title></rect>` : ''}
 
       <!-- Contenu textuel dans l'ordre strict demandé : Nom, Prénom, Dates, Ville -->
       <g clip-path="url(#clip-${node.uid})">
@@ -4261,8 +4319,8 @@ function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
 
       <!-- Angle haut droit : Numérotation Sosa -->
       ${sosaNum ? `
-        <rect x="${sosaBadgeX}" y="-34" width="${sosaBadgeWidth}" height="12" rx="4" fill="${sosaNum === 1 ? 'var(--tree-sosa1-bg, rgba(255,149,0,0.16))' : 'var(--tree-sosa-bg, rgba(0,122,255,0.12))'}" />
-        <text x="${sosaBadgeX + sosaBadgeWidth / 2}" y="-25" text-anchor="middle" font-size="7.5" font-weight="700" fill="${sosaNum === 1 ? 'var(--tree-sosa1-fg, #D97706)' : 'var(--tree-sosa-fg, #007AFF)'}">${sosaNum}</text>
+        <rect x="${sosaBadgeX}" y="-34" width="${sosaBadgeWidth}" height="12" rx="4" fill="${sosaNum === 1 ? 'var(--tree-sosa1-bg, rgba(255,141,40,0.16))' : 'var(--tree-sosa-bg, rgba(0,136,255,0.12))'}" />
+        <text x="${sosaBadgeX + sosaBadgeWidth / 2}" y="-25" text-anchor="middle" font-size="7.5" font-weight="700" fill="${sosaNum === 1 ? 'var(--tree-sosa1-fg, var(--apple-orange))' : 'var(--tree-sosa-fg, var(--apple-blue))'}">${sosaNum}</text>
       ` : ''}
 
       <!-- Angle bas droit : Pastille de couleur pour l'avancement de recherche -->
@@ -5816,10 +5874,7 @@ function recenterOnRoot() {
   const topClearance = isMobile ? 132 : 108;
   const bottomClearance = isMobile ? 96 : 110;
   const usableH = Math.max(h - topClearance - 40, 260);
-  const sbEl = document.getElementById('left-sidebar');
-  const sbW = document.documentElement.classList.contains('platform-desktop')
-    ? (sbEl && sbEl.classList.contains('is-expanded') ? 224 : 60)
-    : 0;
+  const sbW = typeof getDesktopSidebarWidth === 'function' ? getDesktopSidebarWidth() : 0;
   const visW = Math.max(w - sbW, 320);
   const visCenterX = sbW + (visW / 2);
 
@@ -5934,10 +5989,7 @@ function centerTreeOnPerson(personId, smooth = true) {
   const rect = container.getBoundingClientRect();
   const w = rect.width || container.clientWidth || window.innerWidth;
   const h = rect.height || container.clientHeight || window.innerHeight;
-  const sbEl = document.getElementById('left-sidebar');
-  const sbW = document.documentElement.classList.contains('platform-desktop')
-    ? (sbEl && sbEl.classList.contains('is-expanded') ? 224 : 60)
-    : 0;
+  const sbW = typeof getDesktopSidebarWidth === 'function' ? getDesktopSidebarWidth() : 0;
   const visCenterX = sbW + (Math.max(w - sbW, 320) / 2);
 
   const targetX = visCenterX - (pos.x * treeTransform.scale);
@@ -7280,12 +7332,16 @@ Analyse cette image d'acte ancien avec une rigueur absolue :
 (Valeurs autorisées pour "role" : "SUJET", "ÉPOUX", "ÉPOUSE", "PÈRE_SUJET", "MÈRE_SUJET", "PÈRE_ÉPOUX", "MÈRE_ÉPOUX", "PÈRE_ÉPOUSE", "MÈRE_ÉPOUSE", "TÉMOIN")`;
 
 function openOcrModal() {
-  document.getElementById('ocr-modal-overlay').classList.remove('hidden');
-  lucide.createIcons();
+  const el = document.getElementById('ocr-modal-overlay');
+  if (!el) return;
+  el.classList.remove('hidden');
+  if (window.lucide) lucide.createIcons();
 }
 
 function closeOcrModal() {
-  document.getElementById('ocr-modal-overlay').classList.add('hidden');
+  const el = document.getElementById('ocr-modal-overlay');
+  if (!el) return;
+  el.classList.add('hidden');
 }
 
 function handleOcrFileSelect(e) {
@@ -8147,32 +8203,214 @@ function handleJsonExport(explicitVersion) {
 }
 
 // =============================================================================
-// 13. SPOTLIGHT (CTRL+K / CMD+K)
+// 13. DESKTOP SIDEBAR STYLE, FLOATING TOOLBAR MENU, NATIVE HIG ALERT,
+//     SPOTLIGHT (⌘K), KEYBOARD SHORTCUTS & LIFO ESCAPE STACK
 // =============================================================================
+function getDesktopSidebarStyle() {
+  try {
+    return localStorage.getItem('empreinte_desktop_sidebar_style') === 'attached' ? 'attached' : 'floating';
+  } catch (e) {
+    return 'floating';
+  }
+}
+
+function getDesktopSidebarWidth() {
+  if (typeof document === 'undefined' || !document.documentElement.classList.contains('platform-desktop')) return 0;
+  const sbEl = document.getElementById('left-sidebar');
+  const expanded = !!(sbEl && sbEl.classList.contains('is-expanded'));
+  const attached = document.documentElement.classList.contains('desktop-sidebar-attached');
+  if (attached) return expanded ? 240 : 60;
+  return expanded ? 256 : 76;
+}
+
+function syncDesktopSidebarStyleUI() {
+  const mode = getDesktopSidebarStyle();
+  const btnFloat = document.getElementById('btn-sidebar-style-floating');
+  const btnAttach = document.getElementById('btn-sidebar-style-attached');
+  if (btnFloat) {
+    btnFloat.classList.toggle('is-active', mode === 'floating');
+    btnFloat.setAttribute('aria-checked', mode === 'floating' ? 'true' : 'false');
+  }
+  if (btnAttach) {
+    btnAttach.classList.toggle('is-active', mode === 'attached');
+    btnAttach.setAttribute('aria-checked', mode === 'attached' ? 'true' : 'false');
+  }
+}
+
+function setDesktopSidebarStyle(mode) {
+  const normalized = mode === 'attached' ? 'attached' : 'floating';
+  try { localStorage.setItem('empreinte_desktop_sidebar_style', normalized); } catch (e) {}
+  document.documentElement.classList.toggle('desktop-sidebar-attached', normalized === 'attached');
+  syncDesktopSidebarStyleUI();
+  if (typeof recenterCockpitSosaCarousel === 'function' && currentView === 'dashboard') {
+    setTimeout(() => recenterCockpitSosaCarousel(false), 260);
+  }
+  if (typeof showToast === 'function') {
+    showToast(normalized === 'attached' ? 'Barre latérale collée aux bords' : 'Barre latérale flottante macOS 27');
+  }
+}
+
+window.getDesktopSidebarWidth = getDesktopSidebarWidth;
+window.getDesktopSidebarStyle = getDesktopSidebarStyle;
+window.setDesktopSidebarStyle = setDesktopSidebarStyle;
+window.syncDesktopSidebarStyleUI = syncDesktopSidebarStyleUI;
+
+function closeDesktopFilesMenu() {
+  const menu = document.getElementById('desktop-files-menu');
+  const btn = document.getElementById('btn-desktop-files-menu');
+  if (menu) menu.classList.remove('is-open');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleDesktopFilesMenu(e) {
+  if (e) {
+    if (typeof e.stopPropagation === 'function') e.stopPropagation();
+    if (typeof e.preventDefault === 'function') e.preventDefault();
+  }
+  const menu = document.getElementById('desktop-files-menu');
+  const btn = document.getElementById('btn-desktop-files-menu');
+  if (!menu) return;
+  const willOpen = !menu.classList.contains('is-open');
+  closeToolbarMoreMenu();
+  closeTreeTypeMenu();
+  closeTreeDepthMenu();
+  if (typeof closeTreeColorMenu === 'function') closeTreeColorMenu();
+  if (typeof closeAllLgFilterMenus === 'function') closeAllLgFilterMenus();
+  if (willOpen) {
+    if (btn) {
+      const r = btn.getBoundingClientRect();
+      menu.style.top = `${Math.round(r.bottom + 8)}px`;
+      menu.style.right = `${Math.max(12, Math.round(window.innerWidth - r.right))}px`;
+    }
+    menu.classList.add('is-open');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+    if (window.lucide) try { lucide.createIcons({ root: menu }); } catch (_) {}
+  } else {
+    closeDesktopFilesMenu();
+  }
+}
+
+window.toggleDesktopFilesMenu = toggleDesktopFilesMenu;
+window.closeDesktopFilesMenu = closeDesktopFilesMenu;
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('desktop-files-menu');
+  const btn = document.getElementById('btn-desktop-files-menu');
+  if (menu && menu.classList.contains('is-open') && !menu.contains(e.target) && (!btn || !btn.contains(e.target))) {
+    closeDesktopFilesMenu();
+  }
+});
+
+// Native Apple HIG Confirmation Alert (Replaces all window.confirm() calls)
+let _appleConfirmResolver = null;
+let _appleConfirmPrevFocus = null;
+
+function _resolveAppleConfirm(result) {
+  const overlay = document.getElementById('apple-confirm-overlay');
+  if (overlay) overlay.classList.add('hidden');
+  const resolver = _appleConfirmResolver;
+  _appleConfirmResolver = null;
+  if (_appleConfirmPrevFocus && typeof _appleConfirmPrevFocus.focus === 'function') {
+    try { _appleConfirmPrevFocus.focus(); } catch (_) {}
+  }
+  _appleConfirmPrevFocus = null;
+  if (typeof resolver === 'function') resolver(!!result);
+}
+
+function appleConfirm(message, opts = {}) {
+  const overlay = document.getElementById('apple-confirm-overlay');
+  const titleEl = document.getElementById('apple-confirm-title');
+  const msgEl = document.getElementById('apple-confirm-message');
+  const cancelBtn = document.getElementById('apple-confirm-cancel');
+  const okBtn = document.getElementById('apple-confirm-ok');
+
+  if (!overlay || !msgEl || !cancelBtn || !okBtn) {
+    return Promise.resolve(false);
+  }
+  if (_appleConfirmResolver) {
+    _resolveAppleConfirm(false);
+  }
+  _appleConfirmPrevFocus = document.activeElement;
+  if (titleEl) titleEl.textContent = opts.title || 'Confirmation';
+  msgEl.textContent = String(message || '');
+  cancelBtn.textContent = opts.cancelText || 'Annuler';
+  okBtn.textContent = opts.confirmText || 'Confirmer';
+  okBtn.classList.toggle('is-destructive', opts.destructive !== false);
+  okBtn.classList.toggle('is-primary', opts.destructive === false);
+
+  overlay.classList.remove('hidden');
+
+  return new Promise((resolve) => {
+    _appleConfirmResolver = resolve;
+    cancelBtn.onclick = () => _resolveAppleConfirm(false);
+    okBtn.onclick = () => _resolveAppleConfirm(true);
+    overlay.onclick = (ev) => {
+      if (ev.target === overlay) _resolveAppleConfirm(false);
+    };
+    requestAnimationFrame(() => {
+      try { cancelBtn.focus(); } catch (_) {}
+    });
+  });
+}
+
+window.appleConfirm = appleConfirm;
+
+// Spotlight (⌘K) with ArrowUp / ArrowDown / Enter keyboard navigation
+let _spotlightActiveIndex = 0;
+let _spotlightMatches = [];
+
 function openSpotlight() {
   const overlay = document.getElementById('spotlight-overlay');
+  if (!overlay) return;
   overlay.classList.remove('hidden');
   const input = document.getElementById('spotlight-input');
-  input.value = '';
-  input.focus();
+  _spotlightActiveIndex = 0;
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
   handleSpotlightSearch();
 }
 
 function closeSpotlight() {
-  document.getElementById('spotlight-overlay').classList.add('hidden');
+  const overlay = document.getElementById('spotlight-overlay');
+  if (overlay) overlay.classList.add('hidden');
 }
 
 function closeSpotlightOnBackdrop(e) {
   if (e.target.id === 'spotlight-overlay') closeSpotlight();
 }
 
-function handleSpotlightSearch() {
-  const q = document.getElementById('spotlight-input').value.toLowerCase();
+function updateSpotlightHighlight() {
   const resEl = document.getElementById('spotlight-results');
-  const matches = db.people.filter(p => `${p.firstName} ${p.lastName} ${p.sosa || ''} ${getPersonMainPlace(p)}`.toLowerCase().includes(q)).slice(0, 8);
+  if (!resEl) return;
+  const items = resEl.querySelectorAll('.spotlight-item');
+  items.forEach((item, idx) => {
+    const isAct = idx === _spotlightActiveIndex;
+    item.classList.toggle('is-kbd-active', isAct);
+    item.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    if (isAct) {
+      try { item.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+    }
+  });
+}
 
-  resEl.innerHTML = matches.map(p => `
-    <div onclick="selectPerson('${p.id}'); switchView('tree'); closeSpotlight();" class="px-3 py-2.5 rounded-[10px] hover:bg-[#007AFF] hover:text-white cursor-pointer flex items-center justify-between text-[13px] apple-transition">
+function handleSpotlightSearch() {
+  const input = document.getElementById('spotlight-input');
+  const q = (input ? input.value : '').toLowerCase();
+  const resEl = document.getElementById('spotlight-results');
+  if (!resEl) return;
+  const matches = (db.people || []).filter(p => `${p.firstName} ${p.lastName} ${p.sosa || ''} ${getPersonMainPlace(p)}`.toLowerCase().includes(q)).slice(0, 8);
+  _spotlightMatches = matches;
+  _spotlightActiveIndex = 0;
+
+  if (!matches.length) {
+    resEl.innerHTML = `<div class="px-3 py-4 text-center text-[13px] opacity-65">Aucun résultat trouvé</div>`;
+    return;
+  }
+
+  resEl.innerHTML = matches.map((p, idx) => `
+    <div role="option" aria-selected="${idx === 0 ? 'true' : 'false'}" data-spotlight-idx="${idx}" onclick="selectPerson('${p.id}'); switchView('tree'); closeSpotlight();" class="spotlight-item ${idx === 0 ? 'is-kbd-active' : ''} px-3 py-2.5 rounded-[10px] cursor-pointer flex items-center justify-between text-[13px] apple-transition">
       <div>
         <span class="font-semibold">${p.firstName} ${p.lastName}</span>
         <span class="text-[11.5px] opacity-75 ml-2">${getPersonLifeSpan(p)} · ${getPersonMainPlace(p)}</span>
@@ -8182,21 +8420,300 @@ function handleSpotlightSearch() {
   `).join('');
 }
 
+// Helper: find topmost active menu for ArrowUp / ArrowDown / Enter keyboard navigation
+function getTopmostOpenMenu() {
+  const candidates = [
+    document.getElementById('desktop-files-menu'),
+    document.getElementById('toolbar-more-menu'),
+    document.getElementById('toolbar-history-menu'),
+    document.getElementById('tree-type-menu'),
+    document.getElementById('tree-color-menu'),
+    document.getElementById('tree-depth-menu'),
+    ...Array.from(document.querySelectorAll('.lg-filter-menu:not(.hidden)')),
+    ...Array.from(document.querySelectorAll('.enquete-pulldown-menu:not(.hidden)'))
+  ];
+  for (const m of candidates) {
+    if (!m) continue;
+    if (m.classList.contains('is-open') || (!m.classList.contains('liquid-macos-menu') && !m.classList.contains('hidden'))) {
+      return m;
+    }
+  }
+  return null;
+}
+
+// Helper: find topmost active modal for Tab focus trap
+function getTopmostOpenModal() {
+  const ids = [
+    'apple-confirm-overlay',
+    'spotlight-overlay',
+    'modal-promote-to-family',
+    'negative-search-modal',
+    'mission-modal',
+    'ocr-modal-overlay',
+    'root-person-modal'
+  ];
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) return el;
+  }
+  return null;
+}
+
+// Strict LIFO Escape Stack (closes ONLY the single topmost active layer among all 16 closable surfaces)
+function handleTopmostEscape() {
+  // 1. Native HIG Alert Dialog
+  const confirmOverlay = document.getElementById('apple-confirm-overlay');
+  if (confirmOverlay && !confirmOverlay.classList.contains('hidden')) {
+    _resolveAppleConfirm(false);
+    return true;
+  }
+  // 2. Spotlight
+  const spotlight = document.getElementById('spotlight-overlay');
+  if (spotlight && !spotlight.classList.contains('hidden')) {
+    closeSpotlight();
+    return true;
+  }
+  // 3-7. Modals
+  const modalClosers = [
+    ['modal-promote-to-family', closePromoteToFamilyModal],
+    ['negative-search-modal', closeNegativeSearchModal],
+    ['mission-modal', closeMissionModal],
+    ['ocr-modal-overlay', closeOcrModal],
+    ['root-person-modal', closeRootPersonModal]
+  ];
+  for (const [id, fn] of modalClosers) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden') && typeof fn === 'function') {
+      fn();
+      return true;
+    }
+  }
+  // 8-12. Menus & Popovers
+  const desktopFiles = document.getElementById('desktop-files-menu');
+  if (desktopFiles && desktopFiles.classList.contains('is-open')) {
+    closeDesktopFilesMenu();
+    return true;
+  }
+  const historyMenu = document.getElementById('toolbar-history-menu');
+  if (historyMenu && historyMenu.classList.contains('is-open')) {
+    if (typeof closeToolbarHistoryMenu === 'function') closeToolbarHistoryMenu();
+    else historyMenu.classList.remove('is-open');
+    return true;
+  }
+  const moreMenu = document.getElementById('toolbar-more-menu');
+  if (moreMenu && moreMenu.classList.contains('is-open')) {
+    closeToolbarMoreMenu();
+    return true;
+  }
+  const treeType = document.getElementById('tree-type-menu');
+  if (treeType && treeType.classList.contains('is-open')) {
+    closeTreeTypeMenu();
+    return true;
+  }
+  const treeColor = document.getElementById('tree-color-menu');
+  if (treeColor && treeColor.classList.contains('is-open') && typeof closeTreeColorMenu === 'function') {
+    closeTreeColorMenu();
+    return true;
+  }
+  const treeDepth = document.getElementById('tree-depth-menu');
+  if (treeDepth && treeDepth.classList.contains('is-open')) {
+    closeTreeDepthMenu();
+    return true;
+  }
+  if (document.querySelector('.lg-filter-menu:not(.hidden)') && typeof closeAllLgFilterMenus === 'function') {
+    closeAllLgFilterMenus();
+    return true;
+  }
+  if (document.querySelector('.enquete-pulldown-menu:not(.hidden)')) {
+    document.querySelectorAll('.enquete-pulldown-menu:not(.hidden)').forEach(m => m.classList.add('hidden'));
+    return true;
+  }
+  const sbSearchRes = document.getElementById('sb-search-results');
+  if (sbSearchRes && !sbSearchRes.classList.contains('hidden') && typeof clearSidebarSearch === 'function') {
+    clearSidebarSearch();
+    return true;
+  }
+  const ficheSearchPill = document.getElementById('fiche-search-pill');
+  if (ficheSearchPill && ficheSearchPill.classList.contains('is-open') && typeof closeFicheGlobalSearch === 'function') {
+    closeFicheGlobalSearch();
+    return true;
+  }
+  if (typeof activeEnquetePill !== 'undefined' && activeEnquetePill && typeof closeEnquetePill === 'function') {
+    closeEnquetePill();
+    return true;
+  }
+  // 13-16. Full-Page Sheets & Subviews
+  const enqNext = document.getElementById('search-person-page-next');
+  if (enqNext && enqNext.classList.contains('is-open') && typeof closeEnqueteDetailSheet === 'function') {
+    closeEnqueteDetailSheet();
+    return true;
+  }
+  const settingsEl = document.getElementById('right-settings-sidebar');
+  if (settingsEl && settingsEl.classList.contains('is-open')) {
+    if (activeSettingsSubpage === 'ai-local') {
+      openSettingsSubpage('ai');
+    } else if (!document.documentElement.classList.contains('platform-desktop') && activeSettingsSubpage) {
+      handleSettingsBackClick();
+    } else {
+      closeSettingsSidebar();
+    }
+    return true;
+  }
+  const ficheEl = document.getElementById('person-fiche-sheet');
+  if (ficheEl && ficheEl.classList.contains('is-open') && typeof closePersonFiche === 'function') {
+    closePersonFiche();
+    return true;
+  }
+  if (currentView === 'analysis' && typeof analysisSubView !== 'undefined' && analysisSubView && analysisSubView !== 'overview' && typeof goBackAnalysisPushPage === 'function') {
+    goBackAnalysisPushPage();
+    return true;
+  }
+  return false;
+}
+
 window.addEventListener('keydown', (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  const meta = e.metaKey || e.ctrlKey;
+  const key = (e.key || '').toLowerCase();
+
+  // Focus trap inside active modal / alert dialog
+  if (e.key === 'Tab') {
+    const activeModal = getTopmostOpenModal();
+    if (activeModal) {
+      const focusables = Array.from(activeModal.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+        .filter(el => el.offsetParent !== null);
+      if (focusables.length > 0) {
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (!activeModal.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+    return;
+  }
+
+  // Native HIG Alert keyboard cancel (⌘.) & confirm (Enter)
+  const confirmOverlay = document.getElementById('apple-confirm-overlay');
+  if (confirmOverlay && !confirmOverlay.classList.contains('hidden')) {
+    if (e.key === 'Escape' || (meta && key === '.')) {
+      e.preventDefault();
+      _resolveAppleConfirm(false);
+    } else if (e.key === 'Enter' && document.activeElement && document.activeElement.id === 'apple-confirm-ok') {
+      e.preventDefault();
+      _resolveAppleConfirm(true);
+    }
+    return;
+  }
+
+  // Spotlight keyboard navigation (ArrowDown / ArrowUp / Enter)
+  const spotlight = document.getElementById('spotlight-overlay');
+  if (spotlight && !spotlight.classList.contains('hidden')) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (_spotlightMatches.length > 0) {
+        _spotlightActiveIndex = (_spotlightActiveIndex + 1) % _spotlightMatches.length;
+        updateSpotlightHighlight();
+      }
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (_spotlightMatches.length > 0) {
+        _spotlightActiveIndex = (_spotlightActiveIndex - 1 + _spotlightMatches.length) % _spotlightMatches.length;
+        updateSpotlightHighlight();
+      }
+      return;
+    }
+    if (e.key === 'Enter' && _spotlightMatches[_spotlightActiveIndex]) {
+      e.preventDefault();
+      const target = _spotlightMatches[_spotlightActiveIndex];
+      selectPerson(target.id);
+      switchView('tree');
+      closeSpotlight();
+      return;
+    }
+  }
+
+  // Open menu keyboard navigation (ArrowDown / ArrowUp / Enter)
+  const openMenu = getTopmostOpenMenu();
+  if (openMenu && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
+    const items = Array.from(openMenu.querySelectorAll('button.liquid-macos-menu-item, button.lg-filter-item, button.enquete-pulldown-item'))
+      .filter(el => el.offsetParent !== null && !el.disabled);
+    if (items.length > 0) {
+      const curIdx = items.findIndex(el => el.classList.contains('is-kbd-focus') || el === document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const nextIdx = e.key === 'ArrowDown'
+          ? (curIdx + 1) % items.length
+          : (curIdx <= 0 ? items.length - 1 : curIdx - 1);
+        items.forEach((it, idx) => it.classList.toggle('is-kbd-focus', idx === nextIdx));
+        items[nextIdx].focus();
+        return;
+      } else if (e.key === 'Enter' && curIdx >= 0) {
+        e.preventDefault();
+        items[curIdx].click();
+        return;
+      }
+    }
+  }
+
+  // Unified LIFO Escape
+  if (e.key === 'Escape') {
+    if (handleTopmostEscape()) {
+      e.preventDefault();
+    }
+    return;
+  }
+
+  // macOS HIG Global Keyboard Shortcuts
+  if (meta && key === 'k') {
     e.preventDefault();
     openSpotlight();
-  } else if (e.key === 'Escape') {
-    closeSpotlight();
-    closeOcrModal();
-    closeRootPersonModal();
-    closeMissionModal();
-    closeNegativeSearchModal();
-    closePromoteToFamilyModal();
-    closeToolbarMoreMenu();
-    closeTreeTypeMenu();
-    closeTreeDepthMenu();
-    closeSettingsSidebar();
+  } else if (meta && key === ',') {
+    e.preventDefault();
+    openSettingsSidebar();
+  } else if (meta && !e.shiftKey && !e.altKey && key === 'n') {
+    e.preventDefault();
+    closeOverlaysFromSidebar();
+    openOcrModal();
+  } else if (meta && !e.shiftKey && !e.altKey && key === 'f') {
+    e.preventDefault();
+    if (document.documentElement.classList.contains('platform-desktop') && typeof focusSidebarSearch === 'function') {
+      focusSidebarSearch();
+    } else {
+      openSpotlight();
+    }
+  } else if (meta && e.altKey && key === 's') {
+    e.preventDefault();
+    if (typeof toggleSidebar === 'function') toggleSidebar();
+  } else if (meta && e.key === '[') {
+    e.preventDefault();
+    if (typeof handleToolbarBack === 'function') handleToolbarBack();
+  } else if (meta && e.key === ']') {
+    e.preventDefault();
+    if (typeof handleToolbarNext === 'function') handleToolbarNext();
+  } else if (meta && !e.altKey && !e.shiftKey && (/^[1-7]$/.test(e.key) || /^Digit[1-7]$/.test(e.code || ''))) {
+    const digit = /^[1-7]$/.test(e.key) ? e.key : (e.code || '').replace('Digit', '');
+    const viewMap = {
+      '1': () => { closeOverlaysFromSidebar(); switchView('dashboard'); },
+      '2': () => { closeOverlaysFromSidebar(); switchView('search'); },
+      '3': () => { closeOverlaysFromSidebar(); switchView('tree'); },
+      '4': () => { if (typeof openActivePersonFiche === 'function') openActivePersonFiche(); },
+      '5': () => { closeOverlaysFromSidebar(); switchView('sources'); },
+      '6': () => { closeOverlaysFromSidebar(); switchView('tools'); },
+      '7': () => { closeOverlaysFromSidebar(); switchView('analysis'); }
+    };
+    if (viewMap[digit]) {
+      e.preventDefault();
+      viewMap[digit]();
+    }
   }
 });
 
@@ -8817,7 +9334,7 @@ async function saveNewMission() {
 }
 
 async function deleteMission(mId) {
-  if (!confirm('Supprimer cette mission et son journal des recherches ?')) return;
+  if (!(await appleConfirm('Supprimer cette mission et son journal des recherches ?', { title: 'Supprimer la mission', confirmText: 'Supprimer', destructive: true }))) return;
   researchMissions = researchMissions.filter(m => m.id !== mId);
   negativeSearches = negativeSearches.filter(ns => ns.mission_id !== mId);
   if (activeMissionId === mId) {
@@ -8910,7 +9427,7 @@ async function saveNegativeSearch() {
 }
 
 async function deleteNegativeSearch(nsId) {
-  if (!confirm('Supprimer cette entrée du journal négatif ?')) return;
+  if (!(await appleConfirm('Supprimer cette entrée du journal négatif ?', { title: 'Supprimer l\'entrée', confirmText: 'Supprimer', destructive: true }))) return;
   negativeSearches = negativeSearches.filter(ns => ns.id !== nsId);
   saveMissionsToLocalStorage();
   renderActiveMissionWorkspace();
@@ -9413,7 +9930,7 @@ async function promoteStagedRecord(stgId) {
 }
 
 async function discardStagedRecord(stgId) {
-  if (!confirm('Rejeter et supprimer définitivement cet acte du Bac à Sable ?')) return;
+  if (!(await appleConfirm('Rejeter et supprimer définitivement cet acte du Bac à Sable ?', { title: 'Rejeter l\'acte', confirmText: 'Supprimer', destructive: true }))) return;
   stagedRecords = stagedRecords.filter(r => r.id !== stgId);
   if (activeStagedRecordId === stgId) {
     activeStagedRecordId = stagedRecords.length > 0 ? stagedRecords[0].id : null;
@@ -9630,8 +10147,8 @@ function logActivity(type, title, desc, meta = {}) {
   }
 }
 
-function clearActivityHistory() {
-  if (!confirm("Voulez-vous réinitialiser l'historique des actions ?")) return;
+async function clearActivityHistory() {
+  if (!(await appleConfirm("Voulez-vous réinitialiser l'historique des actions ?", { title: "Réinitialiser l'historique", confirmText: 'Réinitialiser', destructive: true }))) return;
   try {
     localStorage.removeItem(treeStorageKey("lignee_activity_history"));
   } catch (e) {}
@@ -10005,9 +10522,7 @@ function openEnqueteFromCockpit(personId, actKey) {
 }
 
 function getCockpitCarouselVisualCenterOffset() {
-  if (!document.documentElement.classList.contains('platform-desktop')) return 0;
-  const sbEl = document.getElementById('left-sidebar');
-  return (sbEl && sbEl.classList.contains('is-expanded')) ? 224 : 60;
+  return typeof getDesktopSidebarWidth === 'function' ? getDesktopSidebarWidth() : 0;
 }
 
 function recenterCockpitSosaCarousel(smooth = true) {
@@ -13085,6 +13600,7 @@ function handlePillPersonClick(event) {
 
 function handlePillFiliationKeydown(event) {
   if (event.key === 'Escape') {
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
     closeActiveMorphDropdown();
   } else if (event.key === 'Enter') {
     const firstRow = document.querySelector('#search-filiation-dropdown-list > div[onclick]');
@@ -13096,6 +13612,7 @@ function handlePillFiliationKeydown(event) {
 
 function handlePillPersonKeydown(event) {
   if (event.key === 'Escape') {
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
     closeActiveMorphDropdown();
   } else if (event.key === 'Enter') {
     const firstRow = document.querySelector('#search-person-dropdown-list > div[onclick]');
@@ -13111,6 +13628,7 @@ function handlePillInputKeydown(event) {
 
 function handlePillLineageKeydown(event) {
   if (event.key === 'Escape') {
+    if (typeof event.stopPropagation === 'function') event.stopPropagation();
     closeActiveMorphDropdown();
   } else if (event.key === 'Enter') {
     if (selectedLineageSosa) {
@@ -15318,11 +15836,6 @@ if (typeof document !== 'undefined') {
     if (!e.target || !e.target.isConnected) return;
     const container = document.getElementById('enquete-pills-container');
     if (container && !container.contains(e.target)) {
-      closeEnquetePill();
-    }
-  });
-  document.addEventListener('keydown', function(e) {
-    if (e.key === 'Escape' && activeEnquetePill) {
       closeEnquetePill();
     }
   });
@@ -20760,12 +21273,6 @@ function initAnalysisPushGestures() {
     page.addEventListener('touchend', finishDrag, { passive: true });
     page.addEventListener('touchcancel', finishDrag, { passive: true });
   }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && currentView === 'analysis' && analysisSubView && analysisSubView !== 'overview') {
-      goBackAnalysisPushPage();
-    }
-  });
 }
 
 function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false) {
@@ -21507,10 +22014,10 @@ function renderAnalysisOverviewMinis() {
 
   // Occupation sector breakdown (live)
   const occSectors = [
-    { key: 'Agriculture & Vigne', short: 'Terre', color: '#34C759' },
-    { key: 'Artisanat & Bâtiment', short: 'Artisanat', color: '#FF9500' },
-    { key: 'Commerce & Transport', short: 'Commerce', color: '#007AFF' },
-    { key: 'Services, Cadres & Autres', short: 'Services', color: '#AF52DE' }
+    { key: 'Agriculture & Vigne', short: 'Terre', color: 'var(--apple-green)' },
+    { key: 'Artisanat & Bâtiment', short: 'Artisanat', color: 'var(--apple-orange)' },
+    { key: 'Commerce & Transport', short: 'Commerce', color: 'var(--apple-blue)' },
+    { key: 'Services, Cadres & Autres', short: 'Services', color: 'var(--apple-purple)' }
   ];
   const occTotal = A.withOcc.length;
   const occStats = occSectors.map(s => {
@@ -23074,7 +23581,7 @@ function renderAnalysisTimeline() {
         const x2 = chartLeft + Math.min(chartWidth, ((d - minYear) / totalSpan) * chartWidth);
         const barW = Math.max(8, x2 - x1);
         const y = topPad + i * pitch;
-        const activeColor = a.branch === 'paternal' ? '#007AFF' : a.branch === 'maternal' ? '#00C7BE' : '#5856D6';
+        const activeColor = a.branch === 'paternal' ? 'var(--apple-blue)' : a.branch === 'maternal' ? 'var(--apple-mint)' : 'var(--apple-indigo)';
         // Mode désactivé gris/blanc pour les individus hors sélection
         const color = isHighlighted ? activeColor : 'var(--separator)';
         const opacity = (hasCardFilter || hasEventHighlight) ? (isHighlighted ? '0.96' : '0.42') : '0.84';
@@ -25996,10 +26503,10 @@ function renderAnalysisOccupations(period = 'all') {
   });
 
   const sectors = [
-    { label: "Agriculture & Vigne", color: "#34C759" },
-    { label: "Artisanat & Bâtiment", color: "#FF9500" },
-    { label: "Commerce & Transport", color: "#007AFF" },
-    { label: "Services, Cadres & Autres", color: "#AF52DE" }
+    { label: "Agriculture & Vigne", color: "var(--apple-green)" },
+    { label: "Artisanat & Bâtiment", color: "var(--apple-orange)" },
+    { label: "Commerce & Transport", color: "var(--apple-blue)" },
+    { label: "Services, Cadres & Autres", color: "var(--apple-purple)" }
   ];
   const sectorColorMap = Object.fromEntries(sectors.map(s => [s.label, s.color]));
 
@@ -27222,8 +27729,8 @@ function renderAnalysisDemo() {
       let out = `
         <defs>
           <linearGradient id="unionHusbandArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#007AFF" stop-opacity="0.48"/>
-            <stop offset="100%" stop-color="#007AFF" stop-opacity="0.04"/>
+            <stop offset="0%" stop-color="var(--apple-blue)" stop-opacity="0.48"/>
+            <stop offset="100%" stop-color="var(--apple-blue)" stop-opacity="0.04"/>
           </linearGradient>
           <linearGradient id="unionWifeArea" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#FF5E7E" stop-opacity="0.46"/>
@@ -27240,7 +27747,7 @@ function renderAnalysisDemo() {
 
       if (hArea) out += `<path d="${hArea}" fill="url(#unionHusbandArea)"/>`;
       if (wArea) out += `<path d="${wArea}" fill="url(#unionWifeArea)"/>`;
-      if (hLine) out += `<path d="${hLine}" fill="none" stroke="#007AFF" stroke-width="2.2" stroke-linecap="round"/>`;
+      if (hLine) out += `<path d="${hLine}" fill="none" stroke="var(--apple-blue)" stroke-width="2.2" stroke-linecap="round"/>`;
       if (wLine) out += `<path d="${wLine}" fill="none" stroke="#FF5E7E" stroke-width="2.2" stroke-linecap="round"/>`;
 
       // Axe X sans chevauchement + année actuelle en gras
@@ -27254,7 +27761,7 @@ function renderAnalysisDemo() {
         out += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="${isLast ? 'end' : (idx === 0 ? 'start' : 'middle')}" font-family="'SF Pro Text', -apple-system, sans-serif" font-variant-numeric="tabular-nums" font-size="11" font-weight="${isLast ? '700' : '500'}" fill="${isLast ? 'var(--text-primary)' : 'var(--text-tertiary)'}">${yr}</text>`;
       });
 
-      out += `<circle cx="${W - 118}" cy="10" r="3.4" fill="#007AFF"/><text x="${W - 111}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Époux</text>`;
+      out += `<circle cx="${W - 118}" cy="10" r="3.4" fill="var(--apple-blue)"/><text x="${W - 111}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Époux</text>`;
       out += `<circle cx="${W - 60}" cy="10" r="3.4" fill="#FF5E7E"/><text x="${W - 53}" y="13.5" font-family="'SF Pro Text', -apple-system, sans-serif" font-size="11" font-weight="600" fill="var(--text-secondary)">Épouse</text>`;
       ageGapSvg.innerHTML = out;
     }

@@ -2,16 +2,16 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Lignée Pro" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Empreinte" />
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" href="Logo.png?v=2026.51" />
-  <title>Lignée Pro — Généalogie & Google AI (macOS Golden Gate 2026)</title>
+  <title>Empreinte — Généalogie (Apple HIG macOS 27 / iOS 27)</title>
   <script>
     (function() {
       var mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
@@ -29,112 +29,42 @@
           mql.addListener(function(e) { applyDeviceTheme(e.matches); });
         }
       }
-      // Détection adaptative dès 0ms : Mac / PC uniquement -> platform-desktop, Mobile -> platform-mobile
+      // Détection adaptative dès 0ms : Mac / PC -> platform-desktop, Mobile -> platform-mobile + input-coarse
+      var coarseMql = window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)');
       var applyPlatformMode = function() {
         var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
         var isMobilePhone = /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua);
         var isDesktop = !isMobilePhone && window.innerWidth >= 769;
+        var isCoarse = !!(coarseMql && coarseMql.matches) || isMobilePhone;
         var root = document.documentElement;
         root.classList.toggle('platform-desktop', isDesktop);
         root.classList.toggle('platform-mobile', !isDesktop);
+        root.classList.toggle('input-coarse', isCoarse);
       };
       applyPlatformMode();
       window.addEventListener('resize', applyPlatformMode, { passive: true });
+      if (coarseMql && typeof coarseMql.addEventListener === 'function') {
+        coarseMql.addEventListener('change', applyPlatformMode);
+      }
+      // Préférence de style de barre latérale Desktop (défaut : flottante inset macOS 27 ; option : collée aux bords)
+      try {
+        if (localStorage.getItem('empreinte_desktop_sidebar_style') === 'attached') {
+          document.documentElement.classList.add('desktop-sidebar-attached');
+        }
+      } catch (e) {}
     })();
   </script>
   
   <!-- Tailwind CSS pré-compilé (100 % hors-ligne) & Icônes SF Symbols locales -->
   <link rel="stylesheet" href="tailwind.min.css?v=2026.9" />
-  <script src="sf-icons.js?v=2026.8"></script>
+  <script src="sf-icons.js?v=2026.9"></script>
 
-  <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.122" />
-  <style>
-    /* Launch Screen Apple HIG — fondu en 2 temps : logo+barre -> page blanche -> app */
-    #app-launch-screen {
-      position: fixed;
-      inset: 0;
-      z-index: 9999;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 28px;
-      background-color: #FFFFFF;
-      opacity: 1;
-      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
-                  visibility 0.55s ease;
-    }
-    html.dark #app-launch-screen {
-      background-color: #000000;
-    }
-    #app-launch-screen.is-hidden {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-    }
-    #app-launch-logo {
-      width: min(94vw, 480px);
-      height: min(94vw, 480px);
-      object-fit: contain;
-      user-select: none;
-      -webkit-user-drag: none;
-      opacity: 1;
-      transform: scale(1);
-      transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-                  transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    html.dark #app-launch-logo {
-      filter: invert(1);
-    }
-    /* Barre de progression Apple (remplissage continu 0% -> 100% de gauche à droite) */
-    #app-launch-progress-track {
-      width: 160px;
-      height: 4px;
-      border-radius: 9999px;
-      background: rgba(0, 0, 0, 0.10);
-      overflow: hidden;
-      opacity: 1;
-      transition: opacity 0.38s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-    #app-launch-screen.is-fading-content #app-launch-logo {
-      opacity: 0;
-      transform: scale(1.03);
-    }
-    #app-launch-screen.is-fading-content #app-launch-progress-track {
-      opacity: 0;
-    }
-    html.dark #app-launch-progress-track {
-      background: rgba(255, 255, 255, 0.16);
-    }
-    #app-launch-progress-bar {
-      width: 0%;
-      height: 100%;
-      border-radius: 9999px;
-      background: #007AFF;
-      animation: launchBarFill 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
-    html.dark #app-launch-progress-bar {
-      background: #0A84FF;
-    }
-    @keyframes launchBarFill {
-      0% { width: 0%; }
-      65% { width: 82%; }
-      100% { width: 100%; }
-    }
-  </style>
+  <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
+  <link rel="stylesheet" href="styles.css?v=2026.127" />
 </head>
-<body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+<body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
-  <!-- LAUNCH SCREEN MINIMALISTE (LOGO SEUL + BARRE FINE SI > 400ms) -->
-  <div id="app-launch-screen" aria-hidden="true">
-    <img id="app-launch-logo" src="Logo.png?v=2026.51" alt="Empreinte" />
-    <div id="app-launch-progress-track">
-      <div id="app-launch-progress-bar"></div>
-    </div>
-  </div>
-
-  <!-- CONTENEUR GLOBAL 3 COLONNES (MACOS GOLDEN GATE 2026) -->
+  <!-- CONTENEUR GLOBAL (APPLE HIG MACOS 27 / IOS 27 LIQUID GLASS) -->
   <div class="flex-1 flex h-full w-full overflow-hidden relative">
 
     <!-- =================================================================== -->
@@ -162,9 +92,13 @@
             <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
           </button>
         </div>
+        <!-- Titre de vue flottant macOS 27 (Desktop uniquement) -->
+        <div id="desktop-toolbar-title-wrap" class="desktop-toolbar-title-wrap">
+          <span id="desktop-toolbar-title" class="desktop-toolbar-title">Cockpit</span>
+        </div>
       </div>
 
-      <!-- CENTRE : Masqué — le titre et l'icône de la page active vivent désormais dans la pilule menu à droite (Apple Sports) -->
+      <!-- CENTRE : Masqué — le titre et l'icône de la page active vivent dans la pilule menu à droite (Mobile) ou à gauche (Desktop) -->
       <div id="toolbar-center-title-wrapper" class="hidden" aria-hidden="true">
         <div id="center-toolbar-tab-title">
           <span id="title-main-word">Cockpit</span>
@@ -174,9 +108,21 @@
         </div>
       </div>
 
-      <!-- DROITE : Recherche extensible Apple HIG + Bouton Menu Pilule (Icône + Titre page active, style Apple Sports) -->
+      <!-- DROITE : Capsule actions macOS 27 (Desktop) + Recherche extensible & Pilule Menu Apple Sports (Mobile) -->
       <div class="flex items-center gap-2 relative z-10 ml-auto">
-        <!-- 1. Recherche extensible sur place (Apple HIG Search Field) -->
+        <!-- Capsule d'actions contextuelles macOS 27 (Desktop uniquement, hauteur 36px Liquid Glass Small) -->
+        <div id="desktop-toolbar-actions" class="desktop-toolbar-actions" role="toolbar" aria-label="Actions rapides">
+          <button type="button" id="btn-desktop-files-menu" onclick="toggleDesktopFilesMenu(event)" class="desktop-toolbar-pill-btn" title="Fichiers &amp; Synchronisation" aria-haspopup="menu" aria-expanded="false">
+            <i data-lucide="share" class="w-3.5 h-3.5 shrink-0"></i>
+            <span>Fichiers</span>
+            <i data-lucide="chevron-down" class="w-3 h-3 shrink-0 opacity-70"></i>
+          </button>
+          <button type="button" id="btn-desktop-spotlight" onclick="openSpotlight()" class="desktop-toolbar-icon-btn" title="Recherche Spotlight (⌘K)" aria-label="Recherche Spotlight">
+            <i data-lucide="search" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- 1. Recherche extensible sur place (Apple HIG Search Field — Mobile) -->
         <div id="toolbar-search-box" class="apple-toolbar-search" onclick="handleToolbarSearchBoxClick(event)">
           <button id="btn-toolbar-search-icon" type="button" onclick="handleToolbarSearchIconClick(event)" class="w-8 h-8 flex items-center justify-center shrink-0 cursor-pointer outline-none" title="Rechercher" aria-label="Rechercher">
             <i data-lucide="search" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
@@ -226,10 +172,6 @@
       <!-- Navigation du panneau gauche (style Apple Sports sur mobile / iPhone) -->
       <div class="mobile-toolbar-nav-section">
         <div class="space-y-0.5 mt-1">
-          <button type="button" onclick="closeToolbarMoreMenu(); openOcrModal();" class="liquid-macos-menu-item font-semibold">
-            <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
-            <span>Saisir un acte</span>
-          </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('dashboard');" class="liquid-macos-menu-item">
             <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
             <span>Cockpit</span>
@@ -307,6 +249,40 @@
     </div>
 
     <!-- =================================================================== -->
+    <!-- MENU FICHIERS & SYNCHRO MACOS 27 LIQUID GLASS (DESKTOP TOOLBAR)     -->
+    <!-- =================================================================== -->
+    <div id="desktop-files-menu" class="liquid-macos-menu" role="menu" aria-label="Fichiers et synchronisation">
+      <div class="liquid-menu-section-label">Fichiers</div>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); handleToolbarMenuAction('import');" class="liquid-macos-menu-item">
+        <i data-lucide="file-up" class="w-4 h-4 shrink-0"></i>
+        <span>Importer (GEDCOM / JSON)</span>
+      </button>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); handleToolbarMenuAction('export-gedcom');" class="liquid-macos-menu-item">
+        <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
+        <span>Exporter GEDCOM</span>
+      </button>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); handleToolbarMenuAction('export-json');" class="liquid-macos-menu-item">
+        <i data-lucide="file-output" class="w-4 h-4 shrink-0"></i>
+        <span>Exporter JSON</span>
+      </button>
+      <div class="liquid-macos-menu-divider"></div>
+      <div class="liquid-menu-section-label">Synchronisation</div>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); runSyncExport();" class="liquid-macos-menu-item">
+        <i data-lucide="external-link" class="w-4 h-4 shrink-0"></i>
+        <span>Envoyer vers Drive / Fichiers</span>
+      </button>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); triggerSyncImport();" class="liquid-macos-menu-item">
+        <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+        <span>Récupérer une sauvegarde</span>
+      </button>
+      <div class="liquid-macos-menu-divider"></div>
+      <button type="button" role="menuitem" onclick="closeDesktopFilesMenu(); openSettingsSidebar();" class="liquid-macos-menu-item justify-between">
+        <span class="flex items-center gap-2"><i data-lucide="settings" class="w-4 h-4 shrink-0"></i><span>Paramètres…</span></span>
+        <kbd class="liquid-menu-kbd">⌘,</kbd>
+      </button>
+    </div>
+
+    <!-- =================================================================== -->
     <!-- MENU TYPE D'ARBRE LIQUID GLASS (PORTAL RACINE, MÊME QUE 3 POINTS)   -->
     <!-- =================================================================== -->
     <div id="tree-type-menu" class="liquid-macos-menu"></div>
@@ -324,11 +300,11 @@
     <!-- =================================================================== -->
     <!-- COLONNE 1 : BARRE LATÉRALE MACOS 27 LIQUID GLASS (MAC / PC UNIQUEMENT) -->
     <!-- =================================================================== -->
-    <div id="sidebar-slot" class="shrink-0 h-full relative z-40 no-print max-md:w-0">
-      <aside id="left-sidebar" class="liquid-sidebar flex flex-col justify-between h-full z-30 max-md:fixed max-md:inset-y-0 max-md:left-0 no-print overflow-hidden">
-      <div class="drawer-inner w-[224px] h-full flex flex-col justify-between shrink-0 select-none overflow-hidden">
+    <div id="sidebar-slot" class="shrink-0 h-full relative no-print max-md:w-0">
+      <aside id="left-sidebar" class="liquid-sidebar flex flex-col justify-between h-full max-md:fixed max-md:inset-y-0 max-md:left-0 no-print overflow-hidden" aria-label="Navigation principale">
+      <div class="drawer-inner w-[240px] h-full flex flex-col justify-between shrink-0 select-none overflow-hidden">
 
-        <!-- Zone principale : En-tête Empreinte + Toggle + Search + Arbre actif + Tous les menus iOS -->
+        <!-- Zone principale : En-tête Empreinte + Toggle + Search + Arbre actif + Navigation -->
         <div class="sb-scroll-area py-2 overflow-y-auto flex-1 overflow-x-hidden">
 
           <!-- 0. En-tête : Logo + Empreinte (révélés à l'ouverture) + Bouton rétractable dynamique -->
@@ -337,12 +313,12 @@
               <img src="Logo.png?v=2026.51" alt="Empreinte" class="sb-brand-logo" />
               <span class="sb-brand-title">Empreinte</span>
             </div>
-            <button type="button" id="sb-top-toggle-btn" onclick="toggleSidebar(event)" title="Déployer la barre latérale" aria-label="Déployer la barre latérale" aria-expanded="false" class="sb-top-toggle-btn cursor-pointer">
+            <button type="button" id="sb-top-toggle-btn" onclick="toggleSidebar(event)" title="Déployer la barre latérale (⌘⌥S)" aria-label="Déployer la barre latérale" aria-expanded="false" class="sb-top-toggle-btn cursor-pointer">
               <i id="sb-top-toggle-icon" data-lucide="panel-left" class="w-4 h-4 shrink-0"></i>
             </button>
           </div>
 
-          <!-- 1. Barre de recherche macOS 27 (Loupe seule en réduit -> Champ complet en déployé) -->
+          <!-- 1. Barre de recherche macOS 27 en pilule (Loupe seule en réduit -> Champ complet en déployé) -->
           <div class="sb-search-row">
             <div class="sb-search-field" onclick="focusSidebarSearch()">
               <div class="sb-icon-box"><i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
@@ -355,7 +331,7 @@
             </div>
           </div>
 
-          <!-- 2. Arbre actif (identique au menu iOS, ouvre Paramètres) -->
+          <!-- 2. Arbre actif (ouvre Paramètres -> Arbres) -->
           <button type="button" onclick="openSettingsSidebar()" title="Arbre actif — Gérer dans Paramètres" class="sb-nav-btn sb-tree-row cursor-pointer">
             <div class="sb-icon-box"><i data-lucide="git-branch" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
             <div class="sb-label sb-tree-meta">
@@ -364,90 +340,57 @@
             </div>
           </button>
 
-          <!-- 3. Action rapide : Saisir un acte -->
-          <button type="button" onclick="closeOverlaysFromSidebar(); openOcrModal();" title="Saisir un acte" class="sb-nav-btn sb-cta-btn cursor-pointer">
-            <div class="sb-icon-box">
-              <i data-lucide="file-plus-2" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-            </div>
-            <span class="sb-label">Saisir un acte</span>
-          </button>
-
-          <!-- 4. Séparateur dynamique (trait en réduit -> mot « Navigation » en déployé, même axe Y) -->
+          <!-- 3. Séparateur dynamique (trait en réduit -> mot « Navigation » en déployé, même axe Y) -->
           <div class="sb-section-row">
             <span class="sb-section-line" aria-hidden="true"></span>
             <span class="sb-title-full">Navigation</span>
           </div>
 
-          <div class="sb-nav-group">
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('dashboard');" id="nav-dashboard" title="Cockpit" class="sb-nav-btn nav-item active cursor-pointer">
+          <nav class="sb-nav-group" aria-label="Vues principales">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('dashboard');" id="nav-dashboard" title="Cockpit (⌘1)" aria-current="page" class="sb-nav-btn nav-item active cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="layout-dashboard" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Cockpit</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('search');" id="nav-search" title="Recherche" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('search');" id="nav-search" title="Recherche (⌘2)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Recherche</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tree');" id="nav-tree" title="Arbres" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tree');" id="nav-tree" title="Arbres (⌘3)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="git-fork" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Arbres</span>
             </button>
 
-            <button type="button" onclick="openActivePersonFiche()" id="nav-fiche" title="Fiche" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="openActivePersonFiche()" id="nav-fiche" title="Fiche (⌘4)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="file-text" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Fiche</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('sources');" id="nav-sources" title="Sources" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('sources');" id="nav-sources" title="Sources (⌘5)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="archive" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Sources</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tools');" id="nav-tools" title="Outils" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tools');" id="nav-tools" title="Outils (⌘6)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="wrench" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Outils</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('analysis');" id="nav-analysis" title="Analyse" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('analysis');" id="nav-analysis" title="Analyse (⌘7)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="activity" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Analyse</span>
             </button>
-          </div>
+          </nav>
 
-          <!-- 5. Séparateur dynamique (trait en réduit -> mot « Fichiers & Synchro » en déployé, même axe Y) -->
+          <!-- 5. Pied de barre latérale : Paramètres (Importer / Exporter / Synchro sont dans la barre d'outils flottante macOS 27) -->
           <div class="sb-section-row">
             <span class="sb-section-line" aria-hidden="true"></span>
-            <span class="sb-title-full">Fichiers &amp; Synchro</span>
+            <span class="sb-title-full">Système</span>
           </div>
 
           <div class="sb-nav-group">
-            <button type="button" onclick="handleToolbarMenuAction('import')" title="Importer (GEDCOM / JSON)" class="sb-nav-btn cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="file-up" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Importer</span>
-            </button>
-
-            <button type="button" onclick="handleToolbarMenuAction('export-gedcom')" title="Exporter GEDCOM" class="sb-nav-btn cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="download" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Exporter GEDCOM</span>
-            </button>
-
-            <button type="button" onclick="handleToolbarMenuAction('export-json')" title="Exporter JSON" class="sb-nav-btn cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="file-output" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Exporter JSON</span>
-            </button>
-
-            <button type="button" onclick="runSyncExport()" title="Synchro · Envoyer" class="sb-nav-btn cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="external-link" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Synchro · Envoyer</span>
-            </button>
-
-            <button type="button" onclick="triggerSyncImport()" title="Synchro · Récupérer" class="sb-nav-btn cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="history" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Synchro · Récupérer</span>
-            </button>
-
-            <button type="button" onclick="openSettingsSidebar()" id="nav-settings" title="Paramètres" class="sb-nav-btn cursor-pointer">
+            <button type="button" onclick="openSettingsSidebar()" id="nav-settings" title="Paramètres (⌘,)" class="sb-nav-btn cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="settings" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Paramètres</span>
             </button>
@@ -486,11 +429,10 @@
 
           <div class="cockpit-container">
 
-            <!-- 1. REPRENDRE + ACTION RAPIDE -->
+            <!-- 1. REPRENDRE -->
             <div class="cockpit-section">
               <div class="cockpit-section-header">
                 <h2 class="cockpit-section-title">Reprendre</h2>
-                <button type="button" onclick="openOcrModal()" class="cockpit-action-link cursor-pointer">Saisir un acte</button>
               </div>
               <div id="cockpit-resume-card" class="cockpit-card"></div>
             </div>
@@ -720,7 +662,7 @@
                       <div class="absolute left-5 flex items-center gap-2">
                         <div class="enquete-dot-trigger relative flex items-center p-1.5 -m-1.5">
                           <span id="enquete-dot-birth" class="w-2.5 h-2.5 rounded-full bg-[#C7C7CC] dark:bg-[#48484A] shrink-0 transition-colors"></span>
-                          <div id="enquete-dot-popover-birth" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left z-50"></div>
+                          <div id="enquete-dot-popover-birth" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left"></div>
                         </div>
                         <span id="enquete-dot-label-birth" class="enquete-dot-nature text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] whitespace-nowrap pointer-events-none"></span>
                       </div>
@@ -751,7 +693,7 @@
                       <div class="absolute left-5 flex items-center gap-2">
                         <div class="enquete-dot-trigger relative flex items-center p-1.5 -m-1.5">
                           <span id="enquete-dot-marriage" class="w-2.5 h-2.5 rounded-full bg-[#C7C7CC] dark:bg-[#48484A] shrink-0 transition-colors"></span>
-                          <div id="enquete-dot-popover-marriage" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left z-50"></div>
+                          <div id="enquete-dot-popover-marriage" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left"></div>
                         </div>
                         <span id="enquete-dot-label-marriage" class="enquete-dot-nature text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] whitespace-nowrap pointer-events-none"></span>
                       </div>
@@ -782,7 +724,7 @@
                       <div class="absolute left-5 flex items-center gap-2">
                         <div class="enquete-dot-trigger relative flex items-center p-1.5 -m-1.5">
                           <span id="enquete-dot-death" class="w-2.5 h-2.5 rounded-full bg-[#C7C7CC] dark:bg-[#48484A] shrink-0 transition-colors"></span>
-                          <div id="enquete-dot-popover-death" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left z-50"></div>
+                          <div id="enquete-dot-popover-death" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left"></div>
                         </div>
                         <span id="enquete-dot-label-death" class="enquete-dot-nature text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] whitespace-nowrap pointer-events-none"></span>
                       </div>
@@ -813,7 +755,7 @@
                       <div class="absolute left-5 flex items-center gap-2">
                         <div class="enquete-dot-trigger relative flex items-center p-1.5 -m-1.5">
                           <span id="enquete-dot-other" class="w-2.5 h-2.5 rounded-full bg-[#C7C7CC] dark:bg-[#48484A] shrink-0 transition-colors"></span>
-                          <div id="enquete-dot-popover-other" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] bg-white/90 dark:bg-[#1C1C1E]/90 backdrop-blur-2xl border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left z-50"></div>
+                          <div id="enquete-dot-popover-other" class="enquete-dot-bubble pointer-events-none absolute bottom-full left-0 mb-2.5 w-[300px] sm:w-[340px] max-w-[calc(100vw-3rem)] p-3 rounded-[16px] border border-black/[0.08] dark:border-white/[0.14] shadow-xl text-left"></div>
                         </div>
                         <span id="enquete-dot-label-other" class="enquete-dot-nature text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] whitespace-nowrap pointer-events-none"></span>
                       </div>
@@ -918,7 +860,7 @@
               </button>
               <span class="tree-zoom-divider" aria-hidden="true"></span>
               <button type="button" id="btn-tree-zoom-out" onclick="zoomTreeByStep(0.8)" class="tree-zoom-capsule-btn" title="Zoom arrière" aria-label="Zoom arrière">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                <i data-lucide="minus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
               </button>
             </div>
           </div>
@@ -930,7 +872,7 @@
                 <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.06" />
               </filter>
               <filter id="card-shadow-selected" x="-10%" y="-10%" width="125%" height="135%">
-                <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#007AFF" flood-opacity="0.32" />
+                <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#0088FF" flood-opacity="0.32" />
               </filter>
             </defs>
             <g id="tree-svg-viewport">
@@ -945,7 +887,7 @@
         <!-- =============================================================== -->
         <section id="view-consanguinity" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="max-w-6xl mx-auto space-y-5">
-            <div class="liquid-glass rounded-[22px] p-5 shadow-apple-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="apple-content-card rounded-[22px] p-5 shadow-apple-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div>
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="px-2 py-0.5 rounded-[8px] bg-[#AF52DE]/15 text-[#AF52DE] text-[11px] font-semibold">Méthodologie Triple : Wright, Jacquard & Droit Canon</span>
@@ -991,10 +933,10 @@
         <!-- =============================================================== -->
         <section id="view-directory" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="max-w-6xl mx-auto space-y-4">
-            <div class="liquid-glass rounded-[14px] p-3.5 shadow-apple-sm flex flex-wrap items-center justify-between gap-3">
+            <div class="apple-content-card rounded-[14px] p-3.5 shadow-apple-sm flex flex-wrap items-center justify-between gap-3">
               <div class="relative flex-1 min-w-[240px] max-w-md">
                 <i data-lucide="search" class="w-4 h-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2"></i>
-                <input type="text" id="dir-search-input" oninput="renderDirectoryView()" placeholder="Filtrer par nom, prénom, commune, Sosa..." class="w-full pl-9 pr-3 py-1.5 rounded-[9px] bg-[#F5F5F7] dark:bg-[#1C1C1E] text-[13px] focus:outline-none" />
+                <input type="text" id="dir-search-input" oninput="renderDirectoryView()" placeholder="Filtrer par nom, prénom, commune, Sosa..." class="w-full pl-9 pr-3 py-1.5 rounded-full bg-[#F5F5F7] dark:bg-[#1C1C1E] text-[13px] focus:outline-none" />
               </div>
               <div class="flex items-center gap-2 text-[12px]">
                 <select id="dir-filter-select" onchange="renderDirectoryView()" class="px-3 py-1.5 rounded-[9px] bg-[#F5F5F7] dark:bg-[#1C1C1E] hairline-all focus:outline-none">
@@ -1093,7 +1035,7 @@
         <section id="view-missions" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="max-w-6xl mx-auto space-y-5">
             <!-- Stepper du Workflow 4 Étapes -->
-            <div class="p-3 rounded-[14px] liquid-glass shadow-apple-sm flex items-center justify-between gap-2 overflow-x-auto text-[12px]">
+            <div class="p-3 rounded-[14px] apple-content-card shadow-apple-sm flex items-center justify-between gap-2 overflow-x-auto text-[12px]">
               <div class="flex items-center gap-2">
                 <span class="w-6 h-6 rounded-full bg-[#007AFF] text-white flex items-center justify-center font-bold text-[11px] shrink-0">1</span>
                 <span class="font-semibold text-[#007AFF] whitespace-nowrap">La Mission (Ciblage & Négatif)</span>
@@ -1168,7 +1110,7 @@
         <section id="view-staging" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="max-w-6xl mx-auto space-y-5">
             <!-- Stepper du Workflow 4 Étapes -->
-            <div class="p-3 rounded-[14px] liquid-glass shadow-apple-sm flex items-center justify-between gap-2 overflow-x-auto text-[12px]">
+            <div class="p-3 rounded-[14px] apple-content-card shadow-apple-sm flex items-center justify-between gap-2 overflow-x-auto text-[12px]">
               <div class="flex items-center gap-2 cursor-pointer opacity-70 hover:opacity-100" onclick="switchView('missions')">
                 <span class="w-6 h-6 rounded-full bg-black/10 dark:bg-white/10 text-gray-700 dark:text-gray-300 flex items-center justify-center font-bold text-[11px] shrink-0">1</span>
                 <span class="font-medium whitespace-nowrap">La Mission (Ciblage & Négatif)</span>
@@ -1199,12 +1141,6 @@
                 </div>
                 <h2 class="text-lg font-semibold tracking-tight mt-1">Bac à Sable Documentaire & Matrice de Preuve GPS</h2>
                 <p class="text-[12.5px] text-[#86868B]">Quarantaine infaillible : indexez vos actes et cercles FAN complets, évaluez les contradictions, puis promouvez vers l'arbre officiel en un clic.</p>
-              </div>
-              <div class="flex items-center gap-2">
-                <button onclick="openOcrModal()" class="px-3.5 py-2 rounded-[10px] bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-95 text-white text-[13px] font-medium flex items-center gap-2 shadow-apple-sm apple-transition">
-                  <i data-lucide="sparkles" class="w-4 h-4"></i>
-                  <span>Indexer un acte (Google AI)</span>
-                </button>
               </div>
             </div>
 
@@ -1391,9 +1327,10 @@
               font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', system-ui, sans-serif;
               -webkit-font-smoothing: antialiased;
               font-variant-numeric: tabular-nums;
-              --bg: #F2F2F7;
-              --card: #FFFFFF;
-              --card-secondary: #F2F2F7;
+              --bg: var(--apple-window-bg, #F2F2F7);
+              --card: var(--apple-card-bg, #FFFFFF);
+              --card-secondary: var(--apple-group-bg, #F2F2F7);
+              --bg-secondary: var(--apple-group-bg, #F2F2F7);
               --text-primary: #1C1C1E;
               --text-secondary: #6E6E73;
               --text-tertiary: #8E8E93;
@@ -1430,9 +1367,10 @@
               --heat-day-3: #0B5E24;
             }
             .dark .apple-hig-scope {
-              --bg: #000000;
-              --card: #1C1C1E;
-              --card-secondary: #2C2C2E;
+              --bg: var(--apple-window-bg, #000000);
+              --card: var(--apple-card-bg, #1C1C1E);
+              --card-secondary: var(--apple-group-bg, #2C2C2E);
+              --bg-secondary: var(--apple-group-bg, #2C2C2E);
               --text-primary: #F5F5F7;
               --text-secondary: #8E8E93;
               --text-tertiary: #636366;
@@ -1505,20 +1443,25 @@
               display: inline-flex;
               background: rgba(118, 118, 128, 0.12);
               padding: 3px;
-              border-radius: 12px;
+              border-radius: 9999px;
               gap: 2px;
               flex-wrap: wrap;
             }
             .apple-hig-scope .segmented-nav button {
               border: none;
               background: transparent;
-              padding: 7px 14px;
-              border-radius: 9px;
+              padding: 6px 14px;
+              min-height: 28px;
+              border-radius: 9999px;
               font-size: 13px;
               font-weight: 600;
               color: var(--text-secondary);
               cursor: pointer;
               transition: all 0.2s ease;
+            }
+            html.platform-mobile .apple-hig-scope .segmented-nav button {
+              min-height: 36px;
+              padding: 8px 16px;
             }
             .apple-hig-scope .segmented-nav button.active {
               background: var(--card);
@@ -1817,7 +1760,43 @@
               border-radius: 12px;
               border: 1px solid var(--separator);
             }
-            .apple-hig-scope input[type="range"] { flex: 1; accent-color: var(--blue); }
+            .apple-hig-scope input[type="range"] {
+              flex: 1;
+              -webkit-appearance: none;
+              appearance: none;
+              height: 6px;
+              border-radius: 9999px;
+              background: rgba(118, 118, 128, 0.22);
+              accent-color: var(--blue);
+              outline: none;
+              cursor: pointer;
+            }
+            .apple-hig-scope input[type="range"]::-webkit-slider-thumb {
+              -webkit-appearance: none;
+              appearance: none;
+              width: 28px;
+              height: 18px;
+              border-radius: 9999px;
+              background: #FFFFFF;
+              border: 0.5px solid rgba(0, 0, 0, 0.10);
+              box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), inset 0 1px 1px #FFFFFF;
+              cursor: grab;
+              transition: transform 0.18s cubic-bezier(0.22, 1.25, 0.36, 1);
+            }
+            .apple-hig-scope input[type="range"]::-moz-range-thumb {
+              width: 28px;
+              height: 18px;
+              border-radius: 9999px;
+              background: #FFFFFF;
+              border: 0.5px solid rgba(0, 0, 0, 0.10);
+              box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), inset 0 1px 1px #FFFFFF;
+              cursor: grab;
+              transition: transform 0.18s cubic-bezier(0.22, 1.25, 0.36, 1);
+            }
+            .apple-hig-scope input[type="range"]:active::-webkit-slider-thumb,
+            .apple-hig-scope input[type="range"]:active::-moz-range-thumb {
+              transform: scale(1.16, 1.08);
+            }
             .apple-hig-scope .rings-grid {
               display: grid;
               grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
@@ -1877,7 +1856,7 @@
             .apple-hig-scope .category-platter:hover {
               transform: translateY(-3px);
               box-shadow: 0 10px 28px rgba(0,0,0,0.08);
-              border-color: rgba(0, 122, 255, 0.35);
+              border-color: rgba(0, 136, 255, 0.38);
             }
             .apple-hig-scope .cat-badge-icon {
               width: 36px;
@@ -1900,13 +1879,6 @@
               color: var(--text-primary);
               border: 0.5px solid var(--separator);
               width: 100%;
-            }
-            .apple-hig-scope .mini-heat-grid {
-              display: grid;
-              grid-template-columns: repeat(12, 1fr);
-              gap: 4px;
-              width: 100%;
-              padding: 0 6px;
             }
             .apple-hig-scope .mini-heat-grid {
               display: grid;
@@ -2173,7 +2145,7 @@
               display: flex;
               gap: 2px;
               margin: 10px 0 12px;
-              background: var(--bg-secondary);
+              background: var(--card-secondary);
             }
             .apple-hig-scope .storage-seg {
               height: 100%;
@@ -2195,12 +2167,12 @@
               font-size: 11px;
               font-weight: 700;
             }
-            .apple-hig-scope .badge-red { background: rgba(255, 59, 48, 0.14); color: #FF3B30; }
-            .apple-hig-scope .badge-orange { background: rgba(255, 149, 0, 0.14); color: #FF9500; }
-            .apple-hig-scope .badge-green { background: rgba(52, 199, 89, 0.14); color: #34C759; }
-            .apple-hig-scope .badge-blue { background: rgba(0, 122, 255, 0.12); color: #007AFF; }
-            .apple-hig-scope .badge-purple { background: rgba(175, 82, 222, 0.14); color: #AF52DE; }
-            .apple-hig-scope .badge-teal { background: rgba(48, 176, 199, 0.14); color: #30B0C7; }
+            .apple-hig-scope .badge-red { background: rgba(255, 56, 60, 0.14); color: var(--red); }
+            .apple-hig-scope .badge-orange { background: rgba(255, 141, 40, 0.14); color: var(--amber); }
+            .apple-hig-scope .badge-green { background: rgba(52, 199, 89, 0.14); color: var(--green); }
+            .apple-hig-scope .badge-blue { background: rgba(0, 136, 255, 0.14); color: var(--blue); }
+            .apple-hig-scope .badge-purple { background: rgba(203, 48, 224, 0.14); color: var(--purple); }
+            .apple-hig-scope .badge-teal { background: rgba(0, 195, 208, 0.14); color: var(--teal); }
             .apple-hig-scope .duel-row { margin-bottom: 12px; }
             .apple-hig-scope .duel-labels { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; margin-bottom: 4px; }
             .apple-hig-scope .duel-track { display: flex; align-items: center; gap: 4px; height: 12px; }
@@ -2435,14 +2407,16 @@
               z-index: 30;
             }
             .apple-hig-scope .analysis-push-page.is-scrolled .analysis-push-header {
-              background: rgba(242, 242, 247, 0.72);
-              backdrop-filter: blur(24px) saturate(190%);
-              -webkit-backdrop-filter: blur(24px) saturate(190%);
-              border-bottom-color: rgba(60, 60, 67, 0.16);
+              background: linear-gradient(180deg, rgba(242, 242, 247, 0.84) 0%, rgba(242, 242, 247, 0.38) 68%, rgba(242, 242, 247, 0) 100%);
+              backdrop-filter: blur(20px) saturate(185%);
+              -webkit-backdrop-filter: blur(20px) saturate(185%);
+              -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+              mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+              border-bottom-color: transparent;
             }
             .dark .apple-hig-scope .analysis-push-page.is-scrolled .analysis-push-header {
-              background: rgba(18, 18, 20, 0.72);
-              border-bottom-color: rgba(255, 255, 255, 0.14);
+              background: linear-gradient(180deg, rgba(18, 18, 20, 0.86) 0%, rgba(18, 18, 20, 0.42) 68%, rgba(18, 18, 20, 0) 100%);
+              border-bottom-color: transparent;
             }
             /* Bouton Retour Liquid Glass iOS 27 — piloté par le slider Liquid Glass des Paramètres */
             .apple-hig-scope .analysis-push-header .macos-round-btn {
@@ -3038,10 +3012,10 @@
               --af-pink-soft: #F6B8C8;
               --af-lime: #5CC800;
               --af-cyan: #00A8D6;
-              --af-purple: #AF52DE;
-              --af-amber: #FF9500;
+              --af-purple: var(--apple-purple);
+              --af-amber: var(--apple-orange);
               --af-coral: #FF375F;
-              --af-indigo: #5856D6;
+              --af-indigo: var(--apple-indigo);
               --af-teal: #00B8D4;
               --af-tick: rgba(60, 60, 67, 0.10);
               --af-chevron-bg: rgba(120, 120, 128, 0.14);
@@ -3052,10 +3026,10 @@
               --af-pink-soft: #5C1C2E;
               --af-lime: #92E82A;
               --af-cyan: #00D4FF;
-              --af-purple: #BF5AF2;
-              --af-amber: #FF9F0A;
+              --af-purple: var(--apple-purple);
+              --af-amber: var(--apple-orange);
               --af-coral: #FF375F;
-              --af-indigo: #5E5CE6;
+              --af-indigo: var(--apple-indigo);
               --af-teal: #40C8E0;
               --af-tick: rgba(255, 255, 255, 0.09);
               --af-chevron-bg: rgba(255, 255, 255, 0.12);
@@ -4366,7 +4340,7 @@
       <!-- Résultats en direct de la recherche globale (toute la base de données) -->
       <div id="fiche-search-results" class="fiche-search-results hidden"></div>
 
-      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch(); closeAllLgFilterMenus();">
+      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch(); closeAllLgFilterMenus();">
         <!-- Peuplé dynamiquement par renderPersonFiche() -->
       </div>
     </aside>
@@ -4395,11 +4369,7 @@
             <i data-lucide="plus" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
           </button>
           <button type="button" id="btn-settings-ai-info" onclick="toggleSettingsAiInfo()" title="Informations sur la transcription IA" aria-label="Informations" aria-expanded="false" class="macos-round-btn settings-sheet-close-btn hidden shrink-0">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="text-[#1D1D1F] dark:text-[#F5F5F7]" aria-hidden="true">
-              <circle cx="12" cy="12" r="9.5"></circle>
-              <line x1="12" y1="11" x2="12" y2="16.5"></line>
-              <circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"></circle>
-            </svg>
+            <i data-lucide="info" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
           </button>
         </div>
       </div>
@@ -4412,7 +4382,7 @@
           <div class="settings-sheet-body">
             <div class="settings-group-card">
               <!-- Catégorie 1 : Arbres & Sessions -->
-              <button type="button" onclick="openSettingsSubpage('trees')" class="settings-cat-row">
+              <button type="button" data-settings-cat="trees" onclick="openSettingsSubpage('trees')" class="settings-cat-row">
                 <span class="settings-cat-icon is-trees">
                   <i data-lucide="git-fork" class="w-4 h-4"></i>
                 </span>
@@ -4421,18 +4391,18 @@
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
-              <!-- Catégorie 2 : Liquid Glass -->
-              <button type="button" onclick="openSettingsSubpage('appearance')" class="settings-cat-row">
+              <!-- Catégorie 2 : Apparence & Liquid Glass -->
+              <button type="button" data-settings-cat="appearance" onclick="openSettingsSubpage('appearance')" class="settings-cat-row">
                 <span class="settings-cat-icon is-appearance">
                   <i data-lucide="sparkles" class="w-4 h-4"></i>
                 </span>
-                <span class="settings-cat-label">Liquid Glass</span>
+                <span class="settings-cat-label">Apparence</span>
                 <span id="settings-cat-val-appearance" class="settings-cat-value">50%</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
               <!-- Catégorie 3 : Transcription IA (Externe ou Locale Hors-Ligne) -->
-              <button type="button" onclick="openSettingsSubpage('ai')" class="settings-cat-row">
+              <button type="button" data-settings-cat="ai" onclick="openSettingsSubpage('ai')" class="settings-cat-row">
                 <span class="settings-cat-icon is-ai">
                   <i data-lucide="cpu" class="w-4 h-4"></i>
                 </span>
@@ -4442,7 +4412,7 @@
               </button>
 
               <!-- Catégorie 4 : Clé API Google Gemini -->
-              <button type="button" onclick="openSettingsSubpage('gemini')" class="settings-cat-row">
+              <button type="button" data-settings-cat="gemini" onclick="openSettingsSubpage('gemini')" class="settings-cat-row">
                 <span class="settings-cat-icon is-gemini">
                   <i data-lucide="key-round" class="w-4 h-4"></i>
                 </span>
@@ -4451,8 +4421,8 @@
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
-              <!-- Catégorie 4 : Format d'export -->
-              <button type="button" onclick="openSettingsSubpage('export')" class="settings-cat-row">
+              <!-- Catégorie 5 : Format d'export -->
+              <button type="button" data-settings-cat="export" onclick="openSettingsSubpage('export')" class="settings-cat-row">
                 <span class="settings-cat-icon is-export">
                   <i data-lucide="share" class="w-4 h-4"></i>
                 </span>
@@ -4461,23 +4431,18 @@
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
-              <!-- Catégorie 5 : Synchronisation -->
-              <button type="button" onclick="openSettingsSubpage('sync')" class="settings-cat-row">
+              <!-- Catégorie 6 : Synchronisation -->
+              <button type="button" data-settings-cat="sync" onclick="openSettingsSubpage('sync')" class="settings-cat-row">
                 <span class="settings-cat-icon is-sync">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-                    <path d="M3 3v5h5"></path>
-                    <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
-                    <path d="M16 16h5v5"></path>
-                  </svg>
+                  <i data-lucide="refresh-cw" class="w-4 h-4"></i>
                 </span>
                 <span class="settings-cat-label">Synchronisation</span>
                 <span id="settings-cat-val-sync" class="settings-cat-value">Google Drive</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
-              <!-- Catégorie 6 : Guide & Confidentialité -->
-              <button type="button" onclick="openSettingsSubpage('guide')" class="settings-cat-row">
+              <!-- Catégorie 7 : Guide & Confidentialité -->
+              <button type="button" data-settings-cat="guide" onclick="openSettingsSubpage('guide')" class="settings-cat-row">
                 <span class="settings-cat-icon is-guide">
                   <i data-lucide="book-open" class="w-4 h-4"></i>
                 </span>
@@ -4579,6 +4544,25 @@
                 </div>
               </div>
             </div>
+
+            <!-- Option Desktop macOS 27 : Style de la barre latérale (Flottante inset vs Collée aux bords) -->
+            <div class="settings-section settings-desktop-only-section">
+              <div class="settings-section-header">
+                <span>Barre latérale (macOS 27)</span>
+              </div>
+              <div class="settings-group-card">
+                <div class="settings-input-row justify-between gap-3">
+                  <span class="settings-row-label mb-0">Disposition</span>
+                  <div class="apple-segmented-control" role="radiogroup" aria-label="Style de barre latérale Desktop">
+                    <button type="button" id="btn-sidebar-style-floating" role="radio" aria-checked="true" onclick="setDesktopSidebarStyle('floating')" class="apple-segmented-btn is-active">Flottante</button>
+                    <button type="button" id="btn-sidebar-style-attached" role="radio" aria-checked="false" onclick="setDesktopSidebarStyle('attached')" class="apple-segmented-btn">Collée aux bords</button>
+                  </div>
+                </div>
+              </div>
+              <p class="text-[12px] text-[#8E8E93] px-3 pt-1.5 leading-snug">
+                Par défaut, la barre latérale suit le standard flottant macOS 27 (inset, coins 18 px). Vous pouvez basculer à tout moment vers la variante collée aux bords.
+              </p>
+            </div>
           </div>
         </div>
 
@@ -4609,11 +4593,7 @@
             <div class="settings-section">
               <div class="settings-export-info-bar">
                 <button type="button" id="btn-settings-export-info" onclick="toggleExportFormatsInfo()" title="Informations sur les formats" aria-label="Informations sur les formats" aria-expanded="false" class="settings-export-info-btn">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9.5"></circle>
-                    <line x1="12" y1="11" x2="12" y2="16.5"></line>
-                    <circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"></circle>
-                  </svg>
+                  <i data-lucide="info" class="w-5 h-5"></i>
                 </button>
               </div>
               <div class="settings-group-card">
@@ -4936,14 +4916,14 @@
   <!-- ===================================================================== -->
   <!-- MODALE SÉLECTION SUJET PRINCIPAL / SOSA 1 (DE CUJUS PERMANENT)       -->
   <!-- ===================================================================== -->
-  <div id="root-person-modal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 no-print">
-    <div class="w-full max-w-lg rounded-[22px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl shadow-apple-spotlight border border-black/10 dark:border-white/15 p-6 space-y-4">
+  <div id="root-person-modal" role="dialog" aria-modal="true" aria-labelledby="root-person-modal-title" class="hidden fixed inset-0 apple-modal-overlay flex items-center justify-center p-4 no-print">
+    <div class="apple-modal-sheet w-full max-w-lg shadow-apple-spotlight p-6 space-y-4">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-[12px] bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center">
           <i data-lucide="user-check" class="w-5 h-5"></i>
         </div>
         <div>
-          <h3 class="font-semibold text-[16px]">Sujet Principal de l'Étude (Sosa 1 Permanent)</h3>
+          <h3 id="root-person-modal-title" class="font-semibold text-[16px]">Sujet Principal de l'Étude (Sosa 1 Permanent)</h3>
           <p class="text-[12px] text-[#86868B]">Qui est la personne racine de cette étude généalogique ?</p>
         </div>
       </div>
@@ -4965,165 +4945,21 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODALE ASSISTANT GOOGLE AI (GEMINI VISION + RECONNAISSANCE TOLÉRANTE) -->
-  <!-- ===================================================================== -->
-  <div id="ocr-modal-overlay" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 no-print">
-    <div class="w-full max-w-5xl max-h-[92vh] flex flex-col rounded-[22px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl shadow-apple-spotlight border border-black/10 dark:border-white/15 overflow-hidden">
-      
-      <!-- En-tête -->
-      <div class="px-5 py-4 hairline-b flex items-center justify-between bg-[#F5F5F7]/70 dark:bg-[#2C2C2E]/70">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-[10px] bg-gray-800 dark:bg-gray-200 text-white dark:text-gray-900 flex items-center justify-center shadow-apple-sm">
-            <i data-lucide="sparkles" class="w-4 h-4"></i>
-          </div>
-          <div>
-            <h2 class="font-semibold text-[15px]">Paléographie Google AI & Peuplement Intelligent</h2>
-            <p class="text-[11.5px] text-[#86868B]">Déchiffrement sans clé API : Copiez l'image + prompt dans Google AI / Gemini, puis collez la réponse</p>
-          </div>
-        </div>
-        <button onclick="closeOcrModal()" class="p-1.5 rounded-full hover:bg-black/10 text-[#86868B]"><i data-lucide="x" class="w-5 h-5"></i></button>
-      </div>
-
-      <!-- Corps -->
-      <div class="p-5 overflow-y-auto space-y-5 flex-1">
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
-          <!-- Colonne gauche : Image + Action Copier -->
-          <div class="md:col-span-5 space-y-3">
-            <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF]">1. Scan d'archive & Métadonnées</span>
-              <button type="button" onclick="loadOcrDemoSample()" class="text-[10.5px] px-2 py-0.5 rounded bg-[#007AFF]/10 text-[#007AFF] hover:bg-[#007AFF]/20">Charger exemple</button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-2 text-[12.5px]">
-              <div>
-                <label class="block text-[11px] text-[#86868B] mb-1">Type d'acte</label>
-                <select id="ocr-act-type" class="w-full px-2.5 py-2 rounded-[9px] bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all">
-                  <option value="Mariage">Mariage</option>
-                  <option value="Naissance">Naissance / Baptême</option>
-                  <option value="Décès">Décès / Sépulture</option>
-                  <option value="Notarié">Acte notarié</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-[11px] text-[#86868B] mb-1">Cote d'archive</label>
-                <input type="text" id="ocr-act-cote" placeholder="Ex: AD91 · 4E/1289" class="w-full px-2.5 py-2 rounded-[9px] font-mono bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all" />
-              </div>
-            </div>
-
-            <!-- Zone de dépôt d'image -->
-            <div class="p-3.5 rounded-[14px] border border-dashed border-gray-300 dark:border-gray-700 bg-[#F5F5F7]/60 dark:bg-[#2C2C2E]/40 text-center space-y-2.5">
-              <input type="file" id="ocr-file-input" accept="image/png,image/jpeg,image/webp" onchange="handleOcrFileSelect(event)" class="hidden" />
-              <div id="ocr-preview-box" class="hidden max-h-36 overflow-hidden rounded-[9px] mx-auto border border-black/10">
-                <img id="ocr-preview-img" src="" alt="Aperçu acte" class="max-h-36 mx-auto object-contain" />
-              </div>
-              
-              <div class="flex items-center justify-center gap-2">
-                <button type="button" onclick="document.getElementById('ocr-file-input').click()" class="px-3.5 py-1.5 rounded-[9px] bg-white dark:bg-[#1C1C1E] hairline-all text-[12px] font-medium shadow-2xs">Choisir un scan local</button>
-              </div>
-
-              <!-- Bouton Copier Principal Zéro-Clé -->
-              <div class="pt-2 hairline-t space-y-2">
-                <button type="button" onclick="copyImageAndPromptForGoogleAI()" class="w-full py-2.5 px-3 rounded-[10px] bg-[#34C759] dark:bg-[#30D158] hover:brightness-95 text-white text-[12.5px] font-semibold flex items-center justify-center gap-2 shadow-apple-sm apple-transition">
-                  <i data-lucide="copy" class="w-4 h-4"></i>
-                  <span>Copier image + prompt pour Google AI</span>
-                </button>
-                <a href="https://gemini.google.com" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11.5px] text-[#007AFF] hover:underline">
-                  <span>Ouvrir Google AI (Gemini) dans un nouvel onglet</span>
-                  <i data-lucide="external-link" class="w-3 h-3"></i>
-                </a>
-              </div>
-              <p id="ocr-progress-status" class="text-[11px] text-[#86868B]">Cliquez sur le bouton vert, puis collez (Ctrl+V) dans Gemini.</p>
-            </div>
-          </div>
-
-          <!-- Colonne droite : Réponse JSON Google AI -->
-          <div class="md:col-span-7 space-y-2.5">
-            <div class="flex items-center justify-between flex-wrap gap-1">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF]">2. Réponse JSON de Google AI</span>
-              <div class="flex items-center gap-1.5">
-                <button type="button" onclick="pasteFromClipboardAndParse()" class="px-2.5 py-1 rounded-[8px] bg-[#007AFF]/12 text-[#007AFF] hover:bg-[#007AFF] hover:text-white text-[11.5px] font-medium apple-transition">Coller & Analyser</button>
-                <button type="button" onclick="parseGeminiResponse()" class="px-3 py-1 rounded-[8px] bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-95 text-white text-[11.5px] font-semibold shadow-2xs">Analyser le JSON</button>
-              </div>
-            </div>
-            <textarea id="ocr-raw-text" oninput="autoParseOnInput()" rows="7" placeholder='Collez ici la réponse JSON de Google AI / Gemini...' class="w-full p-3 rounded-[12px] bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all text-[11.5px] font-mono focus:outline-none"></textarea>
-            <div id="ocr-parse-feedback" class="hidden text-[11.5px] px-3 py-1.5 rounded-[8px]"></div>
-            <div class="grid grid-cols-2 gap-3 text-[12px]">
-              <div class="flex items-center gap-2 bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all px-3 py-1.5 rounded-[9px]">
-                <span class="text-[#86868B]">Date :</span>
-                <input type="text" id="ocr-detected-date" placeholder="AAAA-MM-JJ" class="bg-transparent font-mono w-full focus:outline-none" />
-              </div>
-              <div class="flex items-center gap-2 bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all px-3 py-1.5 rounded-[9px]">
-                <span class="text-[#86868B]">Commune :</span>
-                <input type="text" id="ocr-detected-place" placeholder="Ex: Étampes" class="bg-transparent w-full focus:outline-none" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tableau des personnes détectées avec Reconnaissance Intelligente & Tolérance Orthographique -->
-        <div class="space-y-2.5 pt-2 hairline-t">
-          <div class="flex items-center justify-between">
-            <div>
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF]">3. Fiches extraites & Rapprochement Intelligent</span>
-              <p class="text-[11px] text-[#86868B]">Recherche automatique tolérante aux variantes patronymiques (Moreau/Morault), écarts de dates et communes voisines.</p>
-            </div>
-            <button type="button" onclick="addBlankDetectedRow()" class="text-[11.5px] font-medium text-[#007AFF]">+ Ajouter une ligne</button>
-          </div>
-          <div class="rounded-[12px] hairline-all overflow-x-auto">
-            <table class="w-full text-left border-collapse text-[12px]">
-              <thead>
-                <tr class="hairline-b bg-[#F5F5F7] dark:bg-[#2C2C2E] text-[10.5px] uppercase text-[#86868B]">
-                  <th class="py-2 px-2.5">Inclure</th>
-                  <th class="py-2 px-2.5">Rôle</th>
-                  <th class="py-2 px-2.5">Prénom</th>
-                  <th class="py-2 px-2.5">Patronyme</th>
-                  <th class="py-2 px-2.5">Sexe</th>
-                  <th class="py-2 px-2.5">Année naiss.</th>
-                  <th class="py-2 px-2.5 min-w-[280px]">Action & Rapprochement proposé</th>
-                  <th class="py-2 px-2"></th>
-                </tr>
-              </thead>
-              <tbody id="ocr-entities-tbody" class="divide-y divide-black/[0.05] dark:divide-white/[0.06]">
-                <tr><td colspan="8" class="py-6 text-center text-[#86868B]">Collez le JSON de Google AI ci-dessus puis cliquez sur « Analyser le JSON ».</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <!-- Pied de modale -->
-      <div class="px-5 py-3.5 hairline-t bg-[#F5F5F7]/70 dark:bg-[#2C2C2E]/70 flex items-center justify-between">
-        <span class="text-[11.5px] text-[#86868B]">Le scan sera archivé proprement dans <code class="font-mono text-[#007AFF]">media/</code>.</span>
-        <div class="flex items-center gap-2">
-          <button type="button" onclick="closeOcrModal()" class="px-3.5 py-2 rounded-[9px] text-[13px] text-gray-600 dark:text-gray-300">Annuler</button>
-          <button type="button" onclick="sendOcrEntitiesToStaging()" class="px-4 py-2 rounded-[9px] bg-[#AF52DE] dark:bg-[#BF5AF2] hover:brightness-95 text-white text-[13px] font-semibold shadow-apple-sm flex items-center gap-1.5 apple-transition" title="Envoyer vers le Bac à Sable pour vérification FAN et verdict GPS">
-            <i data-lucide="shield-alert" class="w-4 h-4"></i>
-            <span>Envoyer au Bac à Sable (Staging)</span>
-          </button>
-          <button type="button" onclick="commitOcrEntitiesToDatabase()" class="px-4 py-2 rounded-[9px] bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-95 text-white text-[13px] font-semibold shadow-apple-sm apple-transition">
-            <span>Valider & peupler directement</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
   <!-- MODALE NOUVELLE MISSION D'ENQUÊTE                                     -->
   <!-- ===================================================================== -->
-  <div id="mission-modal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 no-print">
-    <div class="w-full max-w-xl rounded-[22px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl shadow-apple-spotlight border border-black/10 dark:border-white/15 p-6 space-y-4">
+  <div id="mission-modal" role="dialog" aria-modal="true" aria-labelledby="mission-modal-title" class="hidden fixed inset-0 apple-modal-overlay flex items-center justify-center p-4 no-print">
+    <div class="apple-modal-sheet w-full max-w-xl shadow-apple-spotlight p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-[12px] bg-[#FF2D55]/15 text-[#FF2D55] flex items-center justify-center">
             <i data-lucide="target" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="font-semibold text-[16px]">Nouvelle Mission d'Enquête (Étape 1)</h3>
+            <h3 id="mission-modal-title" class="font-semibold text-[16px]">Nouvelle Mission d'Enquête (Étape 1)</h3>
             <p class="text-[12px] text-[#86868B]">Ciblage rigoureux d'un événement précis selon la norme GPS</p>
           </div>
         </div>
-        <button onclick="closeMissionModal()" class="p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button type="button" onclick="closeMissionModal()" aria-label="Fermer" class="apple-modal-close-btn p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
       <div class="space-y-3 text-[13px]">
@@ -5187,19 +5023,19 @@
   <!-- ===================================================================== -->
   <!-- MODALE RECHERCHE NÉGATIVE (1-CLIC POUR JOURNAL D'ARCHIVE)             -->
   <!-- ===================================================================== -->
-  <div id="negative-search-modal" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 no-print">
-    <div class="w-full max-w-lg rounded-[22px] bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-2xl shadow-apple-spotlight border border-black/10 dark:border-white/15 p-6 space-y-4">
+  <div id="negative-search-modal" role="dialog" aria-modal="true" aria-labelledby="negative-search-modal-title" class="hidden fixed inset-0 apple-modal-overlay flex items-center justify-center p-4 no-print">
+    <div class="apple-modal-sheet w-full max-w-lg shadow-apple-spotlight p-6 space-y-4">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3">
           <div class="w-10 h-10 rounded-[12px] bg-[#FF9500]/15 text-[#FF9500] flex items-center justify-center">
             <i data-lucide="search-x" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="font-semibold text-[16px]">Enregistrer une Recherche Négative</h3>
+            <h3 id="negative-search-modal-title" class="font-semibold text-[16px]">Enregistrer une Recherche Négative</h3>
             <p class="text-[12px] text-[#86868B]">Preuve scientifique d'investigation sans résultat</p>
           </div>
         </div>
-        <button onclick="closeNegativeSearchModal()" class="p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button type="button" onclick="closeNegativeSearchModal()" aria-label="Fermer" class="apple-modal-close-btn p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
       <div class="space-y-3 text-[13px]">
@@ -5259,19 +5095,19 @@
   <!-- ===================================================================== -->
   <!-- MODALE RALLIER À LA FAMILLE (CERCLE 2 / PROMOTION GRAPHE)            -->
   <!-- ===================================================================== -->
-  <div id="modal-promote-to-family" class="hidden fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 no-print">
-    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] w-full max-w-lg p-5 shadow-apple-modal space-y-4">
+  <div id="modal-promote-to-family" role="dialog" aria-modal="true" aria-labelledby="promote-modal-title" class="hidden fixed inset-0 apple-modal-overlay flex items-center justify-center p-4 no-print">
+    <div class="apple-modal-sheet w-full max-w-lg p-5 shadow-apple-modal space-y-4">
       <div class="flex items-center justify-between hairline-b pb-3">
         <div class="flex items-center gap-2.5">
           <div class="w-10 h-10 rounded-[12px] bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center">
             <i data-lucide="link-2" class="w-5 h-5"></i>
           </div>
           <div>
-            <h3 class="font-semibold text-[16px]">Rallier à la Famille (Cercle 2)</h3>
+            <h3 id="promote-modal-title" class="font-semibold text-[16px]">Rallier à la Famille (Cercle 2)</h3>
             <p class="text-[12px] text-[#86868B]" id="promote-modal-subtitle">Promouvoir un témoin FAN ou un individu isolé</p>
           </div>
         </div>
-        <button onclick="closePromoteToFamilyModal()" class="p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
+        <button type="button" onclick="closePromoteToFamilyModal()" aria-label="Fermer" class="apple-modal-close-btn p-1 rounded-full text-[#86868B] hover:bg-black/5"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
       <div class="space-y-3.5 text-[13px]">
@@ -5316,21 +5152,37 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODALE RECHERCHE SPOTLIGHT (CTRL+K / CMD+K)                          -->
+  <!-- MODALE RECHERCHE SPOTLIGHT (CTRL+K / CMD+K) — LIQUID GLASS LARGE     -->
   <!-- ===================================================================== -->
-  <div id="spotlight-overlay" onclick="closeSpotlightOnBackdrop(event)" class="hidden fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-start justify-center pt-[12vh] px-4 no-print">
-    <div class="w-full max-w-xl rounded-[22px] bg-white/95 dark:bg-[#2C2C2E]/95 backdrop-blur-2xl shadow-apple-spotlight overflow-hidden border border-black/10 dark:border-white/15">
+  <div id="spotlight-overlay" role="dialog" aria-modal="true" aria-label="Recherche Spotlight" onclick="closeSpotlightOnBackdrop(event)" class="hidden fixed inset-0 apple-spotlight-overlay flex items-start justify-center pt-[12vh] px-4 no-print">
+    <div class="apple-spotlight-panel w-full max-w-xl overflow-hidden">
       <div class="flex items-center px-4 py-3.5 hairline-b gap-3">
         <i data-lucide="search" class="w-5 h-5 text-[#007AFF]"></i>
         <input type="text" id="spotlight-input" oninput="handleSpotlightSearch()" placeholder="Rechercher un ancêtre, un numéro Sosa, une commune, une cote d'archive..." class="w-full bg-transparent text-[15px] focus:outline-none" />
-        <button onclick="closeSpotlight()" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#86868B]">ESC</button>
+        <button type="button" onclick="closeSpotlight()" class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-black/5 dark:bg-white/10 text-[#86868B]">ESC</button>
       </div>
-      <div id="spotlight-results" class="max-h-80 overflow-y-auto p-2 space-y-1"></div>
+      <div id="spotlight-results" role="listbox" aria-label="Résultats Spotlight" class="max-h-80 overflow-y-auto p-2 space-y-1"></div>
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION MACOS -->
-  <div id="macos-toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 translate-y-3 apple-transition no-print">
+  <!-- ===================================================================== -->
+  <!-- ALERTE NATIVE APPLE HIG (REMPLACE WINDOW.CONFIRM) — Z: 220           -->
+  <!-- ===================================================================== -->
+  <div id="apple-confirm-overlay" role="alertdialog" aria-modal="true" aria-labelledby="apple-confirm-title" aria-describedby="apple-confirm-message" class="hidden fixed inset-0 apple-confirm-overlay no-print">
+    <div class="apple-confirm-dialog">
+      <div class="apple-confirm-body">
+        <h3 id="apple-confirm-title" class="apple-confirm-title">Confirmation</h3>
+        <p id="apple-confirm-message" class="apple-confirm-message"></p>
+      </div>
+      <div class="apple-confirm-actions">
+        <button type="button" id="apple-confirm-cancel" class="apple-confirm-btn is-cancel">Annuler</button>
+        <button type="button" id="apple-confirm-ok" class="apple-confirm-btn is-destructive">Supprimer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION MACOS / IOS 27 — Z: 230 -->
+  <div id="macos-toast" role="status" aria-live="polite" class="fixed bottom-5 left-1/2 -translate-x-1/2 apple-toast-host pointer-events-none opacity-0 translate-y-3 apple-transition no-print">
     <div class="liquid-glass hairline-all px-4 py-2 rounded-full shadow-apple-lg text-[12.5px] font-medium flex items-center gap-2">
       <span class="w-2 h-2 rounded-full bg-[#007AFF]"></span>
       <span id="macos-toast-text">Action effectuée</span>
@@ -5341,32 +5193,11 @@
   <script src="storage.js?v=2026.8"></script>
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
-  <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.237"></script>
+  <script src="map.js?v=2026.9"></script>
+  <script src="app.js?v=2026.240"></script>
   <script>
-    var _launchShownAt = Date.now();
-    var _launchDismissScheduled = false;
-    window.dismissAppLaunchScreen = function() {
-      var el = document.getElementById('app-launch-screen');
-      if (!el || el.classList.contains('is-hidden') || _launchDismissScheduled) return;
-      _launchDismissScheduled = true;
-      var elapsed = Date.now() - _launchShownAt;
-      var waitMs = Math.max(0, 1000 - elapsed);
-      setTimeout(function() {
-        if (!el || el.classList.contains('is-hidden')) return;
-        // Étape 1 : le logo et la barre fondent sur la page blanche (ou noire en mode sombre)
-        el.classList.add('is-fading-content');
-        // Étape 2 : la page blanche fond ensuite sur l'application
-        setTimeout(function() {
-          if (!el || el.classList.contains('is-hidden')) return;
-          el.classList.add('is-hidden');
-          setTimeout(function() {
-            if (el && el.parentNode) el.parentNode.removeChild(el);
-          }, 600);
-        }, 440);
-      }, waitMs);
-    };
-    setTimeout(window.dismissAppLaunchScreen, 3200);
+    // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
+    window.dismissAppLaunchScreen = function() {};
 
     if (window.lucide && typeof lucide.createIcons === 'function') {
       try { lucide.createIcons(); } catch (err) {}
@@ -5377,9 +5208,6 @@
 
       window.showToolbarUpdatePill = function(worker) {
         _swWaitingWorker = worker || _swWaitingWorker;
-        if (typeof closeToolbarMoreMenu === 'function') closeToolbarMoreMenu();
-        if (typeof closeExportSubmenu === 'function') closeExportSubmenu();
-        if (typeof closeMobileToolbarSearch === 'function') closeMobileToolbarSearch();
         document.body.classList.add('pwa-update-available');
         if (window.lucide) {
           var pill = document.getElementById('btn-toolbar-update-pill');
@@ -5429,13 +5257,6 @@
         }).catch(function() {});
       });
     }
-    // Empêche le pinch-zoom global sur iOS Safari (tout en laissant le zoom natif dans Mon Arbre et la Carte)
-    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function(evtName) {
-      document.addEventListener(evtName, function(e) {
-        if (e.target && e.target.closest && (e.target.closest('#view-tree') || e.target.closest('#leaflet-map-container'))) return;
-        e.preventDefault();
-      }, { passive: false });
-    });
   </script>
   <!-- Pilule bleue de mise à jour PWA (fixe au-dessus de TOUTES les pages dès qu'une MAJ est disponible) -->
   <button type="button" id="btn-toolbar-update-pill" onclick="applyPwaUpdate()" title="Installer la mise à jour" class="toolbar-update-pill no-print cursor-pointer">
