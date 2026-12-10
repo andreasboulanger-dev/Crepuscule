@@ -1044,36 +1044,36 @@ html.dark .toolbar-menu-pill-label {
 
 #btn-toolbar-more.is-menu-open {
   opacity: 0 !important;
-  transform: scale(0.76) !important;
+  transform: scale(1.06) !important;
   pointer-events: none !important;
+  transition: opacity 0.12s ease, transform 0.20s cubic-bezier(0.24, 1.06, 0.36, 1) !important;
 }
 
 #toolbar-more-menu {
   width: max-content;
   min-width: 0;
   max-width: calc(100vw - 24px);
-  transform-origin: calc(100% - 22px) 22px !important;
+  transform-origin: top right;
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(0.24);
-  filter: blur(8px);
+  transform: translate3d(0, 0, 0) scale(var(--menu-sx, 0.36), var(--menu-sy, 0.12));
+  border-radius: 9999px;
   pointer-events: none;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity, border-radius;
   transition:
-    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.18s cubic-bezier(0.4, 0, 1, 1),
-    filter 0.18s ease !important;
+    transform 0.30s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.16s ease 0.08s,
+    border-radius 0.28s cubic-bezier(0.32, 0.72, 0, 1) !important;
 }
 
 #toolbar-more-menu.is-open {
   opacity: 1 !important;
-  transform: translate3d(0, 0, 0) scale(1) !important;
-  filter: blur(0px) !important;
+  transform: translate3d(0, 0, 0) scale(1, 1) !important;
+  border-radius: 28px !important;
   pointer-events: auto !important;
-  /* Courbe ressort fidèle à Apple Sports (dépassement doux ~1.03 puis stabilisation soyeuse) */
   transition:
-    transform 0.48s cubic-bezier(0.22, 1.18, 0.36, 1),
-    opacity 0.20s cubic-bezier(0.16, 1, 0.3, 1),
-    filter 0.24s cubic-bezier(0.16, 1, 0.3, 1) !important;
+    transform 0.42s cubic-bezier(0.22, 1.08, 0.36, 1),
+    opacity 0.14s ease,
+    border-radius 0.36s cubic-bezier(0.22, 1.08, 0.36, 1) !important;
 }
 
 /* Apparition douce du contenu interne pendant l'expansion du verre */
@@ -10139,4 +10139,456 @@ html.platform-desktop #view-analysis .analysis-push-body {
 
 html.platform-mobile #view-analysis .analysis-push-body {
   padding-top: calc(env(safe-area-inset-top, 0px) + 68px) !important;
+}
+
+/* Mobile iOS PWA : Conteneur racine fixe 100dvh opaque (identique aux cartes d'Analyse) pour supprimer le flou système WebKit au démarrage sur toutes les pages */
+html.platform-mobile #app-root-shell {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  z-index: 20 !important;
+  background: var(--apple-window-bg) !important;
+  overflow: hidden !important;
+  transform: translate3d(0, 0, 0);
+}
+
+html.platform-mobile main > section[id^="view-"]:not(.hidden) {
+  background: var(--apple-window-bg);
+}
+
+/* ==========================================================================
+   PAGE FICHE V2 — 8 LIGNES STRUCTURÉES (APPLE HIG iOS 27 & macOS 27)
+   ========================================================================== */
+html.platform-mobile #person-fiche-sheet {
+  z-index: 95 !important;
+}
+
+html.platform-mobile #person-fiche-sheet #person-fiche-scroll {
+  padding: calc(env(safe-area-inset-top, 0px) + 68px) 16px calc(env(safe-area-inset-bottom, 0px) + 40px) 16px !important;
+}
+
+.fiche-header-right-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.fiche-header-edit-pill {
+  width: auto !important;
+  height: 36px !important;
+  padding: 0 13px !important;
+  gap: 6px !important;
+  border-radius: 9999px !important;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+html.platform-mobile .fiche-header-edit-pill {
+  height: 44px !important;
+  padding: 0 15px !important;
+  font-size: 15px;
+}
+
+.fiche-header-edit-pill.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+}
+
+.fiche-header-edit-pill.is-active svg {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+#person-fiche-sheet.fiche-search-open .fiche-header-edit-pill {
+  display: none !important;
+}
+
+html.platform-mobile #person-fiche-sheet .fiche-search-wrap {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+}
+
+html.platform-mobile #person-fiche-sheet.fiche-search-open .fiche-search-wrap {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+html.platform-mobile #person-fiche-sheet .fiche-search-pill {
+  height: 44px !important;
+  min-width: 44px !important;
+}
+
+.fiche-v2-shell {
+  width: 100%;
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Lignes 1, 2, 3 : En-tête identité */
+.fiche-v2-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 4px 2px 6px;
+}
+
+.fiche-v2-line1 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fiche-v2-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  background: var(--apple-fill-3);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-label-1);
+}
+
+.fiche-v2-progress-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.fiche-v2-gensosa {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fiche-v2-name {
+  margin: 2px 0 0;
+  font-size: 28px;
+  line-height: 33px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--apple-label-1);
+  word-break: break-word;
+}
+
+html.platform-mobile .fiche-v2-name {
+  font-size: 30px;
+  line-height: 36px;
+}
+
+.fiche-v2-line3 {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 500;
+  color: var(--apple-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+html.platform-mobile .fiche-v2-line3 {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+/* Ligne 4 : Enquête (4 icônes boutons) */
+.fiche-v2-enquete-block {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fiche-widget-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--apple-label-2);
+  padding-left: 4px;
+}
+
+.fiche-v2-enquete-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.fiche-v2-enquete-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 6px;
+  border-radius: 18px;
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.fiche-v2-enquete-btn:active {
+  transform: scale(0.96);
+}
+
+.fiche-v2-enquete-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+}
+
+.fiche-v2-enquete-ico svg {
+  width: 18px;
+  height: 18px;
+  stroke: #FFFFFF;
+}
+
+.fiche-v2-enquete-ico.is-blue { background: var(--apple-blue); }
+.fiche-v2-enquete-ico.is-pink { background: var(--apple-pink); }
+.fiche-v2-enquete-ico.is-orange { background: var(--apple-orange); }
+.fiche-v2-enquete-ico.is-purple { background: var(--apple-purple); }
+
+.fiche-v2-enquete-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Lignes 5, 6, 7 : Grilles 2 widgets côte à côte (PC & iOS) */
+.fiche-v2-row2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.fiche-widget-card {
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fiche-widget-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fiche-widget-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.platform-mobile .fiche-widget-title {
+  font-size: 14.5px;
+}
+
+.fiche-widget-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.fiche-widget-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-blue);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fiche-widget-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -14px -14px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+/* Widget Arbre simplifié */
+.fiche-mini-tree {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.fiche-mini-tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.fiche-mini-tree-connector {
+  width: 1px;
+  height: 10px;
+  background: var(--border-hairline);
+}
+
+.fiche-mini-node {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 128px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--apple-fill-4);
+  border: 0.5px solid var(--border-hairline);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fiche-mini-node.is-subject {
+  background: var(--apple-blue);
+  border-color: transparent;
+  color: #FFFFFF;
+  max-width: 160px;
+}
+
+.fiche-mini-node.is-empty {
+  border-style: dashed;
+  color: var(--apple-label-3);
+  font-weight: 500;
+}
+
+/* Widget Checklist 4 items à cocher */
+.fiche-checklist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fiche-checklist-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px;
+  border-radius: 11px;
+  background: var(--apple-fill-5);
+  border: none;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+.fiche-checklist-item:hover {
+  background: var(--apple-fill-4);
+}
+
+.fiche-tick-circle {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--apple-label-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fiche-tick-circle.is-done {
+  background: var(--apple-green);
+  border-color: var(--apple-green);
+  color: #FFFFFF;
+}
+
+.fiche-tick-circle.is-done svg {
+  width: 12px;
+  height: 12px;
+  stroke: #FFFFFF;
+  stroke-width: 2.8;
+}
+
+.fiche-tick-circle.is-progress {
+  border-color: var(--apple-orange);
+}
+
+.fiche-tick-mid-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--apple-orange);
+}
+
+.fiche-checklist-lbl {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--apple-label-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fiche-checklist-lbl.is-done {
+  font-weight: 600;
+}
+
+/* Formulaire Édition rapide */
+.fiche-edit-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+html.platform-mobile .fiche-edit-grid {
+  grid-template-columns: 1fr;
+}
+
+.fiche-edit-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  margin-bottom: 4px;
 }

@@ -60,12 +60,12 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.127" />
+  <link rel="stylesheet" href="styles.css?v=2026.129" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
   <!-- CONTENEUR GLOBAL (APPLE HIG MACOS 27 / IOS 27 LIQUID GLASS) -->
-  <div class="flex-1 flex h-full w-full overflow-hidden relative">
+  <div id="app-root-shell" class="flex-1 flex h-full w-full overflow-hidden relative">
 
     <!-- =================================================================== -->
     <!-- TOOLBAR LIQUID GLASS PLEINE LARGEUR (APPLE HIG — BLUR FULL WIDTH)   -->
@@ -4322,17 +4322,24 @@
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
 
-        <div id="fiche-search-wrap" class="fiche-search-wrap">
-          <div id="fiche-search-pill" class="fiche-search-pill macos-round-btn" onclick="if(!this.classList.contains('is-open')) openFicheGlobalSearch()">
-            <button type="button" id="fiche-search-trigger" onclick="event.stopPropagation(); toggleFicheGlobalSearch();" title="Rechercher dans toute la base" aria-label="Rechercher" class="fiche-search-icon-btn">
-              <i data-lucide="search" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-            </button>
-            <input type="text" id="fiche-global-search-input" class="fiche-search-input" placeholder="Personne, lieu, acte, cote, note…" autocomplete="off"
-                   oninput="handleFicheGlobalSearchInput(this.value)"
-                   onkeydown="if(event.key==='Escape'){closeFicheGlobalSearch();}" />
-            <button type="button" id="fiche-search-close-btn" onclick="event.stopPropagation(); closeFicheGlobalSearch();" title="Fermer la recherche" aria-label="Fermer la recherche" class="fiche-search-clear-btn">
-              <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.2]"></i>
-            </button>
+        <div class="fiche-header-right-actions">
+          <button type="button" id="fiche-edit-btn" onclick="toggleFicheEditMode()" title="Éditer la fiche" aria-label="Éditer la fiche" class="fiche-header-edit-pill macos-round-btn shrink-0">
+            <i data-lucide="pen-line" class="w-3.5 h-3.5 stroke-[2.1]"></i>
+            <span id="fiche-edit-btn-label">Éditer</span>
+          </button>
+
+          <div id="fiche-search-wrap" class="fiche-search-wrap">
+            <div id="fiche-search-pill" class="fiche-search-pill macos-round-btn" onclick="if(!this.classList.contains('is-open')) openFicheGlobalSearch()">
+              <button type="button" id="fiche-search-trigger" onclick="event.stopPropagation(); toggleFicheGlobalSearch();" title="Rechercher dans toute la base" aria-label="Rechercher" class="fiche-search-icon-btn">
+                <i data-lucide="search" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+              </button>
+              <input type="text" id="fiche-global-search-input" class="fiche-search-input" placeholder="Personne, lieu, acte, cote, note…" autocomplete="off"
+                     oninput="handleFicheGlobalSearchInput(this.value)"
+                     onkeydown="if(event.key==='Escape'){closeFicheGlobalSearch();}" />
+              <button type="button" id="fiche-search-close-btn" onclick="event.stopPropagation(); closeFicheGlobalSearch();" title="Fermer la recherche" aria-label="Fermer la recherche" class="fiche-search-clear-btn">
+                <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.2]"></i>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -5194,7 +5201,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.241"></script>
+  <script src="app.js?v=2026.242"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

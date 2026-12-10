@@ -1295,12 +1295,18 @@ function toggleToolbarMoreMenu(e) {
   const willOpen = !menu.classList.contains('is-open');
   if (willOpen && btn) {
     const rect = btn.getBoundingClientRect();
-    // Ancré exactement sur la position du bouton (comme Apple Sports où le menu se déploie PAR-DESSUS le bouton)
+    // Ancré exactement sur la position du bouton (le bouton grossit pour devenir le menu — Apple Sports iOS 27)
     menu.style.top = Math.max(8, rect.top) + 'px';
     menu.style.right = Math.max(12, window.innerWidth - rect.right) + 'px';
-    menu.style.transformOrigin = `calc(100% - ${Math.round(rect.width / 2)}px) ${Math.round(rect.height / 2)}px`;
+    menu.style.transformOrigin = 'top right';
     syncToolbarMoreMenuActiveView();
-    // Force reflow pour garantir un départ fluide de la courbe spring à chaque ouverture
+    // Calculer le ratio exact bouton -> menu pour un morphing fluide sans saut
+    const menuW = Math.max(180, menu.offsetWidth || 230);
+    const menuH = Math.max(200, menu.offsetHeight || 360);
+    const sx = Math.max(0.22, Math.min(0.85, rect.width / menuW));
+    const sy = Math.max(0.09, Math.min(0.45, rect.height / menuH));
+    menu.style.setProperty('--menu-sx', sx.toFixed(3));
+    menu.style.setProperty('--menu-sy', sy.toFixed(3));
     void menu.offsetWidth;
   }
   menu.classList.toggle('is-open', willOpen);
@@ -11965,7 +11971,65 @@ let ficheNavStack = [];
 let ficheDocFilter = 'ALL'; // 'ALL' | 'PROVEN' | 'TO_VERIFY' | 'DISCARDED'
 let ficheAddDocOpen = false;
 let ficheAddLeadOpen = false;
+let ficheEditModeOpen = false;
 let fichePendingFileData = null;
+
+function toggleFicheEditMode(forceState) {
+  ficheEditModeOpen = typeof forceState === 'boolean' ? forceState : !ficheEditModeOpen;
+  const lbl = document.getElementById('fiche-edit-btn-label');
+  const btn = document.getElementById('fiche-edit-btn');
+  if (lbl) lbl.textContent = ficheEditModeOpen ? 'Fermer' : 'Éditer';
+  if (btn) btn.classList.toggle('is-active', ficheEditModeOpen);
+  renderPersonFiche();
+  if (ficheEditModeOpen) {
+    const scroll = document.getElementById('person-fiche-scroll');
+    if (scroll) scroll.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function saveFicheQuickEdit() {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const ln = (document.getElementById('fiche-edit-lastname')?.value || '').trim().toLocaleUpperCase('fr-FR');
+  const fn = (document.getElementById('fiche-edit-firstname')?.value || '').trim();
+  const gender = (document.getElementById('fiche-edit-gender')?.value || p.gender || 'U').trim();
+  const occ = (document.getElementById('fiche-edit-occupation')?.value || '').trim();
+  const bDate = (document.getElementById('fiche-edit-bdate')?.value || '').trim();
+  const bPlace = (document.getElementById('fiche-edit-bplace')?.value || '').trim();
+  const dDate = (document.getElementById('fiche-edit-ddate')?.value || '').trim();
+  const dPlace = (document.getElementById('fiche-edit-dplace')?.value || '').trim();
+
+  if (ln) p.lastName = ln;
+  if (fn) p.firstName = fn;
+  p.gender = gender;
+  p.occupation = occ;
+
+  if (!Array.isArray(p.events)) p.events = [];
+  const upsertEv = (type, dateStr, placeStr) => {
+    let ev = p.events.find(e => e.type === type);
+    if (!dateStr && !placeStr) return;
+    if (!ev) {
+      ev = { id: `ev-${Date.now()}-${Math.floor(Math.random() * 1000)}`, type, date: '', year: null, place: '' };
+      p.events.push(ev);
+    }
+    const normDate = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(dateStr) : dateStr;
+    ev.date = normDate;
+    const ym = String(normDate || '').match(/\d{4}/);
+    ev.year = ym ? parseInt(ym[0], 10) : null;
+    ev.place = placeStr;
+  };
+  upsertEv('Naissance', bDate, bPlace);
+  upsertEv('Décès', dDate, dPlace);
+
+  if (typeof saveDB === 'function') saveDB();
+  ficheEditModeOpen = false;
+  const lbl = document.getElementById('fiche-edit-btn-label');
+  const btn = document.getElementById('fiche-edit-btn');
+  if (lbl) lbl.textContent = 'Éditer';
+  if (btn) btn.classList.remove('is-active');
+  renderPersonFiche();
+  if (typeof showToast === 'function') showToast('Fiche mise à jour');
+}
 
 function openActivePersonFiche() {
   const people = (db && Array.isArray(db.people)) ? db.people : [];
@@ -12004,17 +12068,23 @@ function openPersonFiche(personId, pushToStack = true) {
   ficheDocFilter = 'ALL';
   ficheAddDocOpen = false;
   ficheAddLeadOpen = false;
+  ficheEditModeOpen = false;
   fichePendingFileData = null;
+  const editLbl = document.getElementById('fiche-edit-btn-label');
+  const editBtn = document.getElementById('fiche-edit-btn');
+  if (editLbl) editLbl.textContent = 'Éditer';
+  if (editBtn) editBtn.classList.remove('is-active');
 
-  renderPersonFiche();
+  try { renderPersonFiche(); } catch (err) { console.error('renderPersonFiche error:', err); }
 
   const sheet = document.getElementById('person-fiche-sheet');
   const scroll = document.getElementById('person-fiche-scroll');
   if (scroll) scroll.scrollTop = 0;
   if (sheet) {
-    sheet.classList.remove('is-scrolled');
+    sheet.classList.remove('hidden', 'is-scrolled');
     sheet.setAttribute('aria-hidden', 'false');
-    requestAnimationFrame(() => sheet.classList.add('is-open'));
+    void sheet.offsetWidth;
+    sheet.classList.add('is-open');
   }
 }
 
@@ -12444,16 +12514,20 @@ function scrollToFicheDocuments() {
 
 function openEnqueteFromFiche(personId, actKey) {
   if (!personId) return;
-  // Ne PAS fermer la Fiche : elle reste immobile dessous (z-index 90) pendant qu'Enquête (z-index 92) glisse par-dessus
+  const keyAlias = { naissance: 'birth', mariage: 'marriage', deces: 'death', autre: 'other' };
+  const normKey = keyAlias[actKey] || actKey || '';
   window._enqueteReturnToFichePersonId = personId;
   window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'dashboard';
   closeFicheGlobalSearch();
-  // Basculer sur #view-search sans appeler returnToSearchHome() ni ajouter d'historique parasite
   switchView('search', false);
   if (typeof selectPersonForSearch === 'function') {
     selectPersonForSearch(personId);
-    if (actKey && typeof handleEnquetePillClick === 'function') {
-      setTimeout(() => handleEnquetePillClick(actKey), 180);
+    if (normKey && typeof toggleEnquetePill === 'function') {
+      setTimeout(() => {
+        if (typeof activeEnquetePill === 'undefined' || activeEnquetePill !== normKey) {
+          toggleEnquetePill(normKey);
+        }
+      }, 160);
     }
   }
 }
@@ -12870,91 +12944,249 @@ function renderPersonFiche() {
     </div>
   `;
 
-  // ── ASSEMBLAGE APPLE HEALTH PROFILE iOS 27 LIQUID GLASS ─────────────────────
+  // ── CALCUL PROGRESSION, GÉNÉRATION, SOSA/ID & CHECKLIST 4 ACTES ─────────────
+  const actDefs = [
+    { key: 'birth',    label: 'Naissance', icon: 'baby',            colorCls: 'is-blue',   match: t => t.includes('naiss') || t.includes('bapt') },
+    { key: 'marriage', label: 'Mariages',  icon: 'heart-handshake', colorCls: 'is-pink',   match: t => t.includes('mari') || t.includes('union') },
+    { key: 'death',    label: 'Décès',     icon: 'flame',           colorCls: 'is-orange', match: t => t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul') },
+    { key: 'other',    label: 'Autres',    icon: 'archive',         colorCls: 'is-purple', match: t => !t.includes('naiss') && !t.includes('bapt') && !t.includes('mari') && !t.includes('union') && !t.includes('déc') && !t.includes('dec') && !t.includes('inhum') && !t.includes('sépul') }
+  ];
+
+  const actStatuses = actDefs.map(def => {
+    const matched = events.filter(ev => def.match(String(ev.type || '').toLowerCase()));
+    const hasProven = matched.some(ev =>
+      ev.proof === 'DIRECT' || ev.proof === 'PROVEN' ||
+      (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) ||
+      !!ev.mediaUrl || !!(ev.sources || ev.source)
+    );
+    const hasDraft = (typeof getEnqueteWorkingEvent === 'function')
+      ? (() => {
+          try {
+            const w = getEnqueteWorkingEvent(p, def.key);
+            return !!(w && ((Array.isArray(w.sourceFiles) && w.sourceFiles.length > 0) || w.date || w.place || w.sources));
+          } catch (_) { return false; }
+        })()
+      : false;
+    const isLivingDeathOk = (def.key === 'death' && !!p.is_living);
+    const done = hasProven || isLivingDeathOk;
+    const inProgress = !done && (matched.some(ev => ev.date || ev.place) || hasDraft);
+    return { ...def, done, inProgress };
+  });
+
+  // Pourcentage de progression (Naissance + Mariage + Décès + Autres/Vivant)
+  const coreProgressScore = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
+  const progressPct = Math.round((coreProgressScore / actStatuses.length) * 100);
+
+  const sosaNum = sosa ? Number(sosa) : 0;
+  const genNum = sosaNum > 0 ? (Math.floor(Math.log2(sosaNum)) + 1) : null;
+  const genSosaText = sosaNum > 0
+    ? `Gén. ${genNum} · Sosa ${sosaNum}`
+    : `ID ${p.id}`;
+
+  const displayFullName = `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim() || 'Individu sans nom';
+  const fmtDate = (ev) => {
+    if (!ev) return '';
+    const d = ev.date ? ((typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(ev.date) : ev.date) : '';
+    return d || (ev.year ? String(ev.year) : '');
+  };
+  const bDateDisp = fmtDate(bEv);
+  const dDateDisp = fmtDate(dEv);
+  const datesRange = (bDateDisp && dDateDisp)
+    ? `${bDateDisp} – ${dDateDisp}`
+    : (bDateDisp || dDateDisp || '');
+  const birthCity = bEv && bEv.place ? String(bEv.place).split(/[,(]/)[0].trim() : '';
+  const line3Text = [datesRange, birthCity].filter(Boolean).join(' · ');
+
+  // Widget 1 (Ligne 5) : Vue de l'arbre très simplifiée centrée sur le sujet
+  const miniNodeBtn = (personObj, roleLbl, isSubject = false) => {
+    if (!personObj) {
+      return `<div class="fiche-mini-node is-empty"><span>${esc(roleLbl)}</span></div>`;
+    }
+    const nm = `${personObj.firstName || ''} ${(personObj.lastName || '').toUpperCase()}`.trim() || 'Individu';
+    if (isSubject) {
+      return `<div class="fiche-mini-node is-subject" title="${esc(nm)}"><span class="truncate">${esc(nm)}</span></div>`;
+    }
+    return `<button type="button" onclick="openPersonFiche('${esc(personObj.id)}')" class="fiche-mini-node cursor-pointer" title="${esc(roleLbl)} · ${esc(nm)}"><span class="truncate">${esc(nm)}</span></button>`;
+  };
+  const firstSpouse = spouses[0] || null;
+  const firstChild = children[0] || null;
+
+  // Formulaire d'édition rapide (ouvert par le bouton Éditer en haut à droite)
+  const editCardHtml = ficheEditModeOpen ? `
+    <div class="fiche-widget-card fiche-edit-card">
+      <div class="fiche-widget-head">
+        <span class="fiche-widget-title">Éditer la fiche</span>
+        <button type="button" onclick="toggleFicheEditMode(false)" class="fiche-group-action">Annuler</button>
+      </div>
+      <div class="fiche-edit-grid">
+        <div>
+          <label class="fiche-edit-label">Nom</label>
+          <input type="text" id="fiche-edit-lastname" value="${esc((p.lastName || '').toUpperCase())}" class="fiche-input uppercase" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Prénoms</label>
+          <input type="text" id="fiche-edit-firstname" value="${esc(p.firstName || '')}" class="fiche-input" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Sexe</label>
+          <select id="fiche-edit-gender" class="fiche-input">
+            <option value="M" ${p.gender === 'M' ? 'selected' : ''}>Masculin</option>
+            <option value="F" ${p.gender === 'F' ? 'selected' : ''}>Féminin</option>
+            <option value="U" ${p.gender !== 'M' && p.gender !== 'F' ? 'selected' : ''}>Non précisé</option>
+          </select>
+        </div>
+        <div>
+          <label class="fiche-edit-label">Profession</label>
+          <input type="text" id="fiche-edit-occupation" value="${esc(p.occupation || '')}" class="fiche-input" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Date de naissance (JJ/MM/AAAA)</label>
+          <input type="text" id="fiche-edit-bdate" value="${esc(bDateDisp)}" placeholder="JJ/MM/AAAA" class="fiche-input" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Ville de naissance</label>
+          <input type="text" id="fiche-edit-bplace" value="${esc((bEv && bEv.place) || '')}" class="fiche-input" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Date de décès (JJ/MM/AAAA)</label>
+          <input type="text" id="fiche-edit-ddate" value="${esc(dDateDisp)}" placeholder="JJ/MM/AAAA" class="fiche-input" />
+        </div>
+        <div>
+          <label class="fiche-edit-label">Ville de décès</label>
+          <input type="text" id="fiche-edit-dplace" value="${esc((dEv && dEv.place) || '')}" class="fiche-input" />
+        </div>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="toggleFicheEditMode(false)" class="fiche-cancel-btn">Annuler</button>
+        <button type="button" onclick="saveFicheQuickEdit()" class="fiche-primary-btn">Enregistrer</button>
+      </div>
+    </div>
+  ` : '';
+
+  // ── ASSEMBLAGE FICHE V2 (8 LIGNES STRUCTURÉES APPLE HIG iOS 27 & macOS 27) ──
   container.innerHTML = `
-    <div class="fiche-hero">
-      <div class="fiche-avatar ${avatarCls}">${esc(initials)}</div>
-      <h1 class="fiche-hero-name">${esc(fullName)}</h1>
-      <div class="fiche-hero-meta">
-        ${sosa ? `<span class="cockpit-pill-sosa">Sosa ${sosa}</span>` : ''}
-        ${lifeSpan ? `<span>${esc(lifeSpan)}</span>` : ''}
-      </div>
-      <div class="fiche-lg-actions">
-        <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}')" class="fiche-lg-pill">
-          <i data-lucide="compass"></i>
-          <span>Enquêter</span>
-        </button>
-        <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-lg-pill">
-          <i data-lucide="git-branch"></i>
-          <span>Arbre</span>
-        </button>
-        <button type="button" onclick="scrollToFicheDocuments()" class="fiche-lg-pill">
-          <i data-lucide="file-text"></i>
-          <span>Document</span>
-        </button>
-      </div>
-    </div>
+    <div class="fiche-v2-shell">
+      ${editCardHtml}
 
-    ${detailsCardHtml}
+      <!-- LIGNES 1, 2, 3 : Progression + Gén/Sosa, Nom Prénom, Dates · Ville -->
+      <div class="fiche-v2-hero">
+        <div class="fiche-v2-line1">
+          <span class="fiche-v2-progress-pill" title="Progression de la recherche">
+            <span class="fiche-v2-progress-dot" style="background:${progressPct >= 75 ? 'var(--apple-green)' : (progressPct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)')};"></span>
+            <span>${progressPct} %</span>
+          </span>
+          <span class="fiche-v2-gensosa">${esc(genSosaText)}</span>
+        </div>
+        <h1 class="fiche-v2-name">${esc(displayFullName)}</h1>
+        ${line3Text ? `<div class="fiche-v2-line3">${esc(line3Text)}</div>` : ''}
+      </div>
 
-    <div class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Famille</h2>
-        <span class="cockpit-section-meta">${familyRows.length}</span>
+      <!-- ESPACE + LIGNE 4 : Enquête (4 icônes boutons) -->
+      <div class="fiche-v2-enquete-block">
+        <div class="fiche-widget-section-label">Enquête</div>
+        <div class="fiche-v2-enquete-grid">
+          ${actStatuses.map(st => `
+            <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-v2-enquete-btn cursor-pointer" title="Enquête · ${st.label}">
+              <span class="fiche-v2-enquete-ico ${st.colorCls}">
+                <i data-lucide="${st.icon}"></i>
+              </span>
+              <span class="fiche-v2-enquete-lbl">${st.label}</span>
+            </button>
+          `).join('')}
+        </div>
       </div>
-      <div class="cockpit-card">${familyHtml}</div>
-    </div>
 
-    <div class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Chronologie</h2>
-        <span class="cockpit-section-meta">${events.length}</span>
-      </div>
-      <div class="cockpit-card">${timelineHtml}</div>
-    </div>
+      <!-- LIGNE 5 : 2 Widgets (Arbre très simplifié + Checklist 4 items à cocher) -->
+      <div class="fiche-v2-row2">
+        <div class="fiche-widget-card fiche-widget-tree">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Arbre</span>
+            <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-widget-link">Ouvrir ›</button>
+          </div>
+          <div class="fiche-mini-tree" onclick="openTreeFromFiche('${esc(p.id)}')">
+            <div class="fiche-mini-tree-row">
+              ${miniNodeBtn(father, 'Père')}
+              ${miniNodeBtn(mother, 'Mère')}
+            </div>
+            <div class="fiche-mini-tree-connector" aria-hidden="true"></div>
+            <div class="fiche-mini-tree-row is-center">
+              ${miniNodeBtn(p, 'Sujet', true)}
+            </div>
+            ${(firstSpouse || firstChild) ? `
+              <div class="fiche-mini-tree-connector" aria-hidden="true"></div>
+              <div class="fiche-mini-tree-row">
+                ${firstSpouse ? miniNodeBtn(firstSpouse, 'Conjoint') : ''}
+                ${firstChild ? miniNodeBtn(firstChild, children.length > 1 ? `Enfants (${children.length})` : 'Enfant') : ''}
+              </div>
+            ` : ''}
+          </div>
+        </div>
 
-    <div id="fiche-section-documents" class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Documents</h2>
-        <button type="button" onclick="toggleFicheAddDocForm()" class="fiche-group-action">${ficheAddDocOpen ? 'Fermer' : 'Ajouter'}</button>
+        <div class="fiche-widget-card fiche-widget-checklist">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Avancement</span>
+            <span class="fiche-widget-meta">${actStatuses.filter(s => s.done).length}/${actStatuses.length}</span>
+          </div>
+          <div class="fiche-checklist-list">
+            ${actStatuses.map(st => `
+              <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-checklist-item cursor-pointer">
+                <span class="fiche-tick-circle ${st.done ? 'is-done' : (st.inProgress ? 'is-progress' : '')}">
+                  ${st.done ? '<i data-lucide="check"></i>' : (st.inProgress ? '<span class="fiche-tick-mid-dot"></span>' : '')}
+                </span>
+                <span class="fiche-checklist-lbl ${st.done ? 'is-done' : ''}">${st.key === 'marriage' ? 'Mariage' : st.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>
-      <div class="fiche-segmented" role="tablist">
-        <button type="button" onclick="setFicheDocFilter('ALL')" class="fiche-seg-btn ${ficheDocFilter === 'ALL' ? 'is-active' : ''}">Tous (${allDocs.length})</button>
-        <button type="button" onclick="setFicheDocFilter('PROVEN')" class="fiche-seg-btn ${ficheDocFilter === 'PROVEN' ? 'is-active' : ''}">Prouvés</button>
-        <button type="button" onclick="setFicheDocFilter('TO_VERIFY')" class="fiche-seg-btn ${ficheDocFilter === 'TO_VERIFY' ? 'is-active' : ''}">À vérifier</button>
-        <button type="button" onclick="setFicheDocFilter('DISCARDED')" class="fiche-seg-btn ${ficheDocFilter === 'DISCARDED' ? 'is-active' : ''}">Écartés</button>
-      </div>
-      <div class="cockpit-card">
-        ${addDocFormHtml}
-        ${docsListHtml}
-      </div>
-    </div>
 
-    <div class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Fausses pistes</h2>
-        <button type="button" onclick="toggleFicheAddLeadForm()" class="fiche-group-action">${ficheAddLeadOpen ? 'Fermer' : 'Ajouter'}</button>
-      </div>
-      <div class="cockpit-card">
-        ${addLeadFormHtml}
-        ${leadsHtml}
-      </div>
-    </div>
+      <!-- LIGNE 6 : Widget Chronologie de vie & Widget Famille -->
+      <div class="fiche-v2-row2">
+        <div class="fiche-widget-card">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Chronologie de vie</span>
+            <span class="fiche-widget-meta">${events.length}</span>
+          </div>
+          <div class="fiche-widget-list">${timelineHtml}</div>
+        </div>
 
-    <div class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Entourage &amp; FAN</h2>
-        <span class="cockpit-section-meta">${fanEntries.length}</span>
+        <div class="fiche-widget-card">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Famille</span>
+            <span class="fiche-widget-meta">${familyRows.length}</span>
+          </div>
+          <div class="fiche-widget-list">${familyHtml}</div>
+        </div>
       </div>
-      <div class="cockpit-card">${fanHtml}</div>
-    </div>
 
-    <div class="fiche-group">
-      <div class="fiche-group-header">
-        <h2 class="fiche-group-title">Notes</h2>
+      <!-- LIGNE 7 : Widget Fausses pistes & Widget Entourage & Cercle FAN -->
+      <div class="fiche-v2-row2">
+        <div class="fiche-widget-card">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Fausses pistes</span>
+            <button type="button" onclick="toggleFicheAddLeadForm()" class="fiche-group-action">${ficheAddLeadOpen ? 'Fermer' : '+ Ajouter'}</button>
+          </div>
+          <div class="fiche-widget-list">
+            ${addLeadFormHtml}
+            ${leadsHtml}
+          </div>
+        </div>
+
+        <div class="fiche-widget-card">
+          <div class="fiche-widget-head">
+            <span class="fiche-widget-title">Entourage &amp; Cercle FAN</span>
+            <span class="fiche-widget-meta">${fanEntries.length}</span>
+          </div>
+          <div class="fiche-widget-list">${fanHtml}</div>
+        </div>
       </div>
-      <div class="cockpit-card">
-        <textarea class="fiche-notes-area" placeholder="Synthèse GPS, hypothèses, détails biographiques…" onchange="saveFicheNotes(this.value)">${esc(p.notes || '')}</textarea>
+
+      <!-- LIGNE 8 : Zone de notes -->
+      <div class="fiche-widget-card">
+        <div class="fiche-widget-head">
+          <span class="fiche-widget-title">Notes</span>
+        </div>
+        <textarea class="fiche-notes-area" placeholder="Synthèse GPS, hypothèses, détails biographiques…" oninput="saveFicheNotes(this.value)">${esc(p.notes || '')}</textarea>
       </div>
     </div>
   `;
