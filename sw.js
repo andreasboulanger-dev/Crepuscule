@@ -6,26 +6,27 @@
    - On hosted PWA (iOS / Android / Mac / Win): stale-while-revalidate
      for instant (~0.25s) startup even on slow/flaky networks.
    ========================================================================== */
-const CACHE_NAME = 'empreinte-v2026.130';
+const CACHE_NAME = 'empreinte-v2026.141';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.9',
-  './styles.css?v=2026.129',
+  './styles.css?v=2026.139',
   './sf-icons.js?v=2026.9',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
   './gedcom.js?v=2026.10',
   './map.js?v=2026.9',
-  './app.js?v=2026.242',
+  './app.js?v=2026.251',
   './Logo.png?v=2026.51',
   './vendor/leaflet/leaflet.css?v=1.9.4',
   './vendor/leaflet/leaflet.js?v=1.9.4'
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_ASSETS)).catch(() => {})
   );
@@ -54,12 +55,17 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) return;
 
-  const isLocalDev = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+  const isLocalDev = url.hostname === 'localhost'
+    || url.hostname === '127.0.0.1'
+    || /^192\.168\./.test(url.hostname)
+    || /^10\./.test(url.hostname)
+    || /\.local$/i.test(url.hostname);
+  const isDocumentNav = req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('/index.html');
 
-  // Local dev (app.py): network-first so code edits appear immediately
-  if (isLocalDev) {
+  // Local dev (PC + iPhone sur Wi-Fi local) & navigations HTML : network-first pour voir les changements immédiatement (repli cache si hors-ligne)
+  if (isLocalDev || isDocumentNav) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.status === 200) {
             const clone = res.clone();

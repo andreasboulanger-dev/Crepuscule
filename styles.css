@@ -8636,10 +8636,10 @@ html.platform-desktop #right-settings-sidebar:not(.has-active-subpage) #btn-sett
   pointer-events: none !important;
 }
 
-/* Fiche : supprimer le header titre, autoriser le scroll sur toute la page, masquer Search sur PC */
-html.platform-desktop #person-fiche-sheet .fiche-floating-header,
+/* Fiche : autoriser le scroll sur toute la page, masquer Search et Retour superflu sur PC tout en gardant Éditer aligné à 10px */
 html.platform-desktop #fiche-search-wrap,
-html.platform-desktop #fiche-search-pill {
+html.platform-desktop #fiche-search-pill,
+html.platform-desktop #person-fiche-sheet #fiche-back-btn {
   display: none !important;
 }
 
@@ -10591,4 +10591,958 @@ html.platform-mobile .fiche-edit-grid {
   font-weight: 600;
   color: var(--apple-label-2);
   margin-bottom: 4px;
+}
+
+/* ==========================================================================
+   UNIFORMISATION EXACTE DES HEADERS & TOOLBARS (APPLE HIG iOS 27 & macOS 27)
+   - Mobile : Header 56px, boutons 44px à 6px du haut, léger flou haut solide
+   - PC     : Header 56px, boutons 36px à 10px du haut, contenu à 72px
+   ========================================================================== */
+
+/* 1. MOBILE (iOS 27) : 56px, boutons 44px à +6px, léger flou avec haut 100 % solide */
+html.platform-mobile .liquid-toolbar,
+html.platform-mobile .fiche-floating-header,
+html.platform-mobile .settings-sheet-header,
+html.platform-mobile #view-analysis .analysis-push-header {
+  top: 0 !important;
+  height: calc(env(safe-area-inset-top, 0px) + 56px) !important;
+  min-height: calc(env(safe-area-inset-top, 0px) + 56px) !important;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 6px) !important;
+  padding-bottom: 6px !important;
+  padding-left: calc(16px + env(safe-area-inset-left, 0px)) !important;
+  padding-right: calc(16px + env(safe-area-inset-right, 0px)) !important;
+  align-items: center !important;
+  background: linear-gradient(180deg, #F2F2F7 0%, rgba(242, 242, 247, 0.92) 38%, rgba(242, 242, 247, 0.45) 74%, rgba(242, 242, 247, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(170%) !important;
+  backdrop-filter: blur(14px) saturate(170%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+html.dark.platform-mobile .liquid-toolbar,
+html.dark.platform-mobile .fiche-floating-header,
+html.dark.platform-mobile .settings-sheet-header,
+html.dark.platform-mobile #view-analysis .analysis-push-header {
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.45) 74%, rgba(0, 0, 0, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(170%) !important;
+  backdrop-filter: blur(14px) saturate(170%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  border-bottom: none !important;
+}
+
+html.platform-mobile .enquete-sheet-back-btn,
+html.platform-mobile .enquete-sheet-save-btn {
+  top: calc(env(safe-area-inset-top, 0px) + 6px) !important;
+  height: 44px !important;
+}
+
+html.platform-mobile .enquete-sheet-back-btn {
+  width: 44px !important;
+}
+
+html.platform-mobile main > section[id^="view-"]:not(#view-tree),
+html.platform-mobile #person-fiche-sheet #person-fiche-scroll,
+html.platform-mobile #view-analysis .analysis-push-body {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 64px) !important;
+}
+
+/* 2. DESKTOP (macOS 27) : 56px, boutons 36px à +10px, contenu à 72px partout */
+html.platform-desktop .liquid-toolbar,
+html.platform-desktop #right-settings-sidebar .settings-sheet-header,
+html.platform-desktop #view-analysis .analysis-push-header,
+html.platform-desktop #person-fiche-sheet .fiche-floating-header {
+  height: 56px !important;
+  min-height: 56px !important;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+  align-items: center !important;
+}
+
+html.platform-desktop #right-settings-sidebar .settings-sheet-close-btn,
+html.platform-desktop #view-analysis .analysis-push-header .macos-round-btn,
+html.platform-desktop .enquete-sheet-back-btn,
+html.platform-desktop .enquete-sheet-save-btn {
+  height: 36px !important;
+}
+
+html.platform-desktop #right-settings-sidebar .settings-sheet-close-btn,
+html.platform-desktop #view-analysis .analysis-push-header .macos-round-btn,
+html.platform-desktop .enquete-sheet-back-btn {
+  width: 36px !important;
+}
+
+html.platform-desktop .enquete-sheet-back-btn,
+html.platform-desktop .enquete-sheet-save-btn {
+  top: 10px !important;
+}
+
+html.platform-desktop main > section[id^="view-"]:not(#view-tree):not(#view-dashboard),
+html.platform-desktop #view-dashboard .cockpit-sosa-bleed,
+html.platform-desktop #person-fiche-scroll.fiche-sheet-body,
+html.platform-desktop #person-fiche-scroll,
+html.platform-desktop #view-analysis .analysis-push-body {
+  padding-top: 72px !important;
+}
+
+/* ==========================================================================
+   FICHE V2.1 — STYLE DAYRISE (HERO CENTRÉ, JAUGE RADIALE, BOUTONS PARAMÈTRES)
+   ========================================================================== */
+.fiche-v2-hero.is-centered {
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 6px 8px 4px;
+}
+
+.fiche-v2-hero.is-centered .fiche-v2-line1 {
+  justify-content: center;
+  gap: 8px;
+}
+
+.fiche-v2-sep {
+  color: var(--apple-label-3);
+  font-weight: 600;
+}
+
+.fiche-dayrise-progress-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: transparent;
+  border: none;
+  color: var(--apple-label-1);
+  font-size: 13px;
+  line-height: 17px;
+  transition: background-color 0.14s ease, transform 0.14s ease;
+}
+
+.fiche-dayrise-progress-btn:hover {
+  background: var(--apple-fill-4);
+}
+
+.fiche-dayrise-progress-btn:active {
+  transform: scale(0.96);
+}
+
+.fiche-dayrise-pct {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-label-1);
+}
+
+.fiche-dayrise-lbl {
+  font-weight: 500;
+  color: var(--apple-label-2);
+}
+
+.fiche-v2-divider {
+  height: 0.5px;
+  width: 100%;
+  background: var(--border-hairline);
+  margin: 2px 0;
+}
+
+/* Carte Jauge Radiale Dayrise (au clic sur le bouton de progression) */
+.fiche-progress-modal-card {
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 24px;
+  padding: 18px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.fiche-progress-modal-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.fiche-progress-modal-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+}
+
+.fiche-progress-close-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-fill-3);
+  color: var(--apple-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.fiche-progress-gauge-wrap {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.fiche-progress-gauge-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  padding-top: 62px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fiche-progress-gauge-num {
+  font-size: 40px;
+  line-height: 44px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--apple-label-1);
+}
+
+.fiche-progress-gauge-pct {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  margin-left: 2px;
+}
+
+.fiche-progress-tier {
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: -12px;
+}
+
+.fiche-progress-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--apple-label-2);
+  max-width: 300px;
+}
+
+/* Enquête : 4 boutons texte uniquement (sans icône) */
+.fiche-v2-enquete-grid.is-text-only {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.fiche-v2-enquete-text-btn {
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 14px;
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+html.platform-mobile .fiche-v2-enquete-text-btn {
+  height: 44px;
+  font-size: 14px;
+}
+
+.fiche-v2-enquete-text-btn:hover {
+  background: var(--apple-fill-4);
+}
+
+.fiche-v2-enquete-text-btn:active {
+  transform: scale(0.96);
+}
+
+/* Widget Avancement : sans titre, sans x/4, non cliquable */
+.fiche-widget-checklist.is-static {
+  padding: 12px 14px;
+}
+
+.fiche-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html.platform-mobile .fiche-checklist-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.fiche-checklist-item.is-static {
+  pointer-events: none;
+  cursor: default;
+  background: transparent;
+  padding: 4px 2px;
+}
+
+/* Boutons pleine largeur façon page Paramètres (Famille, Cercle FAN, Fausses pistes) — sans icône */
+.fiche-settings-group {
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.fiche-settings-item-wrap + .fiche-settings-item-wrap {
+  border-top: 0.5px solid var(--border-hairline);
+}
+
+.fiche-settings-row {
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 16px;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  transition: background-color 0.14s ease;
+}
+
+html.platform-mobile .fiche-settings-row {
+  min-height: 52px;
+}
+
+.fiche-settings-row:hover {
+  background: var(--apple-fill-5);
+}
+
+.fiche-settings-row-title {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--apple-label-1);
+}
+
+html.platform-mobile .fiche-settings-row-title {
+  font-size: 16.5px;
+}
+
+.fiche-settings-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.fiche-settings-row-count {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--apple-label-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fiche-settings-chevron {
+  font-size: 19px;
+  line-height: 1;
+  color: var(--apple-label-3);
+  transition: transform 0.2s ease;
+  display: inline-block;
+}
+
+.fiche-settings-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.fiche-settings-drawer {
+  border-top: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-5);
+}
+
+/* ==========================================================================
+   FICHE : BOUTON i COLLÉ À ÉDITER + PANNEAU GEDCOM GRIS NON SÉLECTIONNABLE
+   ========================================================================== */
+.fiche-header-edit-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fiche-header-info-btn {
+  width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.08, 0.36, 1), background-color 0.18s ease, color 0.18s ease;
+}
+
+html.platform-mobile .fiche-header-info-btn {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+.fiche-header-info-btn:active {
+  transform: scale(0.92);
+}
+
+.fiche-header-info-btn.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+}
+
+.fiche-header-info-btn.is-active svg {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+#person-fiche-sheet.fiche-search-open .fiche-header-edit-group {
+  display: none !important;
+}
+
+html.platform-desktop #person-fiche-sheet.in-subpage #fiche-back-btn {
+  display: inline-flex !important;
+}
+
+/* Carte Détails façon Apple Santé + 2e tableau GEDCOM qui grandit lentement de droite à gauche avec rebond Apple Sports */
+.fiche-health-compare-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 0fr;
+  gap: 0px;
+  align-items: stretch;
+  transition:
+    grid-template-columns 0.62s cubic-bezier(0.22, 1.18, 0.36, 1),
+    gap 0.56s cubic-bezier(0.22, 1.12, 0.36, 1);
+}
+
+.fiche-health-compare-wrap.is-open {
+  grid-template-columns: minmax(0, 2fr) minmax(0, min(33.333%, 33.333vw));
+  gap: 10px;
+}
+
+.fiche-health-gedcom-pane {
+  min-width: 0;
+  max-width: 33.333vw;
+  overflow: hidden;
+  transform-origin: right center;
+  opacity: 0;
+  transform: scaleX(0.08);
+  transition:
+    opacity 0.32s ease,
+    transform 0.62s cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+
+.fiche-health-compare-wrap.is-open .fiche-health-gedcom-pane {
+  opacity: 1;
+  transform: scaleX(1);
+}
+
+.fiche-health-gedcom-pane-inner {
+  min-width: 0;
+  width: 100%;
+}
+
+.fiche-health-details-card {
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 22px;
+  overflow: hidden;
+  min-width: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.fiche-health-details-card.is-gedcom {
+  background: var(--apple-fill-5);
+  border: 0.5px solid var(--border-hairline);
+}
+
+.fiche-health-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 16px;
+}
+
+html.platform-mobile .fiche-health-row {
+  height: 50px;
+  min-height: 50px;
+  padding: 0 14px;
+}
+
+.fiche-health-row.is-gedcom-only {
+  justify-content: flex-start;
+  padding: 0 12px;
+}
+
+.fiche-health-row + .fiche-health-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+.fiche-health-row.is-gedcom-only + .fiche-health-row.is-gedcom-only::before {
+  left: 12px;
+  right: 12px;
+}
+
+.fiche-health-row-label {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 400;
+  color: var(--apple-label-1);
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+html.platform-mobile .fiche-health-row-label {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.fiche-health-row-val {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 400;
+  color: var(--apple-label-1);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.platform-mobile .fiche-health-row-val {
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.fiche-health-row.is-gedcom-only .fiche-health-row-val {
+  width: 100%;
+  text-align: left;
+}
+
+.fiche-health-row-val.is-unset {
+  color: var(--apple-label-3);
+}
+
+/* Style gris non sélectionnable pour le 2e tableau GEDCOM (même taille de typo) */
+.fiche-health-details-card.is-gedcom .fiche-health-row-val {
+  color: var(--apple-label-2);
+  opacity: 0.78;
+}
+
+/* Conteneur Avancement : 4 tick boxes empilées les unes au-dessus des autres (non cliquable, full si document) */
+.fiche-checklist-vertical-card {
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 22px;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.fiche-checklist-vrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 11px 16px;
+}
+
+html.platform-mobile .fiche-checklist-vrow {
+  min-height: 50px;
+  padding: 12px 16px;
+}
+
+.fiche-checklist-vrow + .fiche-checklist-vrow::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 48px;
+  right: 16px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+/* Bandeau info GEDCOM animé sur les sous-pages Famille & Cercle FAN */
+.fiche-subpage-gedcom-banner {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-6px);
+  margin-bottom: -12px;
+  transition:
+    grid-template-rows 0.44s cubic-bezier(0.22, 1.14, 0.36, 1),
+    opacity 0.24s ease,
+    transform 0.44s cubic-bezier(0.22, 1.14, 0.36, 1),
+    margin-bottom 0.44s ease;
+}
+
+.fiche-subpage-gedcom-banner.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  margin-bottom: 0;
+}
+
+.fiche-subpage-gedcom-banner-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.fiche-subpage-gedcom-box {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--apple-fill-5);
+  border: 0.5px solid var(--border-hairline);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--apple-label-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* État d'avancement monochrome sobre sur le tableau unifié Naissance / Mariage / Décès / Autres */
+.fiche-act-status-mono {
+  font-size: 14px;
+  line-height: 19px;
+  font-weight: 400;
+  color: var(--apple-label-2);
+  white-space: nowrap;
+}
+
+html.platform-mobile .fiche-act-status-mono {
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.02em;
+}
+
+/* ==========================================================================
+   APPLE HEALTH DETAILS (MÉTRIQUES EXACTES : r=26px, 52px MOBILE, 17pt,
+   SEPARATEUR 0.5px INSET 20px, CHEVRON FIN 7x12)
+   ========================================================================== */
+.fiche-health-details-card,
+.fiche-settings-group {
+  border-radius: 26px !important;
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+}
+
+.fiche-health-details-card.is-interactive {
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.fiche-settings-item-wrap + .fiche-settings-item-wrap {
+  border-top: none !important;
+  position: relative;
+}
+
+.fiche-settings-item-wrap + .fiche-settings-item-wrap::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 0.5px;
+  background: rgba(60, 60, 67, 0.16);
+}
+
+html.dark .fiche-settings-item-wrap + .fiche-settings-item-wrap::before,
+html.dark .fiche-health-row + .fiche-health-row::before {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.fiche-health-row {
+  height: 46px;
+  min-height: 46px;
+  padding: 0 20px;
+}
+
+.fiche-settings-row {
+  min-height: 46px;
+  padding: 12px 20px;
+}
+
+html.platform-mobile .fiche-health-row {
+  height: 52px;
+  min-height: 52px;
+  padding: 0 20px;
+}
+
+html.platform-mobile .fiche-settings-row {
+  min-height: 52px;
+  padding: 14px 20px;
+}
+
+.fiche-health-row + .fiche-health-row::before {
+  left: 20px;
+  right: 20px;
+  background: rgba(60, 60, 67, 0.16);
+}
+
+html.platform-mobile .fiche-health-row-label,
+html.platform-mobile .fiche-health-row-val,
+html.platform-mobile .fiche-settings-row-title,
+html.platform-mobile .fiche-settings-row-count {
+  font-size: 17px !important;
+  line-height: 22px !important;
+  font-weight: 400 !important;
+  letter-spacing: -0.02em !important;
+}
+
+.fiche-apple-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(142, 142, 147, 0.65);
+  flex-shrink: 0;
+  margin-left: 2px;
+}
+
+/* ==========================================================================
+   MEDIUM MODAL SHEET — PROGRESSION (GRAND LOGO RADIAL + POURCENTAGE CENTRÉ)
+   ========================================================================== */
+.fiche-progress-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 200);
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  opacity: 0;
+  transition: opacity 0.24s ease;
+}
+
+.fiche-progress-modal-overlay.is-open {
+  opacity: 1;
+}
+
+html.platform-mobile .fiche-progress-modal-overlay {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.fiche-progress-sheet {
+  width: 100%;
+  max-width: 380px;
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 28px;
+  padding: 20px 22px 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  transform: scale(0.94) translateY(12px);
+  transition: transform 0.36s cubic-bezier(0.22, 1.08, 0.36, 1);
+}
+
+.fiche-progress-modal-overlay.is-open .fiche-progress-sheet {
+  transform: scale(1) translateY(0);
+}
+
+html.platform-mobile .fiche-progress-sheet {
+  max-width: 100%;
+  min-height: 48dvh;
+  max-height: 62dvh;
+  border-radius: 32px 32px 0 0;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  padding: 10px 24px calc(28px + env(safe-area-inset-bottom, 0px));
+  transform: translateY(100%);
+}
+
+html.platform-mobile .fiche-progress-modal-overlay.is-open .fiche-progress-sheet {
+  transform: translateY(0);
+}
+
+.fiche-progress-grabber {
+  display: none;
+}
+
+html.platform-mobile .fiche-progress-grabber {
+  display: block;
+  width: 38px;
+  height: 5px;
+  border-radius: 9999px;
+  background: rgba(142, 142, 147, 0.42);
+  margin-bottom: 8px;
+}
+
+.fiche-progress-gauge-wrap.is-large {
+  width: 196px;
+  height: 196px;
+  margin-top: 8px;
+}
+
+.fiche-progress-gauge-wrap.is-large .fiche-progress-gauge-center {
+  padding-top: 72px;
+}
+
+.fiche-progress-gauge-wrap.is-large .fiche-progress-gauge-num {
+  font-size: 46px;
+  line-height: 50px;
+}
+
+/* ==========================================================================
+   PAGE CERCLE FAN : SÉPARATIONS FAÇON FINDER (FLÈCHE + DIRECT / INDIRECT)
+   ========================================================================== */
+.fiche-finder-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fiche-finder-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  background: transparent;
+  border: none;
+  border-bottom: 0.5px solid var(--border-hairline);
+  text-align: left;
+  color: var(--apple-label-2);
+}
+
+.fiche-finder-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--apple-label-3);
+  transition: transform 0.2s cubic-bezier(0.22, 1.08, 0.36, 1);
+}
+
+.fiche-finder-arrow.is-open {
+  transform: rotate(90deg);
+}
+
+.fiche-finder-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--apple-label-2);
+  flex: 1;
+}
+
+html.platform-mobile .fiche-finder-title {
+  font-size: 14.5px;
+}
+
+.fiche-finder-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--apple-label-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Liste transparente Cercle FAN (sans conteneur blanc, uniquement le contenu) */
+.fiche-finder-plain-list {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+}
+
+.fiche-finder-plain-list .fiche-row {
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+/* Application non zoomable (hors pan/zoom interne de l'arbre & carte) */
+html, body {
+  touch-action: manipulation;
+}
+
+/* Boutons Impasse / Vivant sous la date & ville de naissance dans le hero Fiche */
+.fiche-hero-flags {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fiche-hero-flag-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.fiche-hero-flag-btn:active {
+  transform: scale(0.95);
+}
+
+.fiche-hero-flag-btn.is-deadend {
+  background: rgba(255, 56, 60, 0.14);
+  border-color: rgba(255, 56, 60, 0.34);
+  color: var(--apple-red);
+}
+
+.fiche-hero-flag-btn.is-living {
+  background: rgba(52, 199, 89, 0.14);
+  border-color: rgba(52, 199, 89, 0.34);
+  color: var(--apple-green);
+}
+
+/* Sous-page Détails : 2/3 gauche (App / Documents) + 1/3 droite (GEDCOM) non modifiables */
+.fiche-details-split-page {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+  align-items: stretch;
 }

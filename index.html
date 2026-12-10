@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.129" />
+  <link rel="stylesheet" href="styles.css?v=2026.139" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -4322,11 +4322,20 @@
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
 
+        <h2 id="fiche-subpage-header-title" class="fiche-header-title settings-sheet-title truncate hidden"></h2>
+
         <div class="fiche-header-right-actions">
-          <button type="button" id="fiche-edit-btn" onclick="toggleFicheEditMode()" title="Éditer la fiche" aria-label="Éditer la fiche" class="fiche-header-edit-pill macos-round-btn shrink-0">
-            <i data-lucide="pen-line" class="w-3.5 h-3.5 stroke-[2.1]"></i>
-            <span id="fiche-edit-btn-label">Éditer</span>
-          </button>
+          <div id="fiche-header-edit-group" class="fiche-header-edit-group">
+            <button type="button" id="fiche-info-btn" onclick="toggleFicheGedcomInfo()" title="Informations GEDCOM" aria-label="Afficher les informations GEDCOM" aria-expanded="false" class="fiche-header-info-btn macos-round-btn shrink-0">
+              <i data-lucide="info" class="w-4 h-4 stroke-[2.1]"></i>
+            </button>
+            <button type="button" id="fiche-edit-btn" onclick="toggleFicheEditMode()" title="Éditer la fiche" aria-label="Éditer la fiche" class="fiche-header-edit-pill macos-round-btn shrink-0">
+              <span id="fiche-edit-btn-label">Éditer</span>
+            </button>
+            <button type="button" id="fiche-add-lead-header-btn" onclick="toggleFicheAddLeadForm()" title="Ajouter une fausse piste" aria-label="Ajouter une fausse piste" class="fiche-header-info-btn macos-round-btn shrink-0 hidden">
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+            </button>
+          </div>
 
           <div id="fiche-search-wrap" class="fiche-search-wrap">
             <div id="fiche-search-pill" class="fiche-search-pill macos-round-btn" onclick="if(!this.classList.contains('is-open')) openFicheGlobalSearch()">
@@ -5201,7 +5210,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.242"></script>
+  <script src="app.js?v=2026.251"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

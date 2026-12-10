@@ -11972,7 +11972,214 @@ let ficheDocFilter = 'ALL'; // 'ALL' | 'PROVEN' | 'TO_VERIFY' | 'DISCARDED'
 let ficheAddDocOpen = false;
 let ficheAddLeadOpen = false;
 let ficheEditModeOpen = false;
+let ficheGedcomInfoOpen = false;
+let ficheProgressSheetOpen = false;
+let activeFicheSubpage = null; // null | 'details' | 'family' | 'fan' | 'leads'
+let ficheFanGroupsOpen = { direct: true, indirect: true };
 let fichePendingFileData = null;
+
+function computePersonFicheProgress(p) {
+  const events = Array.isArray(p && p.events) ? p.events : [];
+  const actDefs = [
+    { key: 'birth',    label: 'Naissance', icon: 'baby',            colorCls: 'is-blue',   match: t => t.includes('naiss') || t.includes('bapt') },
+    { key: 'marriage', label: 'Mariages',  icon: 'heart-handshake', colorCls: 'is-pink',   match: t => t.includes('mari') || t.includes('union') },
+    { key: 'death',    label: 'Décès',     icon: 'flame',           colorCls: 'is-orange', match: t => t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul') },
+    { key: 'other',    label: 'Autres',    icon: 'archive',         colorCls: 'is-purple', match: t => !t.includes('naiss') && !t.includes('bapt') && !t.includes('mari') && !t.includes('union') && !t.includes('déc') && !t.includes('dec') && !t.includes('inhum') && !t.includes('sépul') }
+  ];
+  const actStatuses = actDefs.map(def => {
+    const matched = events.filter(ev => def.match(String(ev.type || '').toLowerCase()));
+    const hasDocOnEvent = matched.some(ev =>
+      (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) ||
+      !!ev.mediaUrl || !!(ev.sources || ev.source) ||
+      ev.proof === 'DIRECT' || ev.proof === 'PROVEN'
+    );
+    const hasDocOnDraft = (typeof getEnqueteWorkingEvent === 'function')
+      ? (() => {
+          try {
+            const w = getEnqueteWorkingEvent(p, def.key);
+            return !!(w && ((Array.isArray(w.sourceFiles) && w.sourceFiles.length > 0) || !!w.mediaUrl || !!(w.sources || w.source)));
+          } catch (_) { return false; }
+        })()
+      : false;
+    const hasDraftOrInfo = matched.some(ev => ev.date || ev.place) || (typeof getEnqueteWorkingEvent === 'function'
+      ? (() => {
+          try {
+            const w = getEnqueteWorkingEvent(p, def.key);
+            return !!(w && (w.date || w.place));
+          } catch (_) { return false; }
+        })()
+      : false);
+    const isLivingDeathOk = (def.key === 'death' && !!p.is_living);
+    const hasDocument = hasDocOnEvent || hasDocOnDraft || isLivingDeathOk;
+    const statusText = isLivingDeathOk
+      ? 'Vivant'
+      : (hasDocument ? 'Vérifié' : (hasDraftOrInfo ? 'En cours' : 'À faire'));
+    return { ...def, done: hasDocument, inProgress: !hasDocument && hasDraftOrInfo, statusText };
+  });
+  const score = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
+  const pct = Math.round((score / actStatuses.length) * 100);
+  const color = pct >= 75 ? 'var(--apple-green)' : (pct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)');
+  const tier = pct >= 100 ? 'Complet' : (pct >= 75 ? 'Avancé' : (pct >= 25 ? 'En cours' : 'À explorer'));
+  return { actStatuses, pct, color, tier };
+}
+
+function toggleFichePersonFlag(flagName) {
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  if (flagName === 'dead_end') {
+    p.is_dead_end = !p.is_dead_end;
+  } else if (flagName === 'living') {
+    p.is_living = !p.is_living;
+  }
+  if (typeof saveDB === 'function') saveDB();
+  if (typeof renderDashboardView === 'function') { try { renderDashboardView(); } catch (_) {} }
+  renderPersonFiche();
+}
+
+function toggleFicheFanGroup(groupKey) {
+  ficheFanGroupsOpen[groupKey] = !ficheFanGroupsOpen[groupKey];
+  renderPersonFiche();
+}
+
+function closeFicheProgressModal() {
+  ficheProgressSheetOpen = false;
+  const ov = document.getElementById('fiche-progress-modal-overlay');
+  if (ov) {
+    ov.classList.remove('is-open');
+    setTimeout(() => { if (!ficheProgressSheetOpen) ov.remove(); }, 320);
+  }
+}
+
+function toggleFicheProgressSheet(forceState) {
+  ficheProgressSheetOpen = typeof forceState === 'boolean' ? forceState : !ficheProgressSheetOpen;
+  if (!ficheProgressSheetOpen) {
+    closeFicheProgressModal();
+    return;
+  }
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const { pct, color, tier } = computePersonFicheProgress(p);
+  const bigSvg = buildDayriseRadialTicksSvg(pct, 196, 28, 4.8, color);
+
+  const existing = document.getElementById('fiche-progress-modal-overlay');
+  if (existing) existing.remove();
+  const ov = document.createElement('div');
+  ov.id = 'fiche-progress-modal-overlay';
+  ov.className = 'fiche-progress-modal-overlay no-print';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.onclick = (e) => { if (e.target === ov) closeFicheProgressModal(); };
+  ov.innerHTML = `
+    <div class="fiche-progress-sheet" onclick="event.stopPropagation()">
+      <div class="fiche-progress-grabber" aria-hidden="true"></div>
+      <div class="fiche-progress-modal-head">
+        <span class="fiche-progress-modal-title">Progression</span>
+        <button type="button" onclick="closeFicheProgressModal()" class="fiche-progress-close-btn" aria-label="Fermer">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
+        </button>
+      </div>
+      <div class="fiche-progress-gauge-wrap is-large">
+        ${bigSvg}
+        <div class="fiche-progress-gauge-center">
+          <span class="fiche-progress-gauge-num">${pct}</span><span class="fiche-progress-gauge-pct">%</span>
+        </div>
+      </div>
+      <div class="fiche-progress-tier" style="color:${color};">${tier}</div>
+      <p class="fiche-progress-sub">Avancement des actes vérifiés (Naissance, Mariage, Décès, Autres) pour cette fiche.</p>
+    </div>
+  `;
+  document.body.appendChild(ov);
+  if (window.lucide) { try { lucide.createIcons({ root: ov }); } catch (_) {} }
+  void ov.offsetWidth;
+  ov.classList.add('is-open');
+}
+
+function syncFicheHeaderButtons() {
+  const sheet = document.getElementById('person-fiche-sheet');
+  const titleEl = document.getElementById('fiche-subpage-header-title');
+  const infoBtn = document.getElementById('fiche-info-btn');
+  const editBtn = document.getElementById('fiche-edit-btn');
+  const addLeadBtn = document.getElementById('fiche-add-lead-header-btn');
+  const searchWrap = document.getElementById('fiche-search-wrap');
+  const sub = activeFicheSubpage;
+
+  if (sheet) sheet.classList.toggle('in-subpage', !!sub);
+
+  if (titleEl) {
+    const titles = { details: 'Détails', family: 'Famille', fan: 'Cercle FAN', leads: 'Fausses pistes' };
+    if (sub && titles[sub]) {
+      titleEl.textContent = titles[sub];
+      titleEl.classList.remove('hidden');
+    } else {
+      titleEl.textContent = '';
+      titleEl.classList.add('hidden');
+    }
+  }
+  if (infoBtn) {
+    // Retirer le bouton i sur la page Fiche principale et sur Détails/Fausses pistes ; le garder sur Famille et Cercle FAN
+    const showInfo = (sub === 'family' || sub === 'fan');
+    infoBtn.classList.toggle('hidden', !showInfo);
+    infoBtn.classList.toggle('is-active', showInfo && ficheGedcomInfoOpen);
+    infoBtn.setAttribute('aria-expanded', (showInfo && ficheGedcomInfoOpen) ? 'true' : 'false');
+  }
+  if (editBtn) {
+    editBtn.classList.toggle('hidden', !!sub);
+  }
+  if (addLeadBtn) {
+    addLeadBtn.classList.toggle('hidden', sub !== 'leads');
+    addLeadBtn.classList.toggle('is-active', sub === 'leads' && ficheAddLeadOpen);
+  }
+  if (searchWrap) {
+    searchWrap.classList.toggle('hidden', !!sub);
+  }
+}
+
+function openFicheSubpage(subKey) {
+  activeFicheSubpage = subKey || null;
+  ficheAddLeadOpen = false;
+  ficheGedcomInfoOpen = false;
+  closeFicheGlobalSearch();
+  syncFicheHeaderButtons();
+  renderPersonFiche();
+  const scroll = document.getElementById('person-fiche-scroll');
+  if (scroll) scroll.scrollTop = 0;
+}
+
+function toggleFicheGedcomInfo(forceState) {
+  ficheGedcomInfoOpen = typeof forceState === 'boolean' ? forceState : !ficheGedcomInfoOpen;
+  syncFicheHeaderButtons();
+  const panel = document.getElementById('fiche-gedcom-info-panel');
+  if (panel) {
+    panel.classList.toggle('is-open', ficheGedcomInfoOpen);
+    panel.setAttribute('aria-hidden', ficheGedcomInfoOpen ? 'false' : 'true');
+  }
+  const subBanner = document.getElementById('fiche-subpage-gedcom-banner');
+  if (subBanner) {
+    subBanner.classList.toggle('is-open', ficheGedcomInfoOpen);
+  }
+}
+
+function buildDayriseRadialTicksSvg(pct, size = 18, segCount = 12, strokeW = 2.1, activeColor = 'var(--apple-green)') {
+  const cx = size / 2;
+  const cy = size / 2;
+  const rIn = size * 0.27;
+  const rOut = size * 0.45;
+  const lit = Math.round((Math.max(0, Math.min(100, pct)) / 100) * segCount);
+  const startAngle = -225;
+  const sweep = 270;
+  let lines = '';
+  for (let i = 0; i < segCount; i++) {
+    const deg = startAngle + (i / (segCount - 1)) * sweep;
+    const rad = (deg * Math.PI) / 180;
+    const x1 = (cx + Math.cos(rad) * rIn).toFixed(2);
+    const y1 = (cy + Math.sin(rad) * rIn).toFixed(2);
+    const x2 = (cx + Math.cos(rad) * rOut).toFixed(2);
+    const y2 = (cy + Math.sin(rad) * rOut).toFixed(2);
+    const isOn = i < lit;
+    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isOn ? activeColor : 'currentColor'}" stroke-opacity="${isOn ? '1' : '0.22'}" stroke-width="${strokeW}" stroke-linecap="round"/>`;
+  }
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" aria-hidden="true">${lines}</svg>`;
+}
 
 function toggleFicheEditMode(forceState) {
   ficheEditModeOpen = typeof forceState === 'boolean' ? forceState : !ficheEditModeOpen;
@@ -12069,11 +12276,15 @@ function openPersonFiche(personId, pushToStack = true) {
   ficheAddDocOpen = false;
   ficheAddLeadOpen = false;
   ficheEditModeOpen = false;
+  ficheGedcomInfoOpen = false;
+  ficheProgressSheetOpen = false;
+  activeFicheSubpage = null;
   fichePendingFileData = null;
   const editLbl = document.getElementById('fiche-edit-btn-label');
   const editBtn = document.getElementById('fiche-edit-btn');
   if (editLbl) editLbl.textContent = 'Éditer';
   if (editBtn) editBtn.classList.remove('is-active');
+  syncFicheHeaderButtons();
 
   try { renderPersonFiche(); } catch (err) { console.error('renderPersonFiche error:', err); }
 
@@ -12089,6 +12300,16 @@ function openPersonFiche(personId, pushToStack = true) {
 }
 
 function handleFicheBack() {
+  if (activeFicheSubpage) {
+    activeFicheSubpage = null;
+    ficheAddLeadOpen = false;
+    ficheGedcomInfoOpen = false;
+    syncFicheHeaderButtons();
+    renderPersonFiche();
+    const scroll = document.getElementById('person-fiche-scroll');
+    if (scroll) scroll.scrollTop = 0;
+    return;
+  }
   if (ficheNavStack.length > 0) {
     const prevId = ficheNavStack.pop();
     openPersonFiche(prevId, false);
@@ -12365,6 +12586,7 @@ function toggleFicheAddDocForm(forceState) {
 
 function toggleFicheAddLeadForm(forceState) {
   ficheAddLeadOpen = typeof forceState === 'boolean' ? forceState : !ficheAddLeadOpen;
+  syncFicheHeaderButtons();
   renderPersonFiche();
   if (ficheAddLeadOpen) {
     setTimeout(() => {
@@ -12944,38 +13166,11 @@ function renderPersonFiche() {
     </div>
   `;
 
-  // ── CALCUL PROGRESSION, GÉNÉRATION, SOSA/ID & CHECKLIST 4 ACTES ─────────────
-  const actDefs = [
-    { key: 'birth',    label: 'Naissance', icon: 'baby',            colorCls: 'is-blue',   match: t => t.includes('naiss') || t.includes('bapt') },
-    { key: 'marriage', label: 'Mariages',  icon: 'heart-handshake', colorCls: 'is-pink',   match: t => t.includes('mari') || t.includes('union') },
-    { key: 'death',    label: 'Décès',     icon: 'flame',           colorCls: 'is-orange', match: t => t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul') },
-    { key: 'other',    label: 'Autres',    icon: 'archive',         colorCls: 'is-purple', match: t => !t.includes('naiss') && !t.includes('bapt') && !t.includes('mari') && !t.includes('union') && !t.includes('déc') && !t.includes('dec') && !t.includes('inhum') && !t.includes('sépul') }
-  ];
-
-  const actStatuses = actDefs.map(def => {
-    const matched = events.filter(ev => def.match(String(ev.type || '').toLowerCase()));
-    const hasProven = matched.some(ev =>
-      ev.proof === 'DIRECT' || ev.proof === 'PROVEN' ||
-      (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) ||
-      !!ev.mediaUrl || !!(ev.sources || ev.source)
-    );
-    const hasDraft = (typeof getEnqueteWorkingEvent === 'function')
-      ? (() => {
-          try {
-            const w = getEnqueteWorkingEvent(p, def.key);
-            return !!(w && ((Array.isArray(w.sourceFiles) && w.sourceFiles.length > 0) || w.date || w.place || w.sources));
-          } catch (_) { return false; }
-        })()
-      : false;
-    const isLivingDeathOk = (def.key === 'death' && !!p.is_living);
-    const done = hasProven || isLivingDeathOk;
-    const inProgress = !done && (matched.some(ev => ev.date || ev.place) || hasDraft);
-    return { ...def, done, inProgress };
-  });
-
-  // Pourcentage de progression (Naissance + Mariage + Décès + Autres/Vivant)
-  const coreProgressScore = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
-  const progressPct = Math.round((coreProgressScore / actStatuses.length) * 100);
+  // ── CALCUL PROGRESSION PARTAGÉ (IDENTIQUE SUR LE BOUTON ET LA MODAL SHEET) ─
+  const progressData = computePersonFicheProgress(p);
+  const actStatuses = progressData.actStatuses;
+  const progressPct = progressData.pct;
+  const progressColor = progressData.color;
 
   const sosaNum = sosa ? Number(sosa) : 0;
   const genNum = sosaNum > 0 ? (Math.floor(Math.log2(sosaNum)) + 1) : null;
@@ -12996,6 +13191,235 @@ function renderPersonFiche() {
     : (bDateDisp || dDateDisp || '');
   const birthCity = bEv && bEv.place ? String(bEv.place).split(/[,(]/)[0].trim() : '';
   const line3Text = [datesRange, birthCity].filter(Boolean).join(' · ');
+
+  const marriageEvents = events.filter(e => {
+    const t = String(e.type || '').toLowerCase();
+    return t.includes('mari') || t.includes('union');
+  });
+  const bPlaceDisp = bEv && bEv.place ? String(bEv.place).trim() : '';
+  const dPlaceDisp = dEv && dEv.place ? String(dEv.place).trim() : '';
+  const genderDisp = p.gender === 'M' ? 'Masculin' : (p.gender === 'F' ? 'Féminin' : 'Non précisé');
+
+  const cityOnly = (rawPlace) => {
+    const s = String(rawPlace || '').trim();
+    if (!s) return '';
+    return s.split(/[,(]/)[0].trim();
+  };
+  const ordinalFr = (idx) => {
+    if (idx === 0) return 'premier';
+    if (idx === 1) return 'deuxième';
+    if (idx === 2) return 'troisième';
+    return `${idx + 1}e`;
+  };
+  const detailFields = [
+    { label: 'Prénom', value: p.firstName || '', gedcom: p.firstName || '' },
+    { label: 'Nom', value: (p.lastName || '').toUpperCase(), gedcom: (p.lastName || '').toUpperCase() },
+    { label: 'Date de naissance', value: bDateDisp, gedcom: bDateDisp },
+    { label: 'Lieu de naissance', value: bPlaceDisp, gedcom: cityOnly(bPlaceDisp) },
+    { label: 'Sexe', value: genderDisp, gedcom: genderDisp }
+  ];
+  marriageEvents.forEach((mev, idx) => {
+    const mDate = fmtDate(mev);
+    const mPlace = mev && mev.place ? String(mev.place).trim() : '';
+    const dateLbl = marriageEvents.length > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
+    const placeLbl = marriageEvents.length > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
+    if (mDate) detailFields.push({ label: dateLbl, value: mDate, gedcom: mDate });
+    if (mPlace) detailFields.push({ label: placeLbl, value: mPlace, gedcom: cityOnly(mPlace) });
+  });
+  if (dDateDisp) detailFields.push({ label: 'Date de décès', value: dDateDisp, gedcom: dDateDisp });
+  if (dPlaceDisp) detailFields.push({ label: 'Lieu de décès', value: dPlaceDisp, gedcom: cityOnly(dPlaceDisp) });
+
+  const directFanEntries = fanEntries;
+  const normCmp = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const pLnNorm = normCmp(p.lastName);
+  const pFnNorm = normCmp(p.firstName);
+  const indirectFanEntries = [];
+  if (pLnNorm || pFnNorm) {
+    people.forEach(other => {
+      if (!other || other.id === p.id) return;
+      const otherName = `${(other.lastName || '').toUpperCase()} ${other.firstName || ''}`.trim() || 'Individu';
+      const matchesSubject = (rawName, firstN, lastN) => {
+        const fullN = normCmp(rawName || `${firstN || ''} ${lastN || ''}`);
+        if (!fullN) return false;
+        if (pLnNorm && pFnNorm) return fullN.includes(pLnNorm) && fullN.includes(pFnNorm);
+        return pLnNorm ? fullN.includes(pLnNorm) : (pFnNorm.length >= 3 && fullN.includes(pFnNorm));
+      };
+      (Array.isArray(other.events) ? other.events : []).forEach(ev => {
+        (Array.isArray(ev.fanMembers) ? ev.fanMembers : []).forEach(fm => {
+          const isStr = typeof fm === 'string';
+          if (matchesSubject(isStr ? fm : fm.name, isStr ? '' : fm.firstName, isStr ? '' : fm.lastName)) {
+            const roleLbl = isStr ? (ev.type || 'Témoin') : [fm.role, ev.type].filter(Boolean).join(' · ');
+            indirectFanEntries.push({ personId: other.id, name: otherName, role: roleLbl || 'Acte lié' });
+          }
+        });
+      });
+      (Array.isArray(other.witnesses) ? other.witnesses : []).forEach(w => {
+        if (matchesSubject(w, '', '')) {
+          indirectFanEntries.push({ personId: other.id, name: otherName, role: 'Témoin cité' });
+        }
+      });
+    });
+  }
+  const totalFanCount = directFanEntries.length + indirectFanEntries.length;
+
+  const indirectFanHtml = indirectFanEntries.length > 0 ? indirectFanEntries.map(item => `
+    <button type="button" onclick="openPersonFiche('${esc(item.personId)}')" class="fiche-row cursor-pointer">
+      <div class="fiche-row-icon cockpit-icon-blue"><i data-lucide="file-text"></i></div>
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-title truncate">${esc(item.name)}</div>
+        <div class="cockpit-row-subtitle truncate">${esc(item.role)}</div>
+      </div>
+      ${chevronSvg}
+    </button>
+  `).join('') : `
+    <div class="fiche-row">
+      <div class="flex-1 min-w-0">
+        <div class="cockpit-row-subtitle">Aucun document tiers où cette personne apparaît en cercle FAN</div>
+      </div>
+    </div>
+  `;
+
+  // Extraire aussi les champs détaillés provenant des documents/enquêtes pour la page Détails (2/3 App vs 1/3 GEDCOM)
+  const wBirth = typeof getEnqueteWorkingEvent === 'function' ? (() => { try { return getEnqueteWorkingEvent(p, 'birth'); } catch (_) { return null; } })() : null;
+  const wMarriage = typeof getEnqueteWorkingEvent === 'function' ? (() => { try { return getEnqueteWorkingEvent(p, 'marriage'); } catch (_) { return null; } })() : null;
+  const wDeath = typeof getEnqueteWorkingEvent === 'function' ? (() => { try { return getEnqueteWorkingEvent(p, 'death'); } catch (_) { return null; } })() : null;
+  const extB = (wBirth && wBirth.extraction) ? wBirth.extraction : ((bEv && bEv.extraction) ? bEv.extraction : {});
+  const extM = (wMarriage && wMarriage.extraction) ? wMarriage.extraction : {};
+  const extD = (wDeath && wDeath.extraction) ? wDeath.extraction : ((dEv && dEv.extraction) ? dEv.extraction : {});
+
+  const fullCompareRows = [
+    { label: 'Prénom', appVal: extB.subjectFirstName || extD.subjectFirstName || p.firstName || '', gedcomVal: p.firstName || '' },
+    { label: 'Nom', appVal: (extB.subjectLastName || extD.subjectLastName || p.lastName || '').toUpperCase(), gedcomVal: (p.lastName || '').toUpperCase() },
+    { label: 'Date de naissance', appVal: (wBirth && wBirth.date ? fmtDate(wBirth) : '') || bDateDisp, gedcomVal: bDateDisp },
+    { label: 'Lieu de naissance', appVal: (wBirth && wBirth.place) || bPlaceDisp, gedcomVal: cityOnly(bPlaceDisp) },
+    { label: 'Sexe', appVal: extB.subjectGender || genderDisp, gedcomVal: genderDisp }
+  ];
+  if (extB.baptismDate) fullCompareRows.push({ label: 'Date du baptême', appVal: extB.baptismDate, gedcomVal: '' });
+  if (p.occupation || extD.deceasedOccupation || extM.groomOccupation || extM.brideOccupation) {
+    fullCompareRows.push({ label: 'Profession', appVal: extD.deceasedOccupation || extM.groomOccupation || extM.brideOccupation || p.occupation || '', gedcomVal: p.occupation || '' });
+  }
+  if (extB.exactAddress || extD.deceasedResidence || extM.groomResidence) {
+    fullCompareRows.push({ label: 'Adresse / Domicile', appVal: extD.deceasedResidence || extM.groomResidence || extB.exactAddress || '', gedcomVal: '' });
+  }
+  marriageEvents.forEach((mev, idx) => {
+    const mDate = fmtDate(mev);
+    const mPlace = mev && mev.place ? String(mev.place).trim() : '';
+    const dateLbl = marriageEvents.length > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
+    const placeLbl = marriageEvents.length > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
+    if (mDate || (idx === 0 && wMarriage && wMarriage.date)) {
+      fullCompareRows.push({ label: dateLbl, appVal: (idx === 0 && wMarriage && wMarriage.date ? fmtDate(wMarriage) : '') || mDate, gedcomVal: mDate });
+    }
+    if (mPlace || (idx === 0 && wMarriage && wMarriage.place)) {
+      fullCompareRows.push({ label: placeLbl, appVal: (idx === 0 && wMarriage && wMarriage.place) || mPlace, gedcomVal: cityOnly(mPlace) });
+    }
+  });
+  if (dDateDisp || (wDeath && wDeath.date)) {
+    fullCompareRows.push({ label: 'Date de décès', appVal: (wDeath && wDeath.date ? fmtDate(wDeath) : '') || dDateDisp, gedcomVal: dDateDisp });
+  }
+  if (dPlaceDisp || (wDeath && wDeath.place)) {
+    fullCompareRows.push({ label: 'Lieu de décès', appVal: (wDeath && wDeath.place) || dPlaceDisp, gedcomVal: cityOnly(dPlaceDisp) });
+  }
+  if (extD.burialDate) fullCompareRows.push({ label: "Date d'inhumation", appVal: extD.burialDate, gedcomVal: '' });
+  if (extD.burialPlace) fullCompareRows.push({ label: "Lieu d'inhumation", appVal: extD.burialPlace, gedcomVal: '' });
+  if (extD.ageAtDeath) fullCompareRows.push({ label: 'Âge au décès', appVal: extD.ageAtDeath, gedcomVal: '' });
+  if (p.id) fullCompareRows.push({ label: 'Identifiant GEDCOM', appVal: p.id, gedcomVal: p.id });
+
+  // Si on est sur une sous-page dédiée (Détails, Famille, Cercle FAN, Fausses pistes)
+  syncFicheHeaderButtons();
+  if (activeFicheSubpage === 'details' || activeFicheSubpage === 'family' || activeFicheSubpage === 'fan' || activeFicheSubpage === 'leads') {
+    const subBodyHtml = activeFicheSubpage === 'details'
+      ? `
+        <div class="fiche-details-split-page">
+          <div class="fiche-health-details-card">
+            ${fullCompareRows.map(r => `
+              <div class="fiche-health-row">
+                <span class="fiche-health-row-label">${esc(r.label)}</span>
+                <span class="fiche-health-row-val ${r.appVal ? '' : 'is-unset'}">${esc(r.appVal || '—')}</span>
+              </div>
+            `).join('')}
+          </div>
+          <div class="fiche-health-details-card is-gedcom">
+            ${fullCompareRows.map(r => `
+              <div class="fiche-health-row is-gedcom-only">
+                <span class="fiche-health-row-val">${esc(r.gedcomVal || '—')}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `
+      : (activeFicheSubpage === 'family'
+      ? `
+        <div id="fiche-subpage-gedcom-banner" class="fiche-subpage-gedcom-banner ${ficheGedcomInfoOpen ? 'is-open' : ''}">
+          <div class="fiche-subpage-gedcom-banner-inner">
+            <div class="fiche-subpage-gedcom-box">Liens familiaux issus du GEDCOM pour ${esc(displayFullName)} (${familyRows.length} lien${familyRows.length > 1 ? 's' : ''}).</div>
+          </div>
+        </div>
+        <div class="cockpit-card">${familyHtml}</div>
+      `
+      : (activeFicheSubpage === 'fan'
+        ? `
+          <div id="fiche-subpage-gedcom-banner" class="fiche-subpage-gedcom-banner ${ficheGedcomInfoOpen ? 'is-open' : ''}">
+            <div class="fiche-subpage-gedcom-banner-inner">
+              <div class="fiche-subpage-gedcom-box">
+                <div><strong>Direct</strong> : vous êtes le sujet de l'acte et ces personnes composent votre cercle FAN (témoins, déclarants, parrains, marraines).</div>
+                <div style="margin-top:4px;"><strong>Indirect</strong> : vous apparaissez vous-même comme membre du cercle FAN sur le document d'une autre personne.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="fiche-finder-section">
+            <button type="button" onclick="toggleFicheFanGroup('direct')" class="fiche-finder-header cursor-pointer" aria-expanded="${ficheFanGroupsOpen.direct ? 'true' : 'false'}">
+              <span class="fiche-finder-arrow ${ficheFanGroupsOpen.direct ? 'is-open' : ''}">
+                <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="fiche-finder-title">Direct</span>
+              <span class="fiche-finder-count">${directFanEntries.length}</span>
+            </button>
+            ${ficheFanGroupsOpen.direct ? `<div class="fiche-finder-plain-list">${fanHtml}</div>` : ''}
+          </div>
+
+          <div class="fiche-finder-section">
+            <button type="button" onclick="toggleFicheFanGroup('indirect')" class="fiche-finder-header cursor-pointer" aria-expanded="${ficheFanGroupsOpen.indirect ? 'true' : 'false'}">
+              <span class="fiche-finder-arrow ${ficheFanGroupsOpen.indirect ? 'is-open' : ''}">
+                <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="fiche-finder-title">Indirect</span>
+              <span class="fiche-finder-count">${indirectFanEntries.length}</span>
+            </button>
+            ${ficheFanGroupsOpen.indirect ? `<div class="fiche-finder-plain-list">${indirectFanHtml}</div>` : ''}
+          </div>
+        `
+        : `
+          <div class="cockpit-card">
+            ${addLeadFormHtml}
+            ${leadsHtml}
+          </div>
+        `));
+
+    container.innerHTML = `<div class="fiche-v2-shell fiche-subpage-shell">${subBodyHtml}</div>`;
+    if (window.lucide) {
+      try { lucide.createIcons({ root: container }); } catch (e) {}
+    }
+    return;
+  }
+
+  const appleHealthChevron = `<span class="fiche-apple-chevron" aria-hidden="true"><svg width="7" height="12" viewBox="0 0 7 12" fill="none"><path d="M1.1 1.1L5.9 6L1.1 10.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
+  const gedcomInfoPanelHtml = `
+    <div class="fiche-settings-group">
+      ${detailFields.map(f => `
+        <div class="fiche-settings-item-wrap">
+          <button type="button" onclick="openFicheSubpage('details')" class="fiche-settings-row cursor-pointer">
+            <span class="fiche-settings-row-title">${esc(f.label)}</span>
+            <span class="fiche-settings-row-right">
+              <span class="fiche-health-row-val ${f.value ? '' : 'is-unset'}">${esc(f.value || 'Non défini')}</span>
+              ${appleHealthChevron}
+            </span>
+          </button>
+        </div>
+      `).join('')}
+    </div>
+  `;
 
   // Widget 1 (Ligne 5) : Vue de l'arbre très simplifiée centrée sur le sujet
   const miniNodeBtn = (personObj, roleLbl, isSubject = false) => {
@@ -13063,121 +13487,111 @@ function renderPersonFiche() {
     </div>
   ` : '';
 
-  // ── ASSEMBLAGE FICHE V2 (8 LIGNES STRUCTURÉES APPLE HIG iOS 27 & macOS 27) ──
+  const miniProgressSvg = buildDayriseRadialTicksSvg(progressPct, 17, 10, 1.9, progressColor);
+
+  // ── ASSEMBLAGE FICHE V2.2 (APPLE HEALTH DETAILS + DAYRISE MODAL SHEET) ─────
   container.innerHTML = `
     <div class="fiche-v2-shell">
       ${editCardHtml}
 
-      <!-- LIGNES 1, 2, 3 : Progression + Gén/Sosa, Nom Prénom, Dates · Ville -->
-      <div class="fiche-v2-hero">
+      <!-- LIGNES 1, 2, 3 + STATUTS IMPASSE / VIVANT : Hero centré façon Dayrise -->
+      <div class="fiche-v2-hero is-centered">
         <div class="fiche-v2-line1">
-          <span class="fiche-v2-progress-pill" title="Progression de la recherche">
-            <span class="fiche-v2-progress-dot" style="background:${progressPct >= 75 ? 'var(--apple-green)' : (progressPct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)')};"></span>
-            <span>${progressPct} %</span>
-          </span>
+          <button type="button" onclick="toggleFicheProgressSheet(true)" class="fiche-dayrise-progress-btn cursor-pointer" title="Voir la progression">
+            ${miniProgressSvg}
+            <span class="fiche-dayrise-pct">${progressPct}%</span>
+            <span class="fiche-dayrise-lbl">progrès</span>
+          </button>
+          <span class="fiche-v2-sep" aria-hidden="true">·</span>
           <span class="fiche-v2-gensosa">${esc(genSosaText)}</span>
         </div>
         <h1 class="fiche-v2-name">${esc(displayFullName)}</h1>
         ${line3Text ? `<div class="fiche-v2-line3">${esc(line3Text)}</div>` : ''}
+        <div class="fiche-hero-flags">
+          <button type="button" onclick="toggleFichePersonFlag('dead_end')" class="fiche-hero-flag-btn ${p.is_dead_end ? 'is-deadend' : ''}">
+            <span>Impasse</span>
+          </button>
+          <button type="button" onclick="toggleFichePersonFlag('living')" class="fiche-hero-flag-btn ${p.is_living ? 'is-living' : ''}">
+            <span>Vivant</span>
+          </button>
+        </div>
       </div>
 
-      <!-- ESPACE + LIGNE 4 : Enquête (4 icônes boutons) -->
-      <div class="fiche-v2-enquete-block">
-        <div class="fiche-widget-section-label">Enquête</div>
-        <div class="fiche-v2-enquete-grid">
-          ${actStatuses.map(st => `
-            <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-v2-enquete-btn cursor-pointer" title="Enquête · ${st.label}">
-              <span class="fiche-v2-enquete-ico ${st.colorCls}">
-                <i data-lucide="${st.icon}"></i>
+      <div class="fiche-v2-divider" aria-hidden="true"></div>
+
+      <!-- LIGNE 4 : Tableau unique Enquête (Naissance, Mariage, Décès, Autres) façon Apple Health -->
+      <div class="fiche-settings-group">
+        ${actStatuses.map(st => `
+          <div class="fiche-settings-item-wrap">
+            <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-settings-row cursor-pointer">
+              <span class="fiche-settings-row-title">${st.key === 'marriage' ? 'Mariage' : st.label}</span>
+              <span class="fiche-settings-row-right">
+                <span class="fiche-act-status-mono">${esc(st.statusText)}</span>
+                ${appleHealthChevron}
               </span>
-              <span class="fiche-v2-enquete-lbl">${st.label}</span>
             </button>
-          `).join('')}
-        </div>
+          </div>
+        `).join('')}
       </div>
 
-      <!-- LIGNE 5 : 2 Widgets (Arbre très simplifié + Checklist 4 items à cocher) -->
-      <div class="fiche-v2-row2">
-        <div class="fiche-widget-card fiche-widget-tree">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Arbre</span>
-            <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-widget-link">Ouvrir ›</button>
+      <!-- CHAMPS GEDCOM NON MODIFIABLES (2e TABLEAU À DROITE AU CLIC SUR i) -->
+      ${gedcomInfoPanelHtml}
+
+      <!-- LIGNE 5 : Widget Arbre très simplifié — PLEINE LARGEUR -->
+      <div class="fiche-widget-card fiche-widget-tree">
+        <div class="fiche-widget-head">
+          <span class="fiche-widget-title">Arbre</span>
+          <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-widget-link">Ouvrir ›</button>
+        </div>
+        <div class="fiche-mini-tree" onclick="openTreeFromFiche('${esc(p.id)}')">
+          <div class="fiche-mini-tree-row">
+            ${miniNodeBtn(father, 'Père')}
+            ${miniNodeBtn(mother, 'Mère')}
           </div>
-          <div class="fiche-mini-tree" onclick="openTreeFromFiche('${esc(p.id)}')">
-            <div class="fiche-mini-tree-row">
-              ${miniNodeBtn(father, 'Père')}
-              ${miniNodeBtn(mother, 'Mère')}
-            </div>
+          <div class="fiche-mini-tree-connector" aria-hidden="true"></div>
+          <div class="fiche-mini-tree-row is-center">
+            ${miniNodeBtn(p, 'Sujet', true)}
+          </div>
+          ${(firstSpouse || firstChild) ? `
             <div class="fiche-mini-tree-connector" aria-hidden="true"></div>
-            <div class="fiche-mini-tree-row is-center">
-              ${miniNodeBtn(p, 'Sujet', true)}
+            <div class="fiche-mini-tree-row">
+              ${firstSpouse ? miniNodeBtn(firstSpouse, 'Conjoint') : ''}
+              ${firstChild ? miniNodeBtn(firstChild, children.length > 1 ? `Enfants (${children.length})` : 'Enfant') : ''}
             </div>
-            ${(firstSpouse || firstChild) ? `
-              <div class="fiche-mini-tree-connector" aria-hidden="true"></div>
-              <div class="fiche-mini-tree-row">
-                ${firstSpouse ? miniNodeBtn(firstSpouse, 'Conjoint') : ''}
-                ${firstChild ? miniNodeBtn(firstChild, children.length > 1 ? `Enfants (${children.length})` : 'Enfant') : ''}
-              </div>
-            ` : ''}
-          </div>
-        </div>
-
-        <div class="fiche-widget-card fiche-widget-checklist">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Avancement</span>
-            <span class="fiche-widget-meta">${actStatuses.filter(s => s.done).length}/${actStatuses.length}</span>
-          </div>
-          <div class="fiche-checklist-list">
-            ${actStatuses.map(st => `
-              <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-checklist-item cursor-pointer">
-                <span class="fiche-tick-circle ${st.done ? 'is-done' : (st.inProgress ? 'is-progress' : '')}">
-                  ${st.done ? '<i data-lucide="check"></i>' : (st.inProgress ? '<span class="fiche-tick-mid-dot"></span>' : '')}
-                </span>
-                <span class="fiche-checklist-lbl ${st.done ? 'is-done' : ''}">${st.key === 'marriage' ? 'Mariage' : st.label}</span>
-              </button>
-            `).join('')}
-          </div>
+          ` : ''}
         </div>
       </div>
 
-      <!-- LIGNE 6 : Widget Chronologie de vie & Widget Famille -->
-      <div class="fiche-v2-row2">
-        <div class="fiche-widget-card">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Chronologie de vie</span>
-            <span class="fiche-widget-meta">${events.length}</span>
-          </div>
-          <div class="fiche-widget-list">${timelineHtml}</div>
+      <!-- LIGNE 6 : Famille, Cercle FAN, Fausses pistes — Tableau façon Apple Health -->
+      <div class="fiche-settings-group">
+        <div class="fiche-settings-item-wrap">
+          <button type="button" onclick="openFicheSubpage('family')" class="fiche-settings-row cursor-pointer">
+            <span class="fiche-settings-row-title">Famille</span>
+            <span class="fiche-settings-row-right">
+              <span class="fiche-settings-row-count">${familyRows.length}</span>
+              ${appleHealthChevron}
+            </span>
+          </button>
         </div>
 
-        <div class="fiche-widget-card">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Famille</span>
-            <span class="fiche-widget-meta">${familyRows.length}</span>
-          </div>
-          <div class="fiche-widget-list">${familyHtml}</div>
-        </div>
-      </div>
-
-      <!-- LIGNE 7 : Widget Fausses pistes & Widget Entourage & Cercle FAN -->
-      <div class="fiche-v2-row2">
-        <div class="fiche-widget-card">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Fausses pistes</span>
-            <button type="button" onclick="toggleFicheAddLeadForm()" class="fiche-group-action">${ficheAddLeadOpen ? 'Fermer' : '+ Ajouter'}</button>
-          </div>
-          <div class="fiche-widget-list">
-            ${addLeadFormHtml}
-            ${leadsHtml}
-          </div>
+        <div class="fiche-settings-item-wrap">
+          <button type="button" onclick="openFicheSubpage('fan')" class="fiche-settings-row cursor-pointer">
+            <span class="fiche-settings-row-title">Cercle FAN</span>
+            <span class="fiche-settings-row-right">
+              <span class="fiche-settings-row-count">${totalFanCount}</span>
+              ${appleHealthChevron}
+            </span>
+          </button>
         </div>
 
-        <div class="fiche-widget-card">
-          <div class="fiche-widget-head">
-            <span class="fiche-widget-title">Entourage &amp; Cercle FAN</span>
-            <span class="fiche-widget-meta">${fanEntries.length}</span>
-          </div>
-          <div class="fiche-widget-list">${fanHtml}</div>
+        <div class="fiche-settings-item-wrap">
+          <button type="button" onclick="openFicheSubpage('leads')" class="fiche-settings-row cursor-pointer">
+            <span class="fiche-settings-row-title">Fausses pistes</span>
+            <span class="fiche-settings-row-right">
+              <span class="fiche-settings-row-count">${leadRows.length}</span>
+              ${appleHealthChevron}
+            </span>
+          </button>
         </div>
       </div>
 
