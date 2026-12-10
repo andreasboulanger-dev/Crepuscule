@@ -621,10 +621,53 @@ function toggleSidebar(e) {
 window.toggleSidebar = toggleSidebar;
 window.setSidebarState = setSidebarState;
 
-function closeOverlaysFromSidebar() {
-  if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
-  if (typeof closePersonFiche === 'function') closePersonFiche();
-  if (typeof clearSidebarSearch === 'function') clearSidebarSearch();
+function closeOverlaysFromSidebar(options = {}) {
+  const opts = options || {};
+  if (!opts.keepSettings && typeof closeSettingsSidebar === 'function') {
+    try { closeSettingsSidebar(); } catch (_) {}
+  }
+  if (!opts.keepFiche && typeof closePersonFiche === 'function') {
+    try { closePersonFiche(); } catch (_) {}
+  }
+  if (typeof closeDesktopFilesMenu === 'function') {
+    try { closeDesktopFilesMenu(); } catch (_) {}
+  }
+  if (typeof closeToolbarMoreMenu === 'function') {
+    try { closeToolbarMoreMenu(); } catch (_) {}
+  }
+  if (typeof clearSidebarSearch === 'function') {
+    try { clearSidebarSearch(); } catch (_) {}
+  }
+  if (!opts.keepEnquete) {
+    const enqSheet = document.getElementById('search-person-page-next');
+    const enqBackdrop = document.getElementById('enquete-sheet-backdrop');
+    const photoPage = document.getElementById('search-person-photo-indications-page');
+    const confirmPage = document.getElementById('search-person-ai-confirm-page');
+    const initSearch = document.getElementById('search-initial-view');
+    if (enqSheet && (enqSheet.classList.contains('is-open') || !enqSheet.classList.contains('hidden'))) {
+      enqSheet.classList.remove('is-open');
+      enqSheet.classList.add('hidden');
+      if (enqBackdrop) enqBackdrop.classList.remove('is-open');
+      if (initSearch) initSearch.classList.remove('hidden');
+    }
+    if (photoPage && !photoPage.classList.contains('hidden')) {
+      photoPage.classList.add('hidden');
+      if (initSearch) initSearch.classList.remove('hidden');
+    }
+    if (confirmPage && !confirmPage.classList.contains('hidden')) {
+      confirmPage.classList.add('hidden');
+      if (initSearch) initSearch.classList.remove('hidden');
+    }
+  }
+  if (!opts.keepAnalysisPush) {
+    const pushPage = document.getElementById('analysis-push-page');
+    const pushBackdrop = document.getElementById('analysis-push-backdrop');
+    if (pushPage && pushPage.classList.contains('is-open')) {
+      pushPage.classList.remove('is-open', 'is-scrolled');
+      pushPage.setAttribute('aria-hidden', 'true');
+      if (pushBackdrop) pushBackdrop.classList.remove('is-open');
+    }
+  }
 }
 
 function focusSidebarSearch() {
@@ -2499,9 +2542,7 @@ window.handleSettingsBackClick = handleSettingsBackClick;
 window.updateSettingsCategorySummaries = updateSettingsCategorySummaries;
 
 function openSettingsSidebar() {
-  try { closeToolbarMoreMenu(); } catch (_) {}
-  try { if (typeof closePersonFiche === 'function') closePersonFiche(); } catch (_) {}
-  try { if (typeof clearSidebarSearch === 'function') clearSidebarSearch(); } catch (_) {}
+  try { closeOverlaysFromSidebar({ keepSettings: true }); } catch (_) {}
   const sidebar = document.getElementById('right-settings-sidebar');
   if (!sidebar) return;
 
@@ -2936,6 +2977,8 @@ if (document.readyState === 'loading') {
 }
 
 function switchView(viewName, addToHistory = true) {
+  // Fermer proprement tout volet/overlay ouvert (Fiche, Paramètres, Enquête, sous-page Analyse)
+  try { closeOverlaysFromSidebar({ keepAnalysisPush: viewName === 'analysis' }); } catch (_) {}
   // Unification : Carnet d'enquête & Bac à Sable sont désormais intégrés dans Recherche & Archives
   let autoOpenPersonId = null;
   if (viewName === 'missions' || viewName === 'staging') {
@@ -11943,11 +11986,16 @@ function openPersonFiche(personId, pushToStack = true) {
   const p = db.people.find(x => x.id === personId);
   if (!p) return;
 
-  if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
-  if (typeof clearSidebarSearch === 'function') clearSidebarSearch();
-  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => b.classList.remove('active'));
+  try { closeOverlaysFromSidebar({ keepFiche: true }); } catch (_) {}
+  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => {
+    b.classList.remove('active');
+    b.removeAttribute('aria-current');
+  });
   const navFiche = document.getElementById('nav-fiche');
-  if (navFiche) navFiche.classList.add('active');
+  if (navFiche) {
+    navFiche.classList.add('active');
+    navFiche.setAttribute('aria-current', 'page');
+  }
 
   if (pushToStack && activeFichePersonId && activeFichePersonId !== personId) {
     ficheNavStack.push(activeFichePersonId);
