@@ -11,6 +11,19 @@
 // =============================================================================
 // 1. ÉTAT DE L'APPLICATION & SYNCHRONISATION SQLITE (VIERGE PAR DÉFAUT)
 // =============================================================================
+function escapeHtml(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+window.escapeHtml = escapeHtml;
+if (typeof document !== 'undefined' && document.documentElement) {
+  document.documentElement.classList.add('desktop-at-root');
+}
+
 const DEFAULT_DEMO_DB = {
   rootPersonId: null,
   selectedPersonId: null,
@@ -101,6 +114,8 @@ function updateActiveTreeUiLabels() {
   const meta = getActiveTreeMeta();
   const menuName = document.getElementById('toolbar-menu-tree-name');
   if (menuName) menuName.textContent = meta.name || 'Arbre principal';
+  const sbTreeName = document.getElementById('sb-active-tree-name');
+  if (sbTreeName) sbTreeName.textContent = meta.name || 'Arbre principal';
   const countEl = document.getElementById('settings-trees-count');
   if (countEl) countEl.textContent = String(availableTrees.length);
 }
@@ -544,9 +559,26 @@ function setSidebarState(state, addToHistory = true) {
   const slot = document.getElementById('sidebar-slot');
   const spacer = document.getElementById('toolbar-sidebar-spacer');
   const drawerBtn = document.getElementById('btn-drawer-toggle');
+  const topToggleBtn = document.getElementById('sb-top-toggle-btn');
+
+  if (document.documentElement) {
+    document.documentElement.classList.toggle('desktop-sb-expanded', isExpanded);
+  }
   if (sb) sb.classList.toggle('is-expanded', isExpanded);
   if (slot) slot.classList.toggle('is-pinned', isExpanded);
   if (spacer) spacer.classList.toggle('is-pinned', isExpanded);
+
+  if (topToggleBtn) {
+    topToggleBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+    topToggleBtn.title = isExpanded ? "Réduire la barre latérale" : "Déployer la barre latérale";
+    topToggleBtn.setAttribute('aria-label', topToggleBtn.title);
+    topToggleBtn.innerHTML = isExpanded
+      ? '<i id="sb-top-toggle-icon" data-lucide="panel-left-close" class="w-4 h-4 shrink-0"></i>'
+      : '<i id="sb-top-toggle-icon" data-lucide="panel-left" class="w-4 h-4 shrink-0"></i>';
+  }
+  if (!isExpanded && typeof clearSidebarSearch === 'function') {
+    clearSidebarSearch();
+  }
   if (drawerBtn) {
     drawerBtn.classList.toggle('active', isExpanded);
     drawerBtn.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
@@ -557,6 +589,17 @@ function setSidebarState(state, addToHistory = true) {
   }
   if (window.lucide && typeof lucide.createIcons === 'function') {
     try { lucide.createIcons(); } catch (err) {}
+  }
+  if (typeof recenterCockpitSosaCarousel === 'function' && currentView === 'dashboard') {
+    window._cockpitSidebarAnimating = true;
+    clearTimeout(window._cockpitSidebarAnimTimer);
+    recenterCockpitSosaCarousel(false);
+    setTimeout(() => recenterCockpitSosaCarousel(true), 120);
+    setTimeout(() => recenterCockpitSosaCarousel(true), 320);
+    window._cockpitSidebarAnimTimer = setTimeout(() => {
+      window._cockpitSidebarAnimating = false;
+      recenterCockpitSosaCarousel(false);
+    }, 460);
   }
   if (addToHistory && typeof pushNavState === 'function') {
     pushNavState({ sidebarExpanded: isExpanded, customLabel: isExpanded ? 'Panneau ouvert' : 'Panneau fermé' });
@@ -578,6 +621,72 @@ function toggleSidebar(e) {
 window.toggleSidebar = toggleSidebar;
 window.setSidebarState = setSidebarState;
 
+function closeOverlaysFromSidebar() {
+  if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
+  if (typeof closePersonFiche === 'function') closePersonFiche();
+  if (typeof clearSidebarSearch === 'function') clearSidebarSearch();
+}
+
+function focusSidebarSearch() {
+  const sb = document.getElementById('left-sidebar');
+  if (sb && !sb.classList.contains('is-expanded')) {
+    setSidebarState('expanded', false);
+  }
+  setTimeout(() => {
+    const inp = document.getElementById('sb-search-input');
+    if (inp) inp.focus();
+  }, 120);
+}
+
+function clearSidebarSearch() {
+  const inp = document.getElementById('sb-search-input');
+  const clr = document.getElementById('sb-search-clear');
+  const res = document.getElementById('sb-search-results');
+  if (inp) { inp.value = ''; inp.blur(); }
+  if (clr) clr.classList.add('hidden');
+  if (res) { res.innerHTML = ''; res.classList.add('hidden'); }
+}
+
+function handleSidebarSearchInput(rawQuery) {
+  const res = document.getElementById('sb-search-results');
+  const clr = document.getElementById('sb-search-clear');
+  const q = String(rawQuery || '').trim();
+  if (clr) clr.classList.toggle('hidden', !q);
+  if (!res) return;
+  if (!q) {
+    res.innerHTML = '';
+    res.classList.add('hidden');
+    return;
+  }
+
+  // Réutiliser le moteur de recherche globale de la Fiche dans le popover Desktop
+  const fakeTarget = document.getElementById('fiche-search-results');
+  if (typeof handleFicheGlobalSearchInput === 'function' && fakeTarget) {
+    const prevHtml = fakeTarget.innerHTML;
+    const prevHidden = fakeTarget.classList.contains('hidden');
+    handleFicheGlobalSearchInput(q);
+    res.innerHTML = fakeTarget.innerHTML.replace(/closeFicheGlobalSearch\(\);/g, 'clearSidebarSearch();');
+    fakeTarget.innerHTML = prevHtml;
+    if (prevHidden) fakeTarget.classList.add('hidden');
+    res.classList.remove('hidden');
+    if (window.lucide) {
+      try { lucide.createIcons({ root: res }); } catch (e) {}
+    }
+  }
+}
+
+document.addEventListener('click', (e) => {
+  const res = document.getElementById('sb-search-results');
+  if (!res || res.classList.contains('hidden')) return;
+  if (e.target && e.target.closest && (e.target.closest('#sb-search-results') || e.target.closest('.sb-search-row'))) return;
+  clearSidebarSearch();
+});
+
+window.closeOverlaysFromSidebar = closeOverlaysFromSidebar;
+window.focusSidebarSearch = focusSidebarSearch;
+window.clearSidebarSearch = clearSidebarSearch;
+window.handleSidebarSearchInput = handleSidebarSearchInput;
+
 function setupSidebarHoverAndToggle() {
   const sb = document.getElementById('left-sidebar');
   if (!sb) return;
@@ -591,14 +700,8 @@ function setupSidebarHoverAndToggle() {
     drawerBtn.onclick = (e) => toggleSidebar(e);
   }
 
-  // Écouteurs de survol : s'élargit au survol et redevient immédiatement petit quand la souris quitte le panneau
-  sb.addEventListener('mouseenter', () => {
-    sb.classList.add('is-hovered');
-  });
-
-  sb.addEventListener('mouseleave', () => {
-    sb.classList.remove('is-hovered');
-  });
+  // Sur Mac / PC (macOS 27), la barre latérale se déploie et se réduit uniquement via le bouton rétractable
+  sb.classList.remove('is-hovered');
 }
 
 // =============================================================================
@@ -1336,9 +1439,12 @@ let activeSettingsSubpage = null;
 const SETTINGS_SUBPAGE_TITLES = {
   trees: 'Arbres & Sessions',
   appearance: 'Liquid Glass',
+  ai: 'Transcription IA',
+  'ai-local': 'IA Locale Hors Ligne',
   gemini: 'Clé API Gemini',
   export: 'Export',
-  sync: 'Synchronisation'
+  sync: 'Synchronisation',
+  guide: 'Guide & Confidentialité'
 };
 
 const SYNC_TARGET_LABELS = {
@@ -1576,6 +1682,508 @@ window.handleSyncPreferencesChange = handleSyncPreferencesChange;
 window.runSyncExport = runSyncExport;
 window.triggerSyncImport = triggerSyncImport;
 
+// =============================================================================
+// PARAMÈTRES : TRANSCRIPTION IA (EXTERNE OU LOCALE HORS-LIGNE DOSSIER ai_models/)
+// =============================================================================
+const AI_DEFAULT_CATALOG = [
+  { id: 'qwen2.5-vl-3b', tier: 'Très léger', name: 'Qwen 2.5 VL (3B)', sizeLabel: '2,4 Go', sizeBytes: 2400000000, recommended: false, desc: 'Très léger · Rapide sur tout PC portable, actes imprimés et manuscrits modernes' },
+  { id: 'qwen2.5-vl-7b', tier: 'Équilibré', name: 'Qwen 2.5 VL (7B)', sizeLabel: '5,5 Go', sizeBytes: 5500000000, recommended: true, desc: 'Équilibré · Référence OCR sur registres paroissiaux, vieux français et écritures cursives' },
+  { id: 'mistral-small-3.1-24b', tier: 'Très puissant', name: 'Mistral Small 3.1 (24B)', sizeLabel: '15,5 Go', sizeBytes: 15500000000, recommended: false, desc: 'Très puissant · Natif français (Mistral AI), excellent en vieux français (1500+) et orthographe ancienne' }
+];
+
+let aiSettingsState = {
+  backendReachable: false,
+  catalog: AI_DEFAULT_CATALOG,
+  customModels: [],
+  installedModels: {},
+  downloads: {},
+  updatesAvailable: {},
+  checkedUpdatesOnce: false
+};
+
+let _aiPollTimer = null;
+
+function getAiTranscriptionSettings() {
+  return {
+    engine: localStorage.getItem('lignee_ai_engine') || 'external',
+    localModel: localStorage.getItem('lignee_ai_local_model') || ''
+  };
+}
+
+function saveAiTranscriptionSettings(next) {
+  if (next.engine) localStorage.setItem('lignee_ai_engine', next.engine);
+  if (next.localModel !== undefined) localStorage.setItem('lignee_ai_local_model', next.localModel);
+  if (typeof updateSettingsCategorySummaries === 'function') updateSettingsCategorySummaries();
+}
+
+function getAiTranscriptionSummaryLabel() {
+  const cfg = getAiTranscriptionSettings();
+  if (cfg.engine !== 'local') return 'IA Externe';
+  const item = (aiSettingsState.catalog || AI_DEFAULT_CATALOG).find(m => m.id === cfg.localModel);
+  return item ? item.name.replace(/\s*\(.*?\)\s*/g, '').trim() : 'IA Locale';
+}
+
+function formatAiBytesFr(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '0 Mo';
+  if (n >= 1024 * 1024 * 1024) {
+    return (n / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',') + ' Go';
+  }
+  return Math.round(n / (1024 * 1024)) + ' Mo';
+}
+
+function formatAiEtaFr(seconds) {
+  const s = Number(seconds);
+  if (!isFinite(s) || s <= 0) return 'calcul du temps…';
+  if (s < 60) return `~${Math.ceil(s)} s restantes`;
+  const mins = Math.floor(s / 60);
+  const remS = Math.round(s % 60);
+  if (mins < 60) return remS > 0 ? `~${mins} min ${remS} s restantes` : `~${mins} min restantes`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  return `~${hrs} h ${String(remM).padStart(2, '0')} min restantes`;
+}
+
+function toggleSettingsAiInfo(forceClose = false) {
+  const targetId = activeSettingsSubpage === 'ai-local' ? 'settings-ai-local-info-wrap' : 'settings-ai-info-wrap';
+  const wrap = document.getElementById(targetId);
+  const btn = document.getElementById('btn-settings-ai-info');
+  if (!wrap) return;
+  const shouldOpen = forceClose ? false : !wrap.classList.contains('is-open');
+  ['settings-ai-info-wrap', 'settings-ai-local-info-wrap'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const active = !forceClose && id === targetId && shouldOpen;
+    el.classList.toggle('is-open', active);
+    el.setAttribute('aria-hidden', active ? 'false' : 'true');
+  });
+  if (btn) {
+    btn.classList.toggle('is-active', shouldOpen);
+    btn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+  }
+}
+
+function toggleSettingsAiCustomForm(forceClose = false) {
+  const wrap = document.getElementById('settings-ai-custom-wrap');
+  const btn = document.getElementById('btn-settings-ai-add-custom');
+  if (!wrap) return;
+  const shouldOpen = forceClose ? false : !wrap.classList.contains('is-open');
+  wrap.classList.toggle('is-open', shouldOpen);
+  wrap.setAttribute('aria-hidden', shouldOpen ? 'false' : 'true');
+  if (btn) {
+    btn.classList.toggle('is-active', shouldOpen);
+    btn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+  }
+  if (shouldOpen) {
+    setTimeout(() => {
+      const inp = document.getElementById('ai-custom-name');
+      if (inp) inp.focus();
+    }, 120);
+  }
+}
+
+async function submitCustomAiModel() {
+  const name = (document.getElementById('ai-custom-name')?.value || '').trim();
+  const modelPath = (document.getElementById('ai-custom-model-path')?.value || '').trim();
+  const mmprojPath = (document.getElementById('ai-custom-mmproj-path')?.value || '').trim();
+  const runtimePath = (document.getElementById('ai-custom-runtime-path')?.value || '').trim();
+  if (!name || !modelPath) {
+    if (typeof showToast === 'function') showToast('Renseignez au moins le nom et le chemin du modèle (.gguf)');
+    return;
+  }
+  try {
+    const resp = await fetch('/api/ai/custom/add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, modelPath, mmprojPath, runtimePath })
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.success === false) throw new Error(data.error || 'Erreur lors de l\'ajout');
+    aiSettingsState.customModels = data.customModels || [];
+    saveAiTranscriptionSettings({ engine: 'local', localModel: data.model.id });
+    ['ai-custom-name', 'ai-custom-model-path', 'ai-custom-mmproj-path', 'ai-custom-runtime-path'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+    toggleSettingsAiCustomForm(true);
+    renderAiModelsSettings();
+    if (typeof showToast === 'function') showToast(`Modèle « ${name} » ajouté`);
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(err.message || 'Impossible d\'ajouter le modèle');
+  }
+}
+
+async function deleteCustomAiModel(cid) {
+  if (!window.confirm('Retirer ce modèle personnalisé de la liste ?')) return;
+  try {
+    const resp = await fetch('/api/ai/custom/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: cid })
+    });
+    const data = await resp.json();
+    aiSettingsState.customModels = data.customModels || [];
+    const cfg = getAiTranscriptionSettings();
+    if (cfg.localModel === cid) saveAiTranscriptionSettings({ engine: 'external', localModel: '' });
+    renderAiModelsSettings();
+    if (typeof showToast === 'function') showToast('Modèle personnalisé retiré');
+  } catch (e) {}
+}
+
+function handleAiEngineExclusiveToggle(engine, checked) {
+  if (engine === 'external') {
+    saveAiTranscriptionSettings({ engine: checked ? 'external' : 'local' });
+  } else {
+    saveAiTranscriptionSettings({ engine: checked ? 'local' : 'external' });
+  }
+  renderAiModelsSettings();
+}
+
+function stopAiStatusPolling() {
+  if (_aiPollTimer) {
+    clearInterval(_aiPollTimer);
+    _aiPollTimer = null;
+  }
+}
+
+function ensureAiStatusPolling() {
+  const hasActive = Object.values(aiSettingsState.downloads || {}).some(d => d && d.state === 'downloading');
+  if (hasActive && !_aiPollTimer) {
+    _aiPollTimer = setInterval(() => {
+      if (activeSettingsSubpage !== 'ai-local' && activeSettingsSubpage !== 'ai') {
+        stopAiStatusPolling();
+        return;
+      }
+      refreshAiModelsStatus(true);
+    }, 800);
+  } else if (!hasActive && _aiPollTimer) {
+    stopAiStatusPolling();
+  }
+}
+
+async function openAiTranscriptionSubpage() {
+  toggleSettingsAiInfo(true);
+  renderAiModelsSettings();
+  await refreshAiModelsStatus(false);
+  if (aiSettingsState.backendReachable && !aiSettingsState.checkedUpdatesOnce) {
+    aiSettingsState.checkedUpdatesOnce = true;
+    checkAiModelUpdates(false);
+  }
+}
+
+async function refreshAiModelsStatus(silent = false) {
+  try {
+    const resp = await fetch('/api/ai/status', { cache: 'no-store' });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    aiSettingsState.backendReachable = true;
+    if (Array.isArray(data.catalog) && data.catalog.length) {
+      aiSettingsState.catalog = data.catalog;
+    }
+    if (Array.isArray(data.customModels)) {
+      aiSettingsState.customModels = data.customModels;
+    }
+    aiSettingsState.installedModels = data.installedModels || {};
+    aiSettingsState.downloads = data.downloads || {};
+    aiSettingsState.updatesAvailable = data.updatesAvailable || {};
+  } catch (e) {
+    aiSettingsState.backendReachable = false;
+    if (!silent) {
+      aiSettingsState.downloads = {};
+    }
+  }
+  renderAiModelsSettings();
+  ensureAiStatusPolling();
+  if (typeof updateSettingsCategorySummaries === 'function') updateSettingsCategorySummaries();
+}
+
+function selectAiEngine(engine, modelId) {
+  const cfg = getAiTranscriptionSettings();
+  const next = {
+    engine: engine === 'local' ? 'local' : 'external',
+    localModel: modelId !== undefined ? modelId : cfg.localModel
+  };
+  saveAiTranscriptionSettings(next);
+  renderAiModelsSettings();
+}
+
+async function handleAiModelToggle(modelId, checked) {
+  if (!aiSettingsState.backendReachable) {
+    renderAiModelsSettings();
+    if (typeof showToast === 'function') {
+      showToast('Redémarrez app.py sur votre PC/Mac pour télécharger dans le dossier de l\'app');
+    }
+    return;
+  }
+
+  if (checked) {
+    // Exclusif : un seul modèle local installé à la fois
+    Object.keys(aiSettingsState.installedModels || {}).forEach(k => {
+      if (k !== modelId) delete aiSettingsState.installedModels[k];
+    });
+    Object.keys(aiSettingsState.downloads || {}).forEach(k => {
+      if (k !== modelId) delete aiSettingsState.downloads[k];
+    });
+    saveAiTranscriptionSettings({ engine: 'local', localModel: modelId });
+    await startAiModelDownload(modelId);
+  } else {
+    await deleteAiModel(modelId, true);
+  }
+}
+
+async function startAiModelDownload(modelId) {
+  const prev = aiSettingsState.downloads[modelId] || {};
+  aiSettingsState.downloads[modelId] = {
+    state: 'downloading',
+    completed: prev.completed || 0,
+    total: prev.total || 0,
+    percent: prev.percent || 0,
+    etaSeconds: null,
+    statusText: 'Connexion…',
+    error: ''
+  };
+  renderAiModelsSettings();
+  ensureAiStatusPolling();
+  try {
+    const resp = await fetch('/api/ai/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelId })
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.success === false) {
+      throw new Error(data.error || 'Impossible de lancer le téléchargement');
+    }
+    setTimeout(() => refreshAiModelsStatus(true), 350);
+  } catch (err) {
+    aiSettingsState.downloads[modelId] = {
+      state: 'error',
+      completed: 0,
+      total: 0,
+      percent: 0,
+      etaSeconds: null,
+      statusText: 'Erreur',
+      error: err.message || 'Échec du téléchargement'
+    };
+    renderAiModelsSettings();
+    ensureAiStatusPolling();
+    if (typeof showToast === 'function') showToast(err.message || 'Erreur de téléchargement');
+  }
+}
+
+async function pauseAiModelDownload(modelId) {
+  const prev = aiSettingsState.downloads[modelId] || {};
+  aiSettingsState.downloads[modelId] = {
+    ...prev,
+    state: 'paused',
+    etaSeconds: null,
+    statusText: 'En pause'
+  };
+  renderAiModelsSettings();
+  try {
+    await fetch('/api/ai/pause', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelId })
+    });
+  } catch (e) {}
+  await refreshAiModelsStatus(true);
+}
+
+async function deleteAiModel(modelId, skipConfirm = false) {
+  const item = (aiSettingsState.catalog || AI_DEFAULT_CATALOG).find(m => m.id === modelId);
+  const label = item ? item.name : modelId;
+  if (!skipConfirm && !window.confirm(`Supprimer le modèle « ${label} » du dossier de l'application ?`)) return;
+
+  delete aiSettingsState.downloads[modelId];
+  delete aiSettingsState.installedModels[modelId];
+  delete aiSettingsState.updatesAvailable[modelId];
+
+  const cfg = getAiTranscriptionSettings();
+  if (cfg.localModel === modelId) {
+    saveAiTranscriptionSettings({ engine: 'external', localModel: '' });
+  }
+  renderAiModelsSettings();
+  try {
+    await fetch('/api/ai/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: modelId })
+    });
+    if (typeof showToast === 'function') showToast(`Modèle « ${label} » supprimé`);
+  } catch (e) {}
+  await refreshAiModelsStatus(true);
+}
+
+async function checkAiModelUpdates(showFeedback = false) {
+  try {
+    const resp = await fetch('/api/ai/check-updates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    aiSettingsState.updatesAvailable = data.updatesAvailable || {};
+    renderAiModelsSettings();
+    if (showFeedback && typeof showToast === 'function') {
+      const count = Object.values(aiSettingsState.updatesAvailable).filter(u => u && u.available).length;
+      showToast(count > 0 ? 'Nouvelle version disponible' : 'Modèle local à jour');
+    }
+  } catch (e) {}
+}
+
+async function updateAllAvailableAiModels() {
+  const toUpdate = Object.entries(aiSettingsState.updatesAvailable || {})
+    .filter(([, u]) => u && u.available)
+    .map(([mid]) => mid);
+  for (const mid of toUpdate) {
+    await startAiModelDownload(mid);
+  }
+}
+
+function renderAiModelsSettings() {
+  const cfg = getAiTranscriptionSettings();
+  const isLocalEngine = cfg.engine === 'local';
+  const extToggle = document.getElementById('toggle-ai-engine-external');
+  const locToggle = document.getElementById('toggle-ai-engine-local');
+  if (extToggle) extToggle.checked = !isLocalEngine;
+  if (locToggle) locToggle.checked = isLocalEngine;
+
+  // Bannière de mise à jour disponible
+  const banner = document.getElementById('settings-ai-update-banner');
+  const bannerDesc = document.getElementById('settings-ai-update-desc');
+  const updatableModels = (aiSettingsState.catalog || AI_DEFAULT_CATALOG).filter(m => {
+    const isInstalled = !!aiSettingsState.installedModels[m.id];
+    const upd = aiSettingsState.updatesAvailable[m.id];
+    return isInstalled && upd && upd.available;
+  });
+  if (banner) {
+    if (updatableModels.length > 0) {
+      banner.classList.remove('hidden');
+      if (bannerDesc) {
+        bannerDesc.textContent = `Une nouvelle version de ${updatableModels[0].name} peut être téléchargée.`;
+      }
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
+  // Liste épurée des modèles locaux (3 niveaux + modèles personnalisés + bouton icône téléchargement)
+  const listEl = document.getElementById('settings-ai-models-list');
+  if (!listEl) return;
+  const builtIn = aiSettingsState.catalog || AI_DEFAULT_CATALOG;
+  const customs = Array.isArray(aiSettingsState.customModels) ? aiSettingsState.customModels : [];
+  const allModels = [...builtIn, ...customs];
+
+  const dlIconSvg = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
+  const pauseIconSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`;
+  const playIconSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+  const trashIconSvg = `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`;
+
+  listEl.innerHTML = allModels.map((m, idx) => {
+    const isCustom = !!m.isCustom;
+    const installed = isCustom || !!aiSettingsState.installedModels[m.id];
+    const dl = aiSettingsState.downloads[m.id];
+    const isDownloading = dl && dl.state === 'downloading';
+    const isPaused = dl && dl.state === 'paused';
+    const isError = dl && dl.state === 'error';
+    const isActive = cfg.engine === 'local' && cfg.localModel === m.id;
+    const hasUpdate = !isCustom && installed && !!(aiSettingsState.updatesAvailable[m.id] && aiSettingsState.updatesAvailable[m.id].available);
+    const escId = m.id.replace(/'/g, "\\'");
+
+    let rightControlHtml = '';
+    if (isDownloading) {
+      rightControlHtml = `
+        <div class="settings-ai-model-actions" onclick="event.stopPropagation()">
+          <button type="button" onclick="event.stopPropagation(); pauseAiModelDownload('${escId}')" title="Pause" aria-label="Pause" class="settings-ai-icon-dl-btn is-secondary">${pauseIconSvg}</button>
+          <button type="button" onclick="event.stopPropagation(); deleteAiModel('${escId}', true)" title="Supprimer" aria-label="Supprimer" class="settings-ai-icon-dl-btn is-danger">${trashIconSvg}</button>
+        </div>
+      `;
+    } else if (isPaused) {
+      rightControlHtml = `
+        <div class="settings-ai-model-actions" onclick="event.stopPropagation()">
+          <button type="button" onclick="event.stopPropagation(); startAiModelDownload('${escId}')" title="Reprendre" aria-label="Reprendre" class="settings-ai-icon-dl-btn">${playIconSvg}</button>
+          <button type="button" onclick="event.stopPropagation(); deleteAiModel('${escId}', true)" title="Supprimer" aria-label="Supprimer" class="settings-ai-icon-dl-btn is-danger">${trashIconSvg}</button>
+        </div>
+      `;
+    } else if (installed) {
+      rightControlHtml = `
+        <div class="settings-ai-model-actions" onclick="event.stopPropagation()">
+          ${hasUpdate ? `<button type="button" onclick="event.stopPropagation(); startAiModelDownload('${escId}')" title="Mettre à jour" class="settings-ai-btn is-primary">Mise à jour</button>` : ''}
+          <input type="checkbox" class="settings-ios-switch shrink-0" ${isActive ? 'checked' : ''}
+                 aria-label="Activer ${escapeHtml(m.name)}"
+                 onclick="event.stopPropagation()"
+                 onchange="if(this.checked){selectAiEngine('local','${escId}');}else{selectAiEngine('external','');}" />
+          <button type="button" onclick="event.stopPropagation(); ${isCustom ? `deleteCustomAiModel('${escId}')` : `deleteAiModel('${escId}', false)`}" title="Supprimer" aria-label="Supprimer" class="settings-ai-icon-dl-btn is-danger">${trashIconSvg}</button>
+        </div>
+      `;
+    } else {
+      rightControlHtml = `
+        <div class="settings-ai-model-actions" onclick="event.stopPropagation()">
+          <button type="button" onclick="event.stopPropagation(); handleAiModelToggle('${escId}', true)" title="Télécharger ${escapeHtml(m.name)}" aria-label="Télécharger ${escapeHtml(m.name)}" class="settings-ai-icon-dl-btn">${dlIconSvg}</button>
+        </div>
+      `;
+    }
+
+    let progressHtml = '';
+    if (isDownloading || isPaused) {
+      const pct = Math.max(0, Math.min(100, Number(dl.percent) || 0));
+      const etaLabel = isPaused
+        ? 'En pause'
+        : (dl.etaSeconds ? formatAiEtaFr(dl.etaSeconds) : (dl.statusText || 'Téléchargement…'));
+      progressHtml = `
+        <div class="settings-ai-mini-progress">
+          <div class="settings-ai-mini-track">
+            <div class="settings-ai-mini-fill" style="width:${pct}%;${isPaused ? 'background:#FF9500;' : ''}"></div>
+          </div>
+          <div class="settings-ai-mini-meta">
+            <span>${pct}% · ${escapeHtml(etaLabel)}</span>
+            <span>${dl.total > 0 ? `${formatAiBytesFr(dl.completed)} / ${formatAiBytesFr(dl.total)}` : ''}</span>
+          </div>
+        </div>
+      `;
+    } else if (isError) {
+      progressHtml = `<div style="font-size:12px;color:#FF3B30;">${escapeHtml(dl.error || 'Échec du téléchargement')}</div>`;
+    }
+
+    const tierHtml = m.tier
+      ? `<span class="settings-ai-tier-pill">${escapeHtml(m.tier)}</span>`
+      : (isCustom ? `<span class="settings-ai-tier-pill">Perso</span>` : '');
+
+    return `
+      ${idx > 0 ? '<div class="settings-group-divider"></div>' : ''}
+      <div class="settings-ai-toggle-row">
+        <div class="settings-ai-toggle-main">
+          <div class="settings-ai-toggle-left">
+            <span class="settings-ai-model-name">${escapeHtml(m.name)}</span>
+            <span class="settings-ai-model-size">${escapeHtml(m.sizeLabel)}</span>
+            ${tierHtml}
+          </div>
+          ${rightControlHtml}
+        </div>
+        ${progressHtml}
+      </div>
+    `;
+  }).join('');
+}
+
+window.openAiTranscriptionSubpage = openAiTranscriptionSubpage;
+window.refreshAiModelsStatus = refreshAiModelsStatus;
+window.selectAiEngine = selectAiEngine;
+window.handleAiEngineExclusiveToggle = handleAiEngineExclusiveToggle;
+window.handleAiModelToggle = handleAiModelToggle;
+window.startAiModelDownload = startAiModelDownload;
+window.pauseAiModelDownload = pauseAiModelDownload;
+window.deleteAiModel = deleteAiModel;
+window.checkAiModelUpdates = checkAiModelUpdates;
+window.updateAllAvailableAiModels = updateAllAvailableAiModels;
+window.toggleSettingsAiInfo = toggleSettingsAiInfo;
+window.toggleSettingsAiCustomForm = toggleSettingsAiCustomForm;
+window.submitCustomAiModel = submitCustomAiModel;
+window.deleteCustomAiModel = deleteCustomAiModel;
+window.stopAiStatusPolling = stopAiStatusPolling;
+
 function updateSettingsCategorySummaries() {
   const treesEl = document.getElementById('settings-cat-val-trees');
   if (treesEl && typeof availableTrees !== 'undefined') {
@@ -1602,6 +2210,10 @@ function updateSettingsCategorySummaries() {
   if (syncEl) {
     const prefs = getSyncPreferences();
     syncEl.textContent = SYNC_TARGET_LABELS[prefs.target] || 'Google Drive';
+  }
+  const aiEl = document.getElementById('settings-cat-val-ai');
+  if (aiEl && typeof getAiTranscriptionSummaryLabel === 'function') {
+    aiEl.textContent = getAiTranscriptionSummaryLabel();
   }
 }
 
@@ -1735,6 +2347,8 @@ function openSettingsSubpage(catId) {
     if (isTarget) el.scrollTop = 0;
   });
   viewport.classList.add('has-subpage');
+  const sidebarEl = document.getElementById('right-settings-sidebar');
+  if (sidebarEl) sidebarEl.classList.add('has-active-subpage');
 
   if (titleEl) {
     titleEl.textContent = SETTINGS_SUBPAGE_TITLES[catId] || 'Paramètres';
@@ -1745,11 +2359,24 @@ function openSettingsSubpage(catId) {
   if (exportBtn) {
     exportBtn.classList.toggle('hidden', catId !== 'export');
   }
+  const aiInfoBtn = document.getElementById('btn-settings-ai-info');
+  if (aiInfoBtn) {
+    aiInfoBtn.classList.toggle('hidden', catId !== 'ai' && catId !== 'ai-local');
+  }
+  const aiAddBtn = document.getElementById('btn-settings-ai-add-custom');
+  if (aiAddBtn) {
+    aiAddBtn.classList.toggle('hidden', catId !== 'ai-local');
+  }
   if (catId === 'trees' && typeof renderSettingsSessionCard === 'function') {
     renderSettingsSessionCard();
   }
+  if ((catId === 'ai' || catId === 'ai-local') && typeof openAiTranscriptionSubpage === 'function') {
+    openAiTranscriptionSubpage();
+  }
   hideSettingsNewTreeRow();
   toggleExportFormatsInfo(true);
+  if (typeof toggleSettingsAiInfo === 'function') toggleSettingsAiInfo(true);
+  if (typeof toggleSettingsAiCustomForm === 'function') toggleSettingsAiCustomForm(true);
   syncSettingsHeaderScrolled();
   if (window.lucide) lucide.createIcons();
 }
@@ -1764,6 +2391,8 @@ function closeSettingsSubpage() {
     viewport.classList.remove('has-subpage');
     viewport.querySelectorAll('.settings-nav-subpage').forEach(el => el.classList.remove('is-active'));
   }
+  const sidebarEl = document.getElementById('right-settings-sidebar');
+  if (sidebarEl) sidebarEl.classList.remove('has-active-subpage');
   if (titleEl) {
     titleEl.textContent = 'Paramètres';
   }
@@ -1773,8 +2402,19 @@ function closeSettingsSubpage() {
   if (exportBtn) {
     exportBtn.classList.add('hidden');
   }
+  const aiInfoBtn = document.getElementById('btn-settings-ai-info');
+  if (aiInfoBtn) {
+    aiInfoBtn.classList.add('hidden');
+  }
+  const aiAddBtn = document.getElementById('btn-settings-ai-add-custom');
+  if (aiAddBtn) {
+    aiAddBtn.classList.add('hidden');
+  }
   hideSettingsNewTreeRow();
   toggleExportFormatsInfo(true);
+  if (typeof toggleSettingsAiInfo === 'function') toggleSettingsAiInfo(true);
+  if (typeof toggleSettingsAiCustomForm === 'function') toggleSettingsAiCustomForm(true);
+  if (typeof stopAiStatusPolling === 'function') stopAiStatusPolling();
   updateSettingsCategorySummaries();
   syncSettingsHeaderScrolled();
 }
@@ -1820,6 +2460,10 @@ async function handleSettingsBackClick() {
     }
     await commitPendingNewTreeIfAny();
   }
+  if (activeSettingsSubpage === 'ai-local') {
+    openSettingsSubpage('ai');
+    return;
+  }
   if (activeSettingsSubpage) {
     closeSettingsSubpage();
   } else {
@@ -1833,42 +2477,60 @@ window.handleSettingsBackClick = handleSettingsBackClick;
 window.updateSettingsCategorySummaries = updateSettingsCategorySummaries;
 
 function openSettingsSidebar() {
-  closeToolbarMoreMenu();
+  try { closeToolbarMoreMenu(); } catch (_) {}
+  try { if (typeof closePersonFiche === 'function') closePersonFiche(); } catch (_) {}
+  try { if (typeof clearSidebarSearch === 'function') clearSidebarSearch(); } catch (_) {}
   const sidebar = document.getElementById('right-settings-sidebar');
-  if (sidebar) {
-    closeSettingsSubpage();
-    renderSettingsTreesList();
+  if (!sidebar) return;
 
-    // Synchroniser la clé Gemini
+  // Ouvrir immédiatement le panneau (garantit l'affichage même si un sous-module échoue)
+  sidebar.classList.remove('hidden', 'is-scrolled');
+  sidebar.classList.add('is-open');
+  const backdrop = document.getElementById('settings-desktop-backdrop');
+  if (backdrop) backdrop.classList.add('is-open');
+
+  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => b.classList.remove('active'));
+  const navSet = document.getElementById('nav-settings');
+  if (navSet) navSet.classList.add('active');
+
+  try { if (typeof closeSettingsSubpage === 'function') closeSettingsSubpage(); } catch (_) {}
+  try { if (typeof renderSettingsTreesList === 'function') renderSettingsTreesList(); } catch (_) {}
+
+  try {
     const keyInput = document.getElementById('sidebar-gemini-key-input');
-    if (keyInput) {
-      keyInput.value = localStorage.getItem('gemini_api_key') || '';
-    }
+    if (keyInput) keyInput.value = localStorage.getItem('gemini_api_key') || '';
+  } catch (_) {}
 
-    // Synchroniser le slider unifié (défaut à 50 au milieu)
+  try {
     const savedVal = localStorage.getItem('lignee_liquid_unified') || '50';
     const slider = document.getElementById('apple-slider-unified');
     if (slider) slider.value = savedVal;
-    handleUnifiedLiquidGlassChange(savedVal);
+    if (typeof handleUnifiedLiquidGlassChange === 'function') handleUnifiedLiquidGlassChange(savedVal);
+  } catch (_) {}
 
-    // Synchroniser les paramètres de format d'export et de synchronisation
-    if (typeof syncExportSettingsUI === 'function') syncExportSettingsUI();
-    if (typeof syncSyncSettingsUI === 'function') syncSyncSettingsUI();
+  try { if (typeof syncExportSettingsUI === 'function') syncExportSettingsUI(); } catch (_) {}
+  try { if (typeof syncSyncSettingsUI === 'function') syncSyncSettingsUI(); } catch (_) {}
+  try { if (typeof updateSettingsCategorySummaries === 'function') updateSettingsCategorySummaries(); } catch (_) {}
+  try { if (typeof initSettingsScrollHeader === 'function') initSettingsScrollHeader(); } catch (_) {}
 
-    updateSettingsCategorySummaries();
-
-    initSettingsScrollHeader();
-    const rootPage = document.getElementById('settings-page-root');
-    if (rootPage) rootPage.scrollTop = 0;
-    sidebar.classList.remove('is-scrolled');
-    sidebar.classList.add('is-open');
-    if (window.lucide) lucide.createIcons();
+  const rootPage = document.getElementById('settings-page-root');
+  if (rootPage) rootPage.scrollTop = 0;
+  if (window.lucide) {
+    try { lucide.createIcons({ root: sidebar }); } catch (_) {}
   }
 }
 
 function closeSettingsSidebar() {
   const sidebar = document.getElementById('right-settings-sidebar');
   if (sidebar) sidebar.classList.remove('is-open', 'is-scrolled');
+  const backdrop = document.getElementById('settings-desktop-backdrop');
+  if (backdrop) backdrop.classList.remove('is-open');
+  const navSet = document.getElementById('nav-settings');
+  if (navSet) navSet.classList.remove('active');
+  if (typeof currentView === 'string') {
+    const curBtn = document.getElementById(`nav-${currentView}`);
+    if (curBtn) curBtn.classList.add('active');
+  }
   setTimeout(() => {
     if (!sidebar || !sidebar.classList.contains('is-open')) {
       closeSettingsSubpage();
@@ -2023,8 +2685,9 @@ document.addEventListener('click', (e) => {
   }
 
   const settingsSidebar = document.getElementById('right-settings-sidebar');
+  const leftSb = document.getElementById('left-sidebar');
   if (settingsSidebar && settingsSidebar.classList.contains('is-open')) {
-    if (!settingsSidebar.contains(e.target) && (!btn || !btn.contains(e.target)) && (!menu || !menu.contains(e.target))) {
+    if (e.target && document.body.contains(e.target) && !settingsSidebar.contains(e.target) && (!btn || !btn.contains(e.target)) && (!menu || !menu.contains(e.target)) && (!leftSb || !leftSb.contains(e.target))) {
       closeSettingsSidebar();
     }
   }
@@ -2243,6 +2906,9 @@ function switchView(viewName, addToHistory = true) {
   }
 
   currentView = viewName;
+  if (document.documentElement) {
+    document.documentElement.classList.add('desktop-at-root');
+  }
   if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 
   // Sur mobile (iPhone/Android), refermer automatiquement le tiroir latéral après sélection d'un onglet
@@ -2266,7 +2932,7 @@ function switchView(viewName, addToHistory = true) {
     if (el) el.classList.add('hidden');
   });
 
-  ['dashboard', 'search', 'tree', 'sources', 'tools', 'analysis'].forEach(v => {
+  ['dashboard', 'search', 'tree', 'fiche', 'sources', 'tools', 'analysis', 'settings'].forEach(v => {
     const btn = document.getElementById(`nav-${v}`);
     if (btn) btn.classList.remove('active');
   });
@@ -2329,7 +2995,8 @@ function switchView(viewName, addToHistory = true) {
   if (viewName === 'dashboard') renderDashboardView();
   else if (viewName === 'search') renderSearchView();
   else if (viewName === 'tree') {
-    if (treeDepth > 5) treeDepth = 5;
+    const maxAvailGen = typeof computeMaxGenerations === 'function' ? computeMaxGenerations() : 5;
+    treeDepth = Math.min(Math.max(1, maxAvailGen), 5);
     updateTreeDepthMenu();
     renderTreeView();
     requestAnimationFrame(() => {
@@ -4691,198 +5358,97 @@ function stopTestFocusAnimation() {
 
 function computeTestFocusTargets(state, focusNode, anchorWorld = true) {
   if (!state || !focusNode) return;
-  const { nodes } = state;
+  const { nodes, rootNode } = state;
+  const rowH = 116;
 
+  // ---------------------------------------------------------------------------
+  // LAYOUT "FISHEYE PEDIGREE" STRICT (refonte complète) :
+  // 1. Distance dans l'arbre depuis la carte au centre (focus)
+  // 2. Taille de chaque carte décroissante avec cette distance (focus & parents lisibles,
+  //    générations lointaines compactées mais toujours visibles)
+  // 3. Disposition récursive en boîtes : chaque enfant est EXACTEMENT au milieu de ses
+  //    2 parents (symétrie stricte partout), zéro chevauchement, zéro croisement de liens
+  // ---------------------------------------------------------------------------
+
+  // 1. Distance de chaque nœud au focus (parcours en largeur sur enfant / père / mère)
+  const dist = new Map();
+  dist.set(focusNode.uid, 0);
+  const queue = [focusNode];
+  while (queue.length > 0) {
+    const n = queue.shift();
+    const d = dist.get(n.uid);
+    const neighbors = [n.child, n.father, n.mother];
+    for (let i = 0; i < neighbors.length; i++) {
+      const nb = neighbors[i];
+      if (nb && !dist.has(nb.uid)) {
+        dist.set(nb.uid, d + 1);
+        queue.push(nb);
+      }
+    }
+  }
+
+  // 2. Largeur de créneau & échelle de carte selon la distance au focus
+  // Budget constant par branche : la largeur d'une génération d'ancêtres reste bornée
+  // (parents à ±100px du focus quel que soit le nombre de générations : 5G, 10G, 15G…)
+  // d=0 focus · d=1 parents · d=2 grands-parents → taille pleine ; puis compaction ×0.5
+  const BASE_SLOT = 100;
+  const BRANCH_BUDGET = 200;
+  function slotFor(d) {
+    if (d === 0) return 112;
+    return Math.min(BASE_SLOT, BRANCH_BUDGET / Math.pow(2, d - 1));
+  }
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const d = dist.has(n.uid) ? dist.get(n.uid) : 12;
+    n.focusDist = d;
+    n.slotW = slotFor(d);
+    // La carte occupe 80% de son créneau (20% d'espace garanti entre deux cartes voisines)
+    n.tScale = d === 0 ? 1.06 : Math.min(1.0, (n.slotW * 0.8) / 76);
+    n.tOpacity = d === 0 ? 1.0 : Math.max(0.5, Math.min(1.0, 0.55 + 0.45 * n.tScale));
+  }
+
+  // 3a. Largeur des sous-arbres (vers les ancêtres), avec symétrie stricte des 2 parents
+  function computeW(node) {
+    const fw = node.father ? computeW(node.father) : 0;
+    const mw = node.mother ? computeW(node.mother) : 0;
+    if (node.father && node.mother) {
+      node.halfSide = Math.max(fw, mw);       // chaque parent dispose du même espace
+      node.subW = Math.max(node.slotW, 2 * node.halfSide);
+    } else if (node.father || node.mother) {
+      node.halfSide = 0;                       // parent unique : pile au-dessus
+      node.subW = Math.max(node.slotW, fw || mw);
+    } else {
+      node.halfSide = 0;
+      node.subW = node.slotW;
+    }
+    return node.subW;
+  }
+  computeW(rootNode);
+
+  // 3b. Positions : enfant au centre exact, père à gauche, mère à droite, à égale distance
+  function assign(node, centerX) {
+    node.tx = centerX;
+    node.ty = -node.gen * rowH;
+    if (node.father && node.mother) {
+      assign(node.father, centerX - node.halfSide / 2);
+      assign(node.mother, centerX + node.halfSide / 2);
+    } else if (node.father) {
+      assign(node.father, centerX);
+    } else if (node.mother) {
+      assign(node.mother, centerX);
+    }
+  }
+  assign(rootNode, 0);
+
+  // 4. Ancrer la carte au centre sur sa position actuelle (aucun saut de caméra)
   const anchorX = anchorWorld ? focusNode.x : state.apexX;
   const anchorY = anchorWorld ? focusNode.y : state.apexY;
-  const rowH = 116;
-  const minDist = 88; // Zéro chevauchement pour les générations supérieures (76 * 0.88 = 67px < 88px)
-
-  const placed = new Set();
-
-  function placeNode(node, tx, ty, tScale, tOpacity) {
-    if (!node || placed.has(node.uid)) return;
-    placed.add(node.uid);
-    node.tx = tx;
-    node.ty = ty;
-    node.tScale = tScale;
-    node.tOpacity = tOpacity;
-  }
-
-  // 1. Carte focale au centre (focus doux et équilibré)
-  placeNode(focusNode, anchorX, anchorY, 1.06, 1.0);
-
-  // 2. Tous les ancêtres de focusNode jusqu'à treeDepth (toutes générations visibles, 0 chevauchement)
-  // RÈGLE : les parents de la carte au centre sont TOUJOURS au-dessus d'elle de façon parfaitement symétrique
-  // (±86px si les 2 parents sont connus, pile au-dessus si un seul parent est connu)
-  function placeAncestorsBfs(rootFocus) {
-    const queue = [];
-    const hasBoth = !!(rootFocus.father && rootFocus.mother);
-    // Parent unique : recentré pile au-dessus du focus (décalage propagé à toute sa branche)
-    const singleShift = 172 / 2; // annule le décalage naturel du créneau ±86px
-    if (rootFocus.father) queue.push({ node: rootFocus.father, depth: 1, slotIdx: 0, offsetX: hasBoth ? 0 : singleShift });
-    if (rootFocus.mother) queue.push({ node: rootFocus.mother, depth: 1, slotIdx: 1, offsetX: hasBoth ? 0 : -singleShift });
-
-    while (queue.length > 0) {
-      const { node, depth, slotIdx, offsetX } = queue.shift();
-      const totalSlots = Math.pow(2, depth);
-      let pitch = minDist;
-      let sc = 0.86;
-      let op = 0.88;
-
-      if (depth === 1) {
-        pitch = 172; // ±86px : parents proches juste au-dessus du focus
-        sc = 1.0;
-        op = 1.0;
-      } else if (depth === 2) {
-        pitch = 104; // 4 grands-parents bien répartis juste au-dessus
-        sc = 0.94;
-        op = 0.96;
-      } else if (depth === 3) {
-        pitch = 92;
-        sc = 0.88;
-        op = 0.92;
-      } else {
-        pitch = minDist;
-        sc = 0.84;
-        op = 0.86;
-      }
-
-      const dx = (slotIdx - (totalSlots - 1) / 2.0) * pitch + offsetX;
-      const ty = anchorY - depth * rowH;
-      placeNode(node, anchorX + dx, ty, sc, op);
-
-      if (node.father) queue.push({ node: node.father, depth: depth + 1, slotIdx: slotIdx * 2, offsetX });
-      if (node.mother) queue.push({ node: node.mother, depth: depth + 1, slotIdx: slotIdx * 2 + 1, offsetX });
-    }
-  }
-  placeAncestorsBfs(focusNode);
-
-  // 3. Descendance directe sous le focus (enfant, petit-enfant… jusqu'à Sosa 1) + autres branches visibles sur les côtés
-  let curChild = focusNode.child;
-  let prevNode = focusNode;
-  let downStep = 1;
-  let childOffsetX = 0;
-
-  while (curChild) {
-    const isPrevFather = (curChild.father === prevNode);
-    const otherParent = isPrevFather ? curChild.mother : curChild.father;
-    const sideDir = isPrevFather ? 1 : -1;
-
-    if (downStep === 1 && otherParent) {
-      childOffsetX = sideDir * 44;
-    }
-
-    const childX = anchorX + childOffsetX;
-    const childY = anchorY + downStep * rowH;
-    const childScale = Math.max(0.84, 0.96 - (downStep - 1) * 0.04);
-    const childOp = Math.max(0.82, 0.94 - (downStep - 1) * 0.04);
-    placeNode(curChild, childX, childY, childScale, childOp);
-
-    // Placer l'autre branche parentale de manière compacte et visible sur le côté
-    if (otherParent && !placed.has(otherParent.uid)) {
-      const sideBaseX = childX + sideDir * (downStep === 1 ? 156 : 140);
-      const sideBaseY = childY - rowH;
-      placeNode(otherParent, sideBaseX, sideBaseY, 0.88, 0.84);
-
-      const sideQueue = [];
-      if (otherParent.father) sideQueue.push({ node: otherParent.father, d: 1, s: 0 });
-      if (otherParent.mother) sideQueue.push({ node: otherParent.mother, d: 1, s: 1 });
-      while (sideQueue.length > 0) {
-        const item = sideQueue.shift();
-        const slots = Math.pow(2, item.d);
-        const offsetInSide = (item.s - (slots - 1) / 2.0) * minDist;
-        // Décaler la branche latérale vers l'extérieur pour éviter tout chevauchement avec la branche focale
-        const outwardShift = sideDir * (item.d * minDist * 0.65);
-        placeNode(
-          item.node,
-          sideBaseX + outwardShift + offsetInSide,
-          sideBaseY - item.d * rowH,
-          0.84,
-          0.80
-        );
-        if (item.node.father) sideQueue.push({ node: item.node.father, d: item.d + 1, s: item.s * 2 });
-        if (item.node.mother) sideQueue.push({ node: item.node.mother, d: item.d + 1, s: item.s * 2 + 1 });
-      }
-    }
-
-    prevNode = curChild;
-    curChild = curChild.child;
-    downStep++;
-  }
-
-  // 4. Sécurité : tout nœud restant non encore placé reste visible à sa génération
+  const shiftX = anchorX - focusNode.tx;
+  const shiftY = anchorY - focusNode.ty;
   for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (!placed.has(n.uid)) {
-      placeNode(n, n.x, anchorY - (n.gen - focusNode.gen) * rowH, 0.84, 0.80);
-    }
+    nodes[i].tx += shiftX;
+    nodes[i].ty += shiftY;
   }
-
-  // 5. GARANTIE STRICTE ZÉRO CHEVAUCHEMENT (résolution ligne par ligne depuis le centre focal)
-  // Préserve exactement la proximité autour du focus et repousse uniquement vers l'extérieur si deux cartes se touchent
-  const byGen = new Map();
-  for (let i = 0; i < nodes.length; i++) {
-    const n = nodes[i];
-    if (!byGen.has(n.gen)) byGen.set(n.gen, []);
-    byGen.get(n.gen).push(n);
-  }
-
-  const cardHalfPad = 10; // 20px d'espace minimum garanti entre deux cartes voisines
-  byGen.forEach(rowNodes => {
-    if (rowNodes.length < 2) return;
-    // Trier de gauche à droite selon l'ordre binaire naturel (tx, puis sosa/uid)
-    // Ordre binaire canonique (jamais modifié) : garantit un arbre planaire, sans croisement
-    // et sans que deux cartes ne se traversent pendant les animations de focus
-    rowNodes.sort((a, b) => a.slotKey - b.slotKey);
-
-    // Pivots fixes (jamais déplacés par la résolution) :
-    // - rangée du focus : la carte au centre
-    // - rangée des parents du focus : le père ET la mère (symétrie stricte au-dessus du focus)
-    // - autres rangées : le nœud le plus proche du centre focal
-    let leftPivotIdx = -1;
-    let rightPivotIdx = -1;
-    const focusIdx = rowNodes.indexOf(focusNode);
-    const fIdx = focusNode.father ? rowNodes.indexOf(focusNode.father) : -1;
-    const mIdx = focusNode.mother ? rowNodes.indexOf(focusNode.mother) : -1;
-
-    if (focusIdx >= 0) {
-      leftPivotIdx = rightPivotIdx = focusIdx;
-    } else if (fIdx >= 0 || mIdx >= 0) {
-      const idxs = [fIdx, mIdx].filter(i => i >= 0);
-      leftPivotIdx = Math.min(...idxs);
-      rightPivotIdx = Math.max(...idxs);
-    } else {
-      let bestPivotDist = Infinity;
-      for (let i = 0; i < rowNodes.length; i++) {
-        const d = Math.abs(rowNodes[i].tx - anchorX);
-        if (d < bestPivotDist) {
-          bestPivotDist = d;
-          leftPivotIdx = rightPivotIdx = i;
-        }
-      }
-    }
-
-    // Balayage vers la droite depuis le pivot droit
-    for (let i = rightPivotIdx + 1; i < rowNodes.length; i++) {
-      const prev = rowNodes[i - 1];
-      const curr = rowNodes[i];
-      const minSep = (76 * prev.tScale) / 2 + (76 * curr.tScale) / 2 + cardHalfPad * 2;
-      if (curr.tx < prev.tx + minSep) {
-        curr.tx = prev.tx + minSep;
-      }
-    }
-
-    // Balayage vers la gauche depuis le pivot gauche
-    for (let i = leftPivotIdx - 1; i >= 0; i--) {
-      const next = rowNodes[i + 1];
-      const curr = rowNodes[i];
-      const minSep = (76 * next.tScale) / 2 + (76 * curr.tScale) / 2 + cardHalfPad * 2;
-      if (curr.tx > next.tx - minSep) {
-        curr.tx = next.tx - minSep;
-      }
-    }
-  });
 }
 
 function applyTestFocusDom(state) {
@@ -5250,6 +5816,12 @@ function recenterOnRoot() {
   const topClearance = isMobile ? 132 : 108;
   const bottomClearance = isMobile ? 96 : 110;
   const usableH = Math.max(h - topClearance - 40, 260);
+  const sbEl = document.getElementById('left-sidebar');
+  const sbW = document.documentElement.classList.contains('platform-desktop')
+    ? (sbEl && sbEl.classList.contains('is-expanded') ? 224 : 60)
+    : 0;
+  const visW = Math.max(w - sbW, 320);
+  const visCenterX = sbW + (visW / 2);
 
   if (treeMode === 'FAN') {
     const baseRadius = treeDepth > 8 ? 120 : 150;
@@ -5265,15 +5837,15 @@ function recenterOnRoot() {
     const lineageHeight = hasLineage ? 380 : 80;
     const fanHeight = maxR + lineageHeight;
     
-    // Échelle optimale pour que tout l'éventail et sa lignée tiennent à l'écran (desktop & mobile)
-    const padX = isMobile ? 32 : 100;
-    const scale = Math.min(Math.max(Math.min((w - padX) / fanWidth, (usableH - 30) / fanHeight), 0.14), 0.95);
+    // Échelle optimale pour que tout l'éventail et sa lignée tiennent dans la zone visible (à droite de la barre latérale sur PC)
+    const padX = isMobile ? 32 : 80;
+    const scale = Math.min(Math.max(Math.min((visW - padX) / fanWidth, (usableH - 30) / fanHeight), 0.14), 0.95);
     const centerX = 2600;
     const centerY = 1600;
     const midScreenY = topClearance + usableH / 2;
 
     treeTransform = {
-      x: (w / 2) - (centerX * scale),
+      x: visCenterX - (centerX * scale),
       y: midScreenY - ((centerY - (maxR - lineageHeight) / 2) * scale),
       scale: scale
     };
@@ -5282,7 +5854,7 @@ function recenterOnRoot() {
     const rootX = lastRootPos ? lastRootPos.x : 2600;
     const rootY = lastRootPos ? lastRootPos.y : 1600;
     treeTransform = {
-      x: (w / 2) - (rootX * scale),
+      x: visCenterX - (rootX * scale),
       y: (h * 0.56) - (rootY * scale),
       scale: scale
     };
@@ -5292,13 +5864,13 @@ function recenterOnRoot() {
     const minDist = 100;
     const targetSpanW = Math.pow(2, Math.max(0, visibleGenCount - 1)) * minDist;
     const targetSpanH = Math.max(1, visibleGenCount - 1) * rowHeight + 100;
-    const fitScale = Math.min((w - (isMobile ? 32 : 80)) / targetSpanW, usableH / targetSpanH);
+    const fitScale = Math.min((visW - (isMobile ? 32 : 80)) / targetSpanW, usableH / targetSpanH);
     const scale = isMobile
       ? Math.min(Math.max(fitScale, 0.42), 0.92)
       : Math.min(Math.max(fitScale, 0.45), 0.95);
     const rootY = lastRootPos ? lastRootPos.y : 1600;
     treeTransform = {
-      x: (w / 2) - (2600 * scale),
+      x: visCenterX - (2600 * scale),
       y: (h - bottomClearance) - (rootY * scale),
       scale: scale
     };
@@ -5309,7 +5881,7 @@ function recenterOnRoot() {
       const targetScale = isMobile ? 1.05 : 1.0;
       const midScreenY = topClearance + usableH / 2;
       treeTransform = {
-        x: (w / 2) - (rootX * targetScale),
+        x: visCenterX - (rootX * targetScale),
         y: midScreenY - (rootY * targetScale),
         scale: targetScale
       };
@@ -5317,7 +5889,7 @@ function recenterOnRoot() {
       const baseScale = treeDepth > 5 ? 0.65 : 0.85;
       const targetScale = isMobile ? Math.max(baseScale * 0.85, 0.55) : baseScale;
       treeTransform = {
-        x: (w / 2) - (rootX * targetScale),
+        x: visCenterX - (rootX * targetScale),
         y: (h - bottomClearance) - (rootY * targetScale),
         scale: targetScale
       };
@@ -5329,7 +5901,7 @@ function recenterOnRoot() {
     const rootX = lastRootPos ? lastRootPos.x : 2600;
     const rootY = lastRootPos ? lastRootPos.y : 600;
     treeTransform = {
-      x: (w / 2) - (rootX * targetScale),
+      x: visCenterX - (rootX * targetScale),
       y: (h - bottomClearance) - (rootY * targetScale),
       scale: targetScale
     };
@@ -5338,7 +5910,7 @@ function recenterOnRoot() {
     const targetScale = isMobile ? 0.75 : 0.85;
     const rootY = lastRootPos ? lastRootPos.y : 120;
     treeTransform = {
-      x: (w / 2) - (2600 * targetScale),
+      x: visCenterX - (2600 * targetScale),
       y: (topClearance + 48) - (rootY * targetScale),
       scale: targetScale
     };
@@ -5362,8 +5934,13 @@ function centerTreeOnPerson(personId, smooth = true) {
   const rect = container.getBoundingClientRect();
   const w = rect.width || container.clientWidth || window.innerWidth;
   const h = rect.height || container.clientHeight || window.innerHeight;
+  const sbEl = document.getElementById('left-sidebar');
+  const sbW = document.documentElement.classList.contains('platform-desktop')
+    ? (sbEl && sbEl.classList.contains('is-expanded') ? 224 : 60)
+    : 0;
+  const visCenterX = sbW + (Math.max(w - sbW, 320) / 2);
 
-  const targetX = (w / 2) - (pos.x * treeTransform.scale);
+  const targetX = visCenterX - (pos.x * treeTransform.scale);
   const targetY = (h / 2) - (pos.y * treeTransform.scale);
 
   if (smooth) {
@@ -6357,24 +6934,257 @@ function renderDirectoryView() {
 // =============================================================================
 // 9. REGISTRE DES SOURCES & ACTES D'ARCHIVES
 // =============================================================================
+let _cachedMediaFiles = [];
+const lgFilterState = {
+  sources: { sort: 'date', nature: 'ALL' },
+  fiche: { sort: 'date', nature: 'ALL' }
+};
+
+function closeAllLgFilterMenus() {
+  ['sources-filter-menu', 'fiche-filter-menu'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+  ['btn-sources-filter', 'btn-fiche-filter'].forEach(id => {
+    const btn = document.getElementById(id);
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function renderLgFilterMenuHtml(scope) {
+  const st = lgFilterState[scope] || { sort: 'date', nature: 'ALL' };
+  const sorts = [
+    { id: 'date', label: 'Date' },
+    { id: 'name', label: 'Nom' },
+    { id: 'type', label: 'Type de fichier' }
+  ];
+  const natures = [
+    { id: 'ALL', label: 'Toutes les natures' },
+    { id: 'PROVEN', label: 'Prouvé' },
+    { id: 'TO_VERIFY', label: 'À vérifier' },
+    { id: 'DISCARDED', label: 'Écarté' }
+  ];
+  return `
+    <div class="lg-filter-section-label">Trier par</div>
+    ${sorts.map(o => `
+      <button type="button" class="lg-filter-item ${st.sort === o.id ? 'is-selected' : ''}" onclick="setLgFilterOption('${scope}', 'sort', '${o.id}')">
+        <span>${o.label}</span>
+        <span>${st.sort === o.id ? '✓' : ''}</span>
+      </button>
+    `).join('')}
+    <div class="lg-filter-sep"></div>
+    <div class="lg-filter-section-label">Nature</div>
+    ${natures.map(o => `
+      <button type="button" class="lg-filter-item ${st.nature === o.id ? 'is-selected' : ''}" onclick="setLgFilterOption('${scope}', 'nature', '${o.id}')">
+        <span>${o.label}</span>
+        <span>${st.nature === o.id ? '✓' : ''}</span>
+      </button>
+    `).join('')}
+  `;
+}
+
+function toggleLgFilterMenu(scope) {
+  const menu = document.getElementById(`${scope}-filter-menu`);
+  const btn = document.getElementById(`btn-${scope}-filter`);
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  closeAllLgFilterMenus();
+  if (willOpen) {
+    menu.innerHTML = renderLgFilterMenuHtml(scope);
+    menu.classList.remove('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  }
+}
+
+function setLgFilterOption(scope, key, val) {
+  if (!lgFilterState[scope]) lgFilterState[scope] = { sort: 'date', nature: 'ALL' };
+  lgFilterState[scope][key] = val;
+  const btn = document.getElementById(`btn-${scope}-filter`);
+  if (btn) {
+    const active = lgFilterState[scope].sort !== 'date' || lgFilterState[scope].nature !== 'ALL';
+    btn.classList.toggle('has-active-filter', active);
+  }
+  const menu = document.getElementById(`${scope}-filter-menu`);
+  if (menu) menu.innerHTML = renderLgFilterMenuHtml(scope);
+  if (scope === 'sources') {
+    const grid = document.getElementById('sources-cards-grid');
+    if (grid) _renderSourcesGridItems(grid, _cachedMediaFiles);
+  } else if (scope === 'fiche') {
+    if (typeof ficheDocFilter !== 'undefined') ficheDocFilter = lgFilterState.fiche.nature;
+    if (typeof renderPersonFiche === 'function') renderPersonFiche();
+  }
+}
+
+document.addEventListener('click', () => closeAllLgFilterMenus());
+window.toggleLgFilterMenu = toggleLgFilterMenu;
+window.setLgFilterOption = setLgFilterOption;
+window.closeAllLgFilterMenus = closeAllLgFilterMenus;
+
+function buildRealFileThumbnailHtml(url, mime, name, previewText = '', isCompact = false) {
+  const cleanUrl = String(url || '').trim();
+  const cleanMime = String(mime || '').toLowerCase();
+  const lowerUrl = cleanUrl.toLowerCase();
+  const lowerName = String(name || '').toLowerCase();
+
+  const extMatch = (lowerUrl.split('?')[0].match(/\.([a-z0-9]{2,5})$/) || lowerName.match(/\.([a-z0-9]{2,5})$/));
+  const ext = extMatch ? extMatch[1].toUpperCase() : (cleanMime.includes('pdf') ? 'PDF' : 'DOC');
+
+  const isPdf = cleanMime.includes('pdf') || ext === 'PDF' || lowerUrl.startsWith('data:application/pdf');
+  const isImg = !!cleanUrl && !isPdf && (
+    cleanMime.startsWith('image/') ||
+    lowerUrl.startsWith('data:image/') ||
+    ['PNG', 'JPG', 'JPEG', 'WEBP', 'GIF', 'BMP', 'AVIF', 'SVG'].includes(ext)
+  );
+
+  if (isImg) {
+    return `<img src="${escapeHtml(cleanUrl)}" alt="${escapeHtml(name || 'Image')}" loading="lazy" />`;
+  }
+  if (isPdf && cleanUrl) {
+    const pdfSrc = cleanUrl.startsWith('data:')
+      ? cleanUrl
+      : `${cleanUrl}#page=1&toolbar=0&navpanes=0&scrollbar=0&view=FitH`;
+    return `<iframe src="${escapeHtml(pdfSrc)}" class="source-thumb-pdf-frame" tabindex="-1" loading="lazy" title="${escapeHtml(name || 'PDF')}"></iframe>`;
+  }
+  const snippet = String(previewText || '').trim() || String(name || 'Document');
+  const extCls = ext === 'PDF' ? 'is-pdf' : ((ext === 'DOCX' || ext === 'DOC') ? 'is-docx' : '');
+  if (isCompact) {
+    return `
+      <div class="source-thumb-doc-paper" style="padding:4px;">
+        <div class="source-thumb-doc-lines" style="-webkit-line-clamp:5;font-size:4.8px;line-height:6px;">${escapeHtml(snippet)}</div>
+        <span class="source-thumb-doc-ext ${extCls}" style="font-size:7px;padding:1px 3px;">${escapeHtml(ext)}</span>
+      </div>
+    `;
+  }
+  return `
+    <div class="source-thumb-doc-paper">
+      <div class="source-thumb-doc-lines">${escapeHtml(snippet)}</div>
+      <span class="source-thumb-doc-ext ${extCls}">${escapeHtml(ext)}</span>
+    </div>
+  `;
+}
+
+function _renderSourcesGridItems(grid, extraMediaFiles) {
+  const items = [];
+  const seen = new Set();
+
+  const pushDoc = (name, url, mime, opts = {}) => {
+    const cleanName = String(name || 'Document sans nom').trim();
+    const cleanUrl = String(url || '').trim();
+    const normKey = (cleanUrl || cleanName).toLowerCase().replace(/^\/+/, '');
+    if (!normKey || seen.has(normKey)) return;
+    seen.add(normKey);
+    const extMatch = (cleanUrl.toLowerCase().split('?')[0].match(/\.([a-z0-9]{2,5})$/) || cleanName.toLowerCase().match(/\.([a-z0-9]{2,5})$/));
+    items.push({
+      name: cleanName,
+      url: cleanUrl,
+      mime: String(mime || ''),
+      ext: opts.ext || (extMatch ? extMatch[1].toUpperCase() : 'DOC'),
+      status: opts.status || 'PROVEN',
+      dateSort: opts.dateSort || 0,
+      previewText: opts.previewText || ''
+    });
+  };
+
+  // 1. Sources globales (db.sources)
+  if (db && Array.isArray(db.sources)) {
+    db.sources.forEach(s => {
+      const st = (s.proof === 'DIRECT' || s.proof === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY';
+      pushDoc(s.title || s.cote || 'Acte', s.imageDataUrl || s.imageUrl || s.image_url || '', s.mimeType || '', {
+        status: st,
+        dateSort: Date.parse(s.date || '') || 0,
+        previewText: s.transcription || ''
+      });
+    });
+  }
+
+  // 2. Documents attachés aux fiches & événements
+  if (db && Array.isArray(db.people)) {
+    db.people.forEach(p => {
+      (Array.isArray(p.documents) ? p.documents : []).forEach(d => {
+        pushDoc(d.title || d.fileName || d.name || 'Document', d.fileUrl || d.url || d.imageUrl || '', d.mimeType || '', {
+          status: d.status || 'TO_VERIFY',
+          dateSort: Date.parse(d.createdAt || d.date || '') || 0,
+          previewText: d.notes || ''
+        });
+      });
+      (Array.isArray(p.events) ? p.events : []).forEach(ev => {
+        const evSt = (ev.proof === 'DIRECT' || ev.proof === 'PROVEN' || ev.gpsVerdict === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY';
+        (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
+          pushDoc(f.name || f.title || `${ev.type || 'Acte'} ${p.lastName || ''}`, f.url || f.dataUrl || f.fileUrl || '', f.type || f.mimeType || '', {
+            status: evSt,
+            dateSort: Date.parse(ev.date || '') || 0
+          });
+        });
+        if (ev.mediaUrl) {
+          pushDoc(`${ev.type || 'Acte'} · ${p.firstName || ''} ${p.lastName || ''}`.trim(), ev.mediaUrl, '', {
+            status: evSt,
+            dateSort: Date.parse(ev.date || '') || 0
+          });
+        }
+      });
+    });
+  }
+
+  // 3. Tous les fichiers physiquement importés dans media/
+  if (Array.isArray(extraMediaFiles)) {
+    extraMediaFiles.forEach(f => {
+      pushDoc(f.name || 'Document', f.url || '', f.mime || '', {
+        ext: f.ext || '',
+        status: 'PROVEN',
+        dateSort: f.mtime || 0,
+        previewText: f.previewText || ''
+      });
+    });
+  }
+
+  // Filtrage par nature + tri (Date, Nom, Type)
+  const fState = lgFilterState.sources || { sort: 'date', nature: 'ALL' };
+  let filtered = items.filter(it => fState.nature === 'ALL' || it.status === fState.nature);
+  if (fState.sort === 'name') {
+    filtered.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
+  } else if (fState.sort === 'type') {
+    filtered.sort((a, b) => a.ext.localeCompare(b.ext, 'fr') || a.name.localeCompare(b.name, 'fr'));
+  } else {
+    filtered.sort((a, b) => (b.dateSort || 0) - (a.dateSort || 0));
+  }
+
+  if (!filtered.length) {
+    grid.innerHTML = `<div class="sources-empty-state">Aucun document correspondant.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(it => {
+    const previewHtml = buildRealFileThumbnailHtml(it.url, it.mime, it.name, it.previewText, false);
+    const escUrl = it.url.replace(/'/g, "\\'");
+    const escMime = it.mime.replace(/'/g, "\\'");
+    return `
+      <button type="button" class="source-thumb-item" title="${escapeHtml(it.name)}"
+              onclick="${it.url ? `openEnqueteDocumentOriginal(event, '${escUrl}', '${escMime}')` : `showToast('Aucun fichier visuel attaché')`}">
+        <div class="source-thumb-preview">${previewHtml}</div>
+        <span class="source-thumb-name">${escapeHtml(it.name)}</span>
+      </button>
+    `;
+  }).join('');
+}
+
 function renderSourcesView() {
   const grid = document.getElementById('sources-cards-grid');
   if (!grid) return;
 
-  grid.innerHTML = db.sources.map(s => `
-    <div class="bg-white dark:bg-[#1C1C1E] hairline-all rounded-[22px] p-4 shadow-apple-sm space-y-3">
-      <div class="flex items-center justify-between">
-        <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-[#34C759]/15 text-[#34C759] font-semibold">Preuve ${s.proof}</span>
-        <span class="text-[11px] font-mono text-[#86868B]">${s.date || 'Date non précisée'}</span>
-      </div>
-      <div>
-        <h4 class="font-semibold text-[14.5px]">${s.title}</h4>
-        <div class="font-mono text-[11.5px] text-[#007AFF] mt-0.5">${s.cote}</div>
-      </div>
-      ${s.imageDataUrl ? `<img src="${s.imageDataUrl}" class="w-full max-h-40 object-cover rounded-[10px] border border-black/10" />` : ''}
-      <p class="text-[12px] text-[#86868B] bg-[#F5F5F7] dark:bg-[#1C1C1E] p-3 rounded-[10px] font-mono leading-relaxed">${s.transcription}</p>
-    </div>
-  `).join('');
+  _renderSourcesGridItems(grid, _cachedMediaFiles);
+
+  // Rafraîchir avec tous les scans présents dans le dossier local media/
+  fetch('/api/media/list', { cache: 'no-store' })
+    .then(r => (r.ok ? r.json() : null))
+    .then(data => {
+      if (data && Array.isArray(data.files)) {
+        _cachedMediaFiles = data.files;
+        if (currentView === 'sources') {
+          _renderSourcesGridItems(grid, _cachedMediaFiles);
+        }
+      }
+    })
+    .catch(() => {});
 }
 
 // =============================================================================
@@ -9176,15 +9986,1062 @@ function renderTreeRemarkableFacts() {
 // =============================================================================
 function openEnqueteFromCockpit(personId, actKey) {
   if (!personId) return;
-  switchView('search');
-  setTimeout(() => {
-    if (typeof selectPersonForSearch === 'function') {
-      selectPersonForSearch(personId);
-      if (actKey && typeof handleEnquetePillClick === 'function') {
-        setTimeout(() => handleEnquetePillClick(actKey), 140);
+  if (window._enqueteHideTimer) {
+    clearTimeout(window._enqueteHideTimer);
+    window._enqueteHideTimer = null;
+  }
+  window._enqueteReturnToFichePersonId = null;
+  window._enqueteReturnPrevView = 'dashboard';
+  switchView('search', false);
+  if (document.documentElement) {
+    document.documentElement.classList.remove('desktop-at-root');
+  }
+  if (typeof selectPersonForSearch === 'function') {
+    selectPersonForSearch(personId);
+    if (actKey && typeof handleEnquetePillClick === 'function') {
+      setTimeout(() => handleEnquetePillClick(actKey), 140);
+    }
+  }
+}
+
+function getCockpitCarouselVisualCenterOffset() {
+  if (!document.documentElement.classList.contains('platform-desktop')) return 0;
+  const sbEl = document.getElementById('left-sidebar');
+  return (sbEl && sbEl.classList.contains('is-expanded')) ? 224 : 60;
+}
+
+function recenterCockpitSosaCarousel(smooth = true) {
+  const carousel = document.getElementById('cockpit-sosa-carousel');
+  if (!carousel) return;
+  const lockedSosa = window._cockpitActiveSosa;
+  const targetTile = (lockedSosa && carousel.querySelector(`.cockpit-sosa-tile[data-sosa="${lockedSosa}"]`))
+    || carousel.querySelector('.cockpit-sosa-tile.is-center')
+    || carousel.querySelector('.cockpit-sosa-tile');
+  if (!targetTile) return;
+  const sbW = getCockpitCarouselVisualCenterOffset();
+  const visCenter = sbW + ((carousel.clientWidth - sbW) / 2);
+  const targetLeft = targetTile.offsetLeft + (targetTile.offsetWidth / 2) - visCenter;
+  carousel.scrollTo({ left: Math.max(0, targetLeft), behavior: smooth ? 'smooth' : 'auto' });
+  carousel.querySelectorAll('.cockpit-sosa-tile').forEach(t => t.classList.toggle('is-center', t === targetTile));
+}
+
+function updateCockpitSosaCenterCard(carouselEl) {
+  if (!carouselEl || window._cockpitSidebarAnimating) return;
+  const tiles = carouselEl.querySelectorAll('.cockpit-sosa-tile');
+  if (!tiles.length) return;
+  const sbW = getCockpitCarouselVisualCenterOffset();
+  const centerX = carouselEl.scrollLeft + sbW + ((carouselEl.clientWidth - sbW) / 2);
+  let closest = null;
+  let minDist = Infinity;
+  tiles.forEach(tile => {
+    const tileCenter = tile.offsetLeft + tile.offsetWidth / 2;
+    const dist = Math.abs(tileCenter - centerX);
+    if (dist < minDist) {
+      minDist = dist;
+      closest = tile;
+    }
+  });
+  tiles.forEach(t => t.classList.toggle('is-center', t === closest));
+  if (closest) {
+    window._cockpitActiveSosa = closest.dataset.sosa;
+  }
+  const lbl = document.getElementById('cockpit-sosa-target-label');
+  if (lbl && closest) {
+    lbl.textContent = `Sosa ${closest.dataset.sosa}`;
+  }
+}
+
+function openSosaFromCarousel(sosaNum) {
+  const num = Number(sosaNum);
+  if (!num || num < 1) return;
+  const people = (db && Array.isArray(db.people)) ? db.people : [];
+  const sosaMap = typeof calculateAllSosaNumbers === 'function' ? calculateAllSosaNumbers() : new Map();
+
+  let target = people.find(p => Number(sosaMap.get(p.id) || p.sosa) === num);
+  if (!target) {
+    // Créer la fiche squelette pour ce Sosa et la relier à son enfant (Sosa floor(N/2))
+    const childSosa = Math.floor(num / 2);
+    const child = childSosa >= 1 ? people.find(p => Number(sosaMap.get(p.id) || p.sosa) === childSosa) : null;
+    const isFather = (num === 1) ? true : (num % 2 === 0);
+    const newId = `p-sosa-${num}-${Date.now()}`;
+    target = {
+      id: newId,
+      sosa: num,
+      firstName: '',
+      lastName: (isFather && child && child.lastName) ? child.lastName : '',
+      gender: isFather ? 'M' : 'F',
+      occupation: '',
+      fatherId: null,
+      motherId: null,
+      spouseIds: [],
+      events: [],
+      witnesses: [],
+      documents: [],
+      falseLeads: [],
+      notes: '',
+      verificationStatus: 'IN_CONSTRUCTION'
+    };
+    db.people.push(target);
+    if (num === 1 && !db.rootPersonId) {
+      db.rootPersonId = newId;
+      db.selectedPersonId = newId;
+    }
+    if (child) {
+      if (isFather && !child.fatherId) child.fatherId = newId;
+      if (!isFather && !child.motherId) child.motherId = newId;
+      // Relier aussi les deux parents en conjoints s'ils existent tous les deux
+      if (child.fatherId && child.motherId) {
+        const fObj = db.people.find(x => x.id === child.fatherId);
+        const mObj = db.people.find(x => x.id === child.motherId);
+        if (fObj && mObj) {
+          if (!Array.isArray(fObj.spouseIds)) fObj.spouseIds = [];
+          if (!Array.isArray(mObj.spouseIds)) mObj.spouseIds = [];
+          if (!fObj.spouseIds.includes(mObj.id)) fObj.spouseIds.push(mObj.id);
+          if (!mObj.spouseIds.includes(fObj.id)) mObj.spouseIds.push(fObj.id);
+        }
       }
     }
-  }, 40);
+    if (typeof saveDB === 'function') saveDB();
+    if (typeof renderAll === 'function') renderAll();
+  }
+  openEnqueteFromCockpit(target.id, null);
+}
+
+function computeSosaCardStatus(p) {
+  if (!p) {
+    return { code: 'NEW', label: 'Nouveau', cssClass: 'is-new' };
+  }
+  if (p.isDeadEnd) {
+    return { code: 'DEADEND', label: 'Impasse', cssClass: 'is-deadend' };
+  }
+
+  const evs = Array.isArray(p.events) ? p.events : [];
+  const pDocs = Array.isArray(p.documents) ? p.documents : [];
+  const linkedSources = (typeof db !== 'undefined' && Array.isArray(db.sources))
+    ? db.sources.filter(s => Array.isArray(s.personIds) && s.personIds.includes(p.id))
+    : [];
+
+  const eventHasDoc = (ev) => {
+    if (!ev) return false;
+    if (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) return true;
+    if (Array.isArray(ev.sources) && ev.sources.length > 0) return true;
+    if (ev.source && String(ev.source).trim()) return true;
+    if (ev.mediaUrl && String(ev.mediaUrl).trim()) return true;
+    return false;
+  };
+
+  const eventIsVerified = (ev) => {
+    if (!ev) return false;
+    const hasData = !!((ev.date && String(ev.date).trim()) || (ev.place && String(ev.place).trim()) || ev.year);
+    if (!hasData) return false;
+    const verifiedFlag = ev.proof === 'DIRECT' || ev.proof === 'PROVEN' || ev.gpsVerdict === 'PROVEN';
+    const hasDoc = eventHasDoc(ev) || pDocs.some(d => d && d.status !== 'REJECTED' && d.status !== 'DISCARDED') || linkedSources.length > 0;
+    return verifiedFlag && hasDoc;
+  };
+
+  let totalDocs = pDocs.filter(d => d && d.status !== 'REJECTED' && d.status !== 'DISCARDED').length + linkedSources.length;
+  evs.forEach(ev => {
+    if (Array.isArray(ev.sourceFiles)) totalDocs += ev.sourceFiles.length;
+    if (Array.isArray(ev.sources)) totalDocs += ev.sources.length;
+    if (ev.mediaUrl && String(ev.mediaUrl).trim()) totalDocs += 1;
+  });
+
+  const hasInfo = evs.some(ev => (ev.date && String(ev.date).trim()) || (ev.place && String(ev.place).trim()) || ev.year)
+    || !!((p.occupation || '').trim())
+    || !!((p.notes || '').trim());
+
+  const birthEv = evs.find(e => e.type === 'Naissance');
+  const marriageEv = evs.find(e => e.type === 'Mariage');
+  const deathEv = evs.find(e => e.type === 'Décès');
+
+  const birthOk = eventIsVerified(birthEv);
+  const marriageOk = eventIsVerified(marriageEv);
+  const deathOk = eventIsVerified(deathEv);
+
+  // Vérifié : Naissance + Mariage + Décès prouvés par documents vérifiés (ou Vivant validé -> dispense de Décès)
+  if (p.isLiving) {
+    const hasSpouse = Array.isArray(p.spouseIds) && p.spouseIds.length > 0;
+    if (birthOk && (!hasSpouse || marriageOk || !marriageEv)) {
+      return { code: 'VERIFIED', label: 'Vérifié', cssClass: 'is-verified' };
+    }
+  } else if (birthOk && marriageOk && deathOk) {
+    return { code: 'VERIFIED', label: 'Vérifié', cssClass: 'is-verified' };
+  }
+
+  if (hasInfo && totalDocs > 0) {
+    return { code: 'PROGRESS', label: 'En cours', cssClass: 'is-progress' };
+  }
+  if (hasInfo && totalDocs === 0) {
+    return { code: 'UNSOURCED', label: 'Sans source', cssClass: 'is-unsourced' };
+  }
+  return { code: 'NEW', label: 'Nouveau', cssClass: 'is-new' };
+}
+
+function renderEnqueteCrossCheck(person) {
+  const card = document.getElementById('enquete-cross-check-card');
+  if (!card) return;
+  if (!person) {
+    card.classList.add('hidden');
+    card.innerHTML = '';
+    return;
+  }
+
+  const ACT_LABELS = {
+    birth: 'Naissance',
+    marriage: 'Mariage',
+    death: 'Décès',
+    other: 'Autre'
+  };
+
+  // Helpers de parsing et comparaison tolérante (orthographe historique & légères approximations d'âge/date)
+  const parseComparableDate = (rawDate, fallbackYear) => {
+    const s = String(rawDate || '').trim();
+    if (!s && !fallbackYear) return { year: null, sortKey: null };
+    const p = s ? parseEnqueteDateInput(s) : { storedDate: '', year: undefined };
+    const year = p.year || (fallbackYear ? parseInt(fallbackYear, 10) : null) || null;
+    if (!year) return { year: null, sortKey: null };
+    const iso = String(p.storedDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    const sortKey = iso
+      ? parseInt(`${iso[1]}${iso[2]}${iso[3]}`, 10)
+      : (year * 10000);
+    return { year, sortKey };
+  };
+
+  const normRawTxt = (s) => String(s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’\-]/g, ' ')
+    .replace(/\b(le|la|les|de|du|des|d|l|sur|en|sous|aux|au)\b/g, ' ')
+    .replace(/[^a-z0-9]/g, '');
+
+  const frenchPhoneticKey = (s) => {
+    let t = String(s || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/['’\-]/g, ' ')
+      .replace(/\b(le|la|les|de|du|des|d|l)\b/g, ' ')
+      .replace(/[^a-z0-9]/g, '');
+    if (!t) return '';
+    t = t
+      .replace(/œ/g, 'oe')
+      .replace(/æ/g, 'ae')
+      .replace(/ç/g, 's')
+      .replace(/ph/g, 'f')
+      .replace(/th/g, 't')
+      .replace(/y/g, 'i')
+      .replace(/eau/g, 'o')
+      .replace(/au/g, 'o')
+      .replace(/ei/g, 'e')
+      .replace(/ai/g, 'e')
+      .replace(/qu/g, 'k')
+      .replace(/gu(?=[ei])/g, 'g')
+      .replace(/c(?=[ei])/g, 's')
+      .replace(/[cqk]/g, 'k')
+      .replace(/z/g, 's')
+      .replace(/h/g, '')
+      .replace(/([a-z])\1+/g, '$1');
+    // Lettres finales souvent muettes en français ancien (ex: Boulanger/Boulangé, Morault/Moreau, Le Breton/Lebreton)
+    if (t.length > 3) t = t.replace(/[tsdxg]$/, '');
+    return t;
+  };
+
+  const levenshteinSim = (s1, s2) => {
+    if (!s1 || !s2) return 0;
+    if (s1 === s2) return 1;
+    const m = s1.length, n = s2.length;
+    const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+    for (let i = 0; i <= m; i++) dp[i][0] = i;
+    for (let j = 0; j <= n; j++) dp[0][j] = j;
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        dp[i][j] = Math.min(
+          dp[i - 1][j] + 1,
+          dp[i][j - 1] + 1,
+          dp[i - 1][j - 1] + (s1[i - 1] === s2[j - 1] ? 0 : 1)
+        );
+      }
+    }
+    return 1 - (dp[m][n] / Math.max(m, n));
+  };
+
+  const tokenizeParts = (s) => String(s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[\s,'’\-]+/)
+    .filter(w => w && !['le', 'la', 'les', 'de', 'du', 'des', 'd', 'l'].includes(w));
+
+  const nameMatchLevel = (a, b, isFirstName = false) => {
+    const r1 = normRawTxt(a), r2 = normRawTxt(b);
+    if (!r1 || !r2) return null;
+    const p1 = frenchPhoneticKey(a), p2 = frenchPhoneticKey(b);
+    if (r1 === r2 || (p1 && p1 === p2)) return 'exact';
+
+    if (isFirstName) {
+      const toks1 = tokenizeParts(a), toks2 = tokenizeParts(b);
+      if (toks1.length && toks2.length) {
+        const set1 = toks1.map(frenchPhoneticKey);
+        const set2 = toks2.map(frenchPhoneticKey);
+        const shorter = set1.length <= set2.length ? set1 : set2;
+        const longer = set1.length <= set2.length ? set2 : set1;
+        if (shorter.every(t => longer.some(l => l === t || levenshteinSim(t, l) >= 0.8))) {
+          return 'variant';
+        }
+      }
+    }
+
+    const sim = Math.max(levenshteinSim(r1, r2), levenshteinSim(p1, p2));
+    if (sim >= 0.78) return 'variant';
+    if (sim >= 0.58) return 'warn';
+    return 'err';
+  };
+
+  const parseAgeNum = (raw) => {
+    const m = String(raw || '').match(/(\d{1,3})/);
+    if (!m) return null;
+    const n = parseInt(m[1], 10);
+    return (n >= 0 && n <= 120) ? n : null;
+  };
+
+  // Récupérer les données combinées (brouillon en quarantaine prioritaire, sinon événement officiel) pour chaque acte
+  const getActData = (key) => {
+    const draft = (typeof getEnqueteDraft === 'function' ? getEnqueteDraft(person, key) : null);
+    const official = (typeof findEnqueteEvent === 'function' ? findEnqueteEvent(person, key) : null);
+    const src = draft || official;
+    if (!src) return null;
+    const ext = src.extraction || {};
+    const dt = parseComparableDate(src.date, src.year);
+    const actDt = parseComparableDate(ext.actDate, null);
+    const hasAny = !!(dt.year || src.date || src.place || Object.values(ext).some(v => v && String(v).trim()));
+    if (!hasAny) return null;
+    return {
+      key,
+      label: ACT_LABELS[key] || key,
+      ev: src,
+      ext,
+      date: (src.date || '').trim(),
+      year: dt.year,
+      sortKey: dt.sortKey,
+      actDate: (ext.actDate || '').trim(),
+      actSortKey: actDt.sortKey,
+      place: (src.place || '').trim()
+    };
+  };
+
+  const B = getActData('birth');
+  const M = getActData('marriage');
+  const D = getActData('death');
+  const O = getActData('other');
+  const presentActs = [B, M, D, O].filter(Boolean);
+
+  if (presentActs.length === 0) {
+    card.classList.add('hidden');
+    card.innerHTML = '';
+    return;
+  }
+
+  // Extraire le rôle du conjoint pertinent dans l'acte de mariage (selon sexe ou concordance patronymique)
+  const pickMarriageRole = (ext) => {
+    const gLn = (ext.groomLastName || '').trim();
+    const bLn = (ext.brideLastName || '').trim();
+    if (person.gender === 'F') return 'bride';
+    if (person.gender === 'M') return 'groom';
+    if (person.lastName) {
+      const gLvl = nameMatchLevel(person.lastName, gLn);
+      const bLvl = nameMatchLevel(person.lastName, bLn);
+      if (bLvl && (bLvl === 'exact' || bLvl === 'variant') && gLvl === 'err') return 'bride';
+      if (gLvl && (gLvl === 'exact' || gLvl === 'variant') && bLvl === 'err') return 'groom';
+    }
+    return 'groom';
+  };
+
+  const getPrincipalFromAct = (act) => {
+    if (!act) return null;
+    const e = act.ext || {};
+    if (act.key === 'marriage') {
+      const role = pickMarriageRole(e);
+      const isBride = role === 'bride';
+      const ln = (isBride ? e.brideLastName : e.groomLastName) || '';
+      const fn = (isBride ? e.brideFirstName : e.groomFirstName) || '';
+      const rawBd = (isBride ? e.brideBirthDate : e.groomBirthDate) || '';
+      const bd = parseComparableDate(rawBd, null);
+      return {
+        act,
+        lastName: String(ln).trim(),
+        firstName: String(fn).trim(),
+        fullName: [fn, ln].map(x => String(x || '').trim()).filter(Boolean).join(' '),
+        birthDate: String(rawBd).trim(),
+        birthYear: bd.year,
+        age: parseAgeNum(isBride ? e.brideAge : e.groomAge),
+        birthPlace: String((isBride ? e.brideBirthPlace : e.groomBirthPlace) || '').trim(),
+        fatherLn: String((isBride ? (e.brideFatherLastName || e.brideFatherName) : e.fatherLastName) || '').trim(),
+        fatherFn: String((isBride ? e.brideFatherFirstName : e.fatherFirstName) || '').trim(),
+        fatherAge: parseAgeNum(isBride ? e.brideFatherAge : e.fatherAge),
+        fatherBirthYear: parseComparableDate(isBride ? e.brideFatherBirthDate : e.fatherBirthDate, null).year,
+        fatherAlive: String((isBride ? e.brideFatherAliveChoice : e.fatherAliveChoice) || '').trim().toLowerCase(),
+        motherLn: String((isBride ? (e.brideMotherLastName || e.brideMotherName) : e.motherLastName) || '').trim(),
+        motherFn: String((isBride ? e.brideMotherFirstName : e.motherFirstName) || '').trim(),
+        motherAge: parseAgeNum(isBride ? e.brideMotherAge : e.motherAge),
+        motherBirthYear: parseComparableDate(isBride ? e.brideMotherBirthDate : e.motherBirthDate, null).year,
+        motherAlive: String((isBride ? e.brideMotherAliveChoice : e.motherAliveChoice) || '').trim().toLowerCase()
+      };
+    }
+
+    const ln = e.subjectLastName || '';
+    const fn = e.subjectFirstName || '';
+    const rawBd = act.key === 'birth'
+      ? act.date
+      : (act.key === 'death' ? (e.deceasedBirthDate || '') : (e.subjectBirthDate || ''));
+    const bd = parseComparableDate(rawBd, act.key === 'birth' ? act.year : null);
+    const ageVal = act.key === 'death'
+      ? parseAgeNum(e.ageAtDeath)
+      : (act.key === 'other' ? parseAgeNum(e.subjectAge) : null);
+
+    return {
+      act,
+      lastName: String(ln).trim(),
+      firstName: String(fn).trim(),
+      fullName: [fn, ln].map(x => String(x || '').trim()).filter(Boolean).join(' '),
+      birthDate: String(rawBd).trim(),
+      birthYear: bd.year,
+      age: ageVal,
+      birthPlace: String(act.key === 'birth' ? act.place : (e.deceasedBirthPlace || e.subjectBirthPlace || '')).trim(),
+      fatherLn: String(e.fatherLastName || '').trim(),
+      fatherFn: String(e.fatherFirstName || '').trim(),
+      fatherAge: parseAgeNum(e.fatherAge),
+      fatherBirthYear: parseComparableDate(e.fatherBirthDate, null).year,
+      fatherAlive: String(e.fatherAliveChoice || '').trim().toLowerCase(),
+      motherLn: String(e.motherLastName || '').trim(),
+      motherFn: String(e.motherFirstName || '').trim(),
+      motherAge: parseAgeNum(e.motherAge),
+      motherBirthYear: parseComparableDate(e.motherBirthDate, null).year,
+      motherAlive: String(e.motherAliveChoice || '').trim().toLowerCase()
+    };
+  };
+
+  const principals = presentActs.map(getPrincipalFromAct).filter(Boolean);
+  const checks = [];
+  const addCheck = (level, text) => checks.push({ level, text });
+
+  // ---------------------------------------------------------------------------
+  // 1. IDENTITÉ DE LA PERSONNE PRINCIPALE (Nom & Prénom) ENTRE TOUS LES ACTES
+  // ---------------------------------------------------------------------------
+  const pFullFiche = [person.firstName, person.lastName].map(x => String(x || '').trim()).filter(Boolean).join(' ');
+  const compareSubjectField = (fieldLabel, getter, isFirstName) => {
+    const entries = principals
+      .map(pr => ({ label: pr.act.label, val: getter(pr) }))
+      .filter(x => x.val);
+    if (entries.length === 0) return;
+
+    // Comparer avec la fiche de la personne si renseignée (même s'il n'y a qu'1 acte)
+    const ficheVal = isFirstName ? String(person.firstName || '').trim() : String(person.lastName || '').trim();
+    if (ficheVal) {
+      entries.forEach(en => {
+        const lvl = nameMatchLevel(ficheVal, en.val, isFirstName);
+        if (lvl === 'err') {
+          addCheck('err', `${fieldLabel} différent de la fiche : « ${en.val} » (${en.label}) ≠ « ${ficheVal} » (Fiche). Vérifiez le scan.`);
+        } else if (lvl === 'warn') {
+          addCheck('warn', `Écart orthographique sur ${fieldLabel.toLowerCase()} : « ${en.val} » (${en.label}) vs « ${ficheVal} » (Fiche).`);
+        }
+      });
+    }
+
+    if (entries.length >= 2) {
+      let worst = 'exact';
+      let worstPair = [entries[0], entries[1]];
+      const rank = { exact: 0, variant: 1, warn: 2, err: 3 };
+      for (let i = 0; i < entries.length; i++) {
+        for (let j = i + 1; j < entries.length; j++) {
+          const lvl = nameMatchLevel(entries[i].val, entries[j].val, isFirstName) || 'exact';
+          if (rank[lvl] > rank[worst]) {
+            worst = lvl;
+            worstPair = [entries[i], entries[j]];
+          }
+        }
+      }
+      if (worst === 'exact') {
+        addCheck('ok', `${fieldLabel} concordant entre ${entries.map(e => e.label).join(', ')} (${entries[0].val}).`);
+      } else if (worst === 'variant') {
+        addCheck('ok', `${fieldLabel} compatible (variante d'époque) : « ${worstPair[0].val} » (${worstPair[0].label}) ≈ « ${worstPair[1].val} » (${worstPair[1].label}).`);
+      } else if (worst === 'warn') {
+        addCheck('warn', `Orthographe atypique de ${fieldLabel.toLowerCase()} entre actes : « ${worstPair[0].val} » (${worstPair[0].label}) vs « ${worstPair[1].val} » (${worstPair[1].label}).`);
+      } else {
+        addCheck('err', `Conflit d'identité (${fieldLabel.toLowerCase()}) : « ${worstPair[0].val} » (${worstPair[0].label}) ≠ « ${worstPair[1].val} » (${worstPair[1].label}).`);
+      }
+    }
+  };
+
+  compareSubjectField('Nom du sujet', pr => pr.lastName, false);
+  compareSubjectField('Prénom du sujet', pr => pr.firstName, true);
+  if (principals.length === 1 && pFullFiche && !principals[0].lastName && !principals[0].firstName) {
+    // Aucun nom extrait sur l'acte unique : pas d'erreur bloquante
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. ORDRE CHRONOLOGIQUE DE LA VIE (Naissance -> Autre / Mariage -> Décès)
+  // ---------------------------------------------------------------------------
+  const isBeforeStrict = (aDt, bDt) => {
+    if (!aDt || !bDt || !aDt.sortKey || !bDt.sortKey) return false;
+    if (aDt.year !== bDt.year) return aDt.year < bDt.year;
+    if ((aDt.sortKey % 10000) > 0 && (bDt.sortKey % 10000) > 0) return aDt.sortKey < bDt.sortKey;
+    return false;
+  };
+
+  if (B && B.sortKey && O && O.sortKey) {
+    if (isBeforeStrict(O, B)) {
+      addCheck('err', `Ordre chronologique impossible : acte Autre (${O.date || O.year}) antérieur à la Naissance (${B.date || B.year}).`);
+    } else {
+      addCheck('ok', `Ordre Naissance (${B.year}) → Autre (${O.year}) respecté.`);
+    }
+  }
+  if (B && B.sortKey && M && M.sortKey) {
+    const ageAtM = M.year - B.year;
+    if (isBeforeStrict(M, B)) {
+      addCheck('err', `Ordre chronologique impossible : Mariage (${M.date || M.year}) antérieur à la Naissance (${B.date || B.year}).`);
+    } else if (ageAtM < 12) {
+      addCheck('err', `Chronologie impossible : Mariage (${M.year}) à seulement ${ageAtM} ans après la Naissance (${B.year}).`);
+    } else if (ageAtM < 15) {
+      addCheck('warn', `Mariage très précoce (${ageAtM} ans entre ${B.year} et ${M.year}) — vérifiez s'il n'y a pas d'homonyme ou dispense.`);
+    } else {
+      addCheck('ok', `Ordre Naissance (${B.year}) → Mariage (${M.year}) cohérent (${ageAtM} ans).`);
+    }
+  }
+  if (M && M.sortKey && D && D.sortKey) {
+    if (isBeforeStrict(D, M)) {
+      addCheck('err', `Ordre chronologique impossible : Décès (${D.date || D.year}) antérieur au Mariage (${M.date || M.year}).`);
+    } else {
+      addCheck('ok', `Ordre Mariage (${M.year}) → Décès (${D.year}) cohérent.`);
+    }
+  }
+  if (O && O.sortKey && D && D.sortKey) {
+    if (isBeforeStrict(D, O)) {
+      addCheck('warn', `Acte Autre (${O.date || O.year}) postérieur au Décès (${D.date || D.year}) — vérifiez s'il s'agit d'une succession/inventaire après décès.`);
+    } else {
+      addCheck('ok', `Ordre Autre (${O.year}) → Décès (${D.year}) cohérent.`);
+    }
+  }
+  if (B && B.sortKey && D && D.sortKey) {
+    const lifespan = D.year - B.year;
+    if (isBeforeStrict(D, B)) {
+      addCheck('err', `Ordre chronologique impossible : Décès (${D.date || D.year}) antérieur à la Naissance (${B.date || B.year}).`);
+    } else if (lifespan > 112) {
+      addCheck('warn', `Durée de vie inhabituelle : ${lifespan} ans (${B.year}–${D.year}), vérifiez s'il n'y a pas d'homonyme.`);
+    } else {
+      addCheck('ok', `Ordre Naissance (${B.year}) → Décès (${D.year}) cohérent (${lifespan} ans).`);
+    }
+  }
+
+  // Cohérence interne de dates dans chaque acte (actDate >= eventDate, baptême >= naissance, inhumation >= décès)
+  presentActs.forEach(a => {
+    if (a.actSortKey && a.sortKey && isBeforeStrict({ year: Math.floor(a.actSortKey / 10000), sortKey: a.actSortKey }, a)) {
+      addCheck('err', `Date de rédaction (${a.actDate}) antérieure à la date de l'événement (${a.date || a.year}) dans l'acte de ${a.label}.`);
+    }
+    if (a.key === 'birth' && a.ext.baptismDate && a.sortKey) {
+      const bap = parseComparableDate(a.ext.baptismDate, null);
+      if (bap.sortKey && isBeforeStrict(bap, a)) {
+        addCheck('err', `Baptême (${a.ext.baptismDate}) antérieur à la naissance (${a.date || a.year}).`);
+      }
+    }
+    if (a.key === 'death' && a.ext.burialDate && a.sortKey) {
+      const bur = parseComparableDate(a.ext.burialDate, null);
+      if (bur.sortKey && isBeforeStrict(bur, a)) {
+        addCheck('err', `Inhumation (${a.ext.burialDate}) antérieure au décès (${a.date || a.year}).`);
+      }
+    }
+  });
+
+  if (person.isLiving && D) {
+    addCheck('err', `Incohérence : la fiche est marquée « Vivant » alors qu'un acte de Décès (${D.date || D.year || 'renseigné'}) est présent.`);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. DATE DE NAISSANCE & ÂGES DÉCLARÉS DE LA PERSONNE PRINCIPALE (TOUS ACTES)
+  // ---------------------------------------------------------------------------
+  const birthYearCandidates = [];
+  principals.forEach(pr => {
+    if (pr.birthYear) {
+      birthYearCandidates.push({
+        label: pr.act.label,
+        year: pr.birthYear,
+        kind: pr.act.key === 'birth' ? 'Acte de naissance' : `Date citée (${pr.act.label})`
+      });
+    }
+    if (pr.age !== null && pr.act.year && pr.act.key !== 'birth') {
+      birthYearCandidates.push({
+        label: pr.act.label,
+        year: pr.act.year - pr.age,
+        kind: `Âge ${pr.age} ans en ${pr.act.year} (${pr.act.label})`
+      });
+    }
+  });
+
+  if (birthYearCandidates.length >= 2) {
+    const refBirth = (B && B.year)
+      ? { label: 'Naissance', year: B.year, kind: `Naissance (${B.year})` }
+      : birthYearCandidates[0];
+    let worstDiff = 0;
+    let worstItem = null;
+    birthYearCandidates.forEach(cand => {
+      if (cand === refBirth || (B && B.year && cand.kind === 'Acte de naissance')) return;
+      const diff = Math.abs(cand.year - refBirth.year);
+      if (diff > worstDiff) {
+        worstDiff = diff;
+        worstItem = cand;
+      }
+      if (diff <= 2) {
+        addCheck('ok', `${cand.kind} → né ~${cand.year}, cohérent avec ${refBirth.label} (${refBirth.year}).`);
+      } else if (diff <= 5) {
+        addCheck('warn', `Écart d'âge léger : ${cand.kind} (né ~${cand.year}) vs ${refBirth.label} (${refBirth.year}, écart ${diff} ans).`);
+      } else {
+        addCheck('err', `Conflit d'âge/naissance : ${cand.kind} (né ~${cand.year}) ≠ ${refBirth.label} (${refBirth.year}, écart ${diff} ans).`);
+      }
+    });
+    if (worstItem === null && birthYearCandidates.length >= 2) {
+      addCheck('ok', `Dates/âges de naissance concordants (~${refBirth.year}).`);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4. PARENTS (NOM, PRÉNOM, ÂGE, ANNÉE DE NAISSANCE & VIVANT/DÉCÉDÉ)
+  // ---------------------------------------------------------------------------
+  const checkParentAcrossActs = (roleLabel, isFather) => {
+    const entries = principals.map(pr => {
+      const ln = isFather ? pr.fatherLn : pr.motherLn;
+      const fn = isFather ? pr.fatherFn : pr.motherFn;
+      const age = isFather ? pr.fatherAge : pr.motherAge;
+      const by = isFather ? pr.fatherBirthYear : pr.motherBirthYear;
+      const alive = isFather ? pr.fatherAlive : pr.motherAlive;
+      const estBirth = by || ((age !== null && pr.act.year) ? (pr.act.year - age) : null);
+      return {
+        label: pr.act.label,
+        sortKey: pr.act.sortKey,
+        year: pr.act.year,
+        ln,
+        fn,
+        full: [fn, ln].filter(Boolean).join(' ').trim(),
+        age,
+        estBirth,
+        alive
+      };
+    });
+
+    // 4a. Nom & Prénom du parent entre actes
+    const named = entries.filter(e => e.full);
+    if (named.length >= 2) {
+      let worst = 'exact';
+      let worstPair = [named[0], named[1]];
+      const rank = { exact: 0, variant: 1, warn: 2, err: 3 };
+      for (let i = 0; i < named.length; i++) {
+        for (let j = i + 1; j < named.length; j++) {
+          const e1 = named[i], e2 = named[j];
+          let lvl = 'exact';
+          if (e1.ln && e2.ln && e1.fn && e2.fn) {
+            const l1 = nameMatchLevel(e1.ln, e2.ln, false) || 'exact';
+            const l2 = nameMatchLevel(e1.fn, e2.fn, true) || 'exact';
+            lvl = rank[l1] >= rank[l2] ? l1 : l2;
+          } else {
+            lvl = nameMatchLevel(e1.full, e2.full, true) || 'exact';
+          }
+          if (rank[lvl] > rank[worst]) {
+            worst = lvl;
+            worstPair = [e1, e2];
+          }
+        }
+      }
+      if (worst === 'exact') {
+        addCheck('ok', `${roleLabel} concordant entre ${named.map(e => e.label).join(', ')} (${named[0].full}).`);
+      } else if (worst === 'variant') {
+        addCheck('ok', `${roleLabel} compatible (variante d'époque) : « ${worstPair[0].full} » (${worstPair[0].label}) ≈ « ${worstPair[1].full} » (${worstPair[1].label}).`);
+      } else if (worst === 'warn') {
+        addCheck('warn', `Variante orthographique pour ${roleLabel.toLowerCase()} : « ${worstPair[0].full} » (${worstPair[0].label}) vs « ${worstPair[1].full} » (${worstPair[1].label}).`);
+      } else {
+        addCheck('err', `Conflit sur ${roleLabel.toLowerCase()} : « ${worstPair[0].full} » (${worstPair[0].label}) ≠ « ${worstPair[1].full} » (${worstPair[1].label}).`);
+      }
+    }
+
+    // 4b. Âge / année de naissance du parent (cohérence entre actes + plausibilité biologique)
+    const aged = entries.filter(e => e.estBirth !== null);
+    if (aged.length >= 2) {
+      let maxDiff = 0;
+      let pair = [aged[0], aged[1]];
+      for (let i = 0; i < aged.length; i++) {
+        for (let j = i + 1; j < aged.length; j++) {
+          const d = Math.abs(aged[i].estBirth - aged[j].estBirth);
+          if (d > maxDiff) {
+            maxDiff = d;
+            pair = [aged[i], aged[j]];
+          }
+        }
+      }
+      if (maxDiff <= 3) {
+        addCheck('ok', `Âge de ${roleLabel.toLowerCase()} cohérent (né ~${aged[0].estBirth}, écart ${maxDiff} an${maxDiff > 1 ? 's' : ''}).`);
+      } else if (maxDiff <= 6) {
+        addCheck('warn', `Écart d'âge sur ${roleLabel.toLowerCase()} : né ~${pair[0].estBirth} (${pair[0].label}) vs ~${pair[1].estBirth} (${pair[1].label}, écart ${maxDiff} ans).`);
+      } else {
+        addCheck('err', `Conflit d'âge sur ${roleLabel.toLowerCase()} : né ~${pair[0].estBirth} (${pair[0].label}) ≠ ~${pair[1].estBirth} (${pair[1].label}, écart ${maxDiff} ans).`);
+      }
+    }
+
+    const subjBirthY = (B && B.year) || (birthYearCandidates[0] && birthYearCandidates[0].year) || null;
+    if (subjBirthY && aged.length >= 1) {
+      const parentBirthAvg = Math.round(aged.reduce((s, e) => s + e.estBirth, 0) / aged.length);
+      const ageAtChildBirth = subjBirthY - parentBirthAvg;
+      if (isFather) {
+        if (ageAtChildBirth < 14 || ageAtChildBirth > 80) {
+          addCheck('err', `Âge biologiquement suspect pour le père à la naissance de l'enfant (${ageAtChildBirth} ans).`);
+        } else if (ageAtChildBirth < 16 || ageAtChildBirth > 68) {
+          addCheck('warn', `Âge inhabituel du père à la naissance de l'enfant (${ageAtChildBirth} ans) — à confirmer.`);
+        }
+      } else {
+        if (ageAtChildBirth < 13 || ageAtChildBirth > 55) {
+          addCheck('err', `Âge biologiquement impossible pour la mère à la naissance de l'enfant (${ageAtChildBirth} ans).`);
+        } else if (ageAtChildBirth < 15 || ageAtChildBirth > 49) {
+          addCheck('warn', `Âge inhabituel de la mère à la naissance de l'enfant (${ageAtChildBirth} ans) — à confirmer.`);
+        }
+      }
+    }
+
+    // 4c. Statut Vivant / Décédé du parent au fil du temps
+    const withStatus = entries.filter(e => e.sortKey && (e.alive === 'alive' || e.alive === 'deceased')).sort((a, b) => a.sortKey - b.sortKey);
+    for (let i = 0; i < withStatus.length; i++) {
+      for (let j = i + 1; j < withStatus.length; j++) {
+        if (withStatus[i].alive === 'deceased' && withStatus[j].alive === 'alive' && isBeforeStrict({ year: withStatus[i].year, sortKey: withStatus[i].sortKey }, { year: withStatus[j].year, sortKey: withStatus[j].sortKey })) {
+          addCheck('err', `Incohérence sur ${roleLabel.toLowerCase()} : indiqué décédé(e) dans ${withStatus[i].label} (${withStatus[i].year}), puis vivant(e) dans ${withStatus[j].label} (${withStatus[j].year}).`);
+        }
+      }
+    }
+  };
+
+  checkParentAcrossActs('Le père', true);
+  checkParentAcrossActs('La mère', false);
+
+  // ---------------------------------------------------------------------------
+  // 5. LIEU DE NAISSANCE (Acte de Naissance vs rappelé dans Mariage / Décès)
+  // ---------------------------------------------------------------------------
+  if (B && B.place) {
+    principals.filter(pr => pr.act.key !== 'birth' && pr.birthPlace).forEach(pr => {
+      const lvl = nameMatchLevel(B.place, pr.birthPlace, false);
+      if (lvl === 'exact' || lvl === 'variant') {
+        addCheck('ok', `Lieu de naissance concordant (${B.place} · confirmé au ${pr.act.label}).`);
+      } else if (lvl === 'warn') {
+        addCheck('warn', `Variante sur le lieu de naissance : « ${B.place} » (Naissance) vs « ${pr.birthPlace} » (${pr.act.label}).`);
+      } else {
+        addCheck('err', `Lieu de naissance différent : « ${B.place} » (Naissance) ≠ « ${pr.birthPlace} » (${pr.act.label}).`);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. CONJOINT (Mariage vs Décès)
+  // ---------------------------------------------------------------------------
+  if (M && D && D.ext.deceasedSpouseName) {
+    const mSpouse = pickMarriageRole(M.ext) === 'bride'
+      ? [M.ext.groomFirstName, M.ext.groomLastName].filter(Boolean).join(' ').trim()
+      : [M.ext.brideFirstName, M.ext.brideLastName].filter(Boolean).join(' ').trim();
+    if (mSpouse) {
+      const lvl = nameMatchLevel(mSpouse, D.ext.deceasedSpouseName, true);
+      if (lvl === 'exact' || lvl === 'variant') {
+        addCheck('ok', `Conjoint concordant entre Mariage et Décès (${mSpouse}).`);
+      } else {
+        addCheck('warn', `Conjoint différent : « ${mSpouse} » (Mariage) vs « ${D.ext.deceasedSpouseName} » (Décès — remariage possible).`);
+      }
+    }
+  }
+
+  const errCount = checks.filter(c => c.level === 'err').length;
+  const warnCount = checks.filter(c => c.level === 'warn').length;
+
+  // Afficher la carte dès qu'au moins 2 actes existent OU dès qu'une anomalie est détectée sur un acte
+  if ((presentActs.length < 2 && errCount === 0 && warnCount === 0) || !checks.length) {
+    card.classList.add('hidden');
+    card.innerHTML = '';
+    return;
+  }
+
+  const pillCls = errCount > 0 ? 'is-err' : (warnCount > 0 ? 'is-warn' : 'is-ok');
+  const pillLabel = errCount > 0
+    ? `${errCount} conflit${errCount > 1 ? 's' : ''}`
+    : (warnCount > 0 ? `${warnCount} point${warnCount > 1 ? 's' : ''} à vérifier` : 'Cohérent');
+
+  // Afficher les conflits et alertes en premier
+  const order = { err: 0, warn: 1, ok: 2 };
+  checks.sort((a, b) => order[a.level] - order[b.level]);
+
+  const icoMap = { ok: '✓', warn: '!', err: '✕' };
+  card.innerHTML = `
+    <div class="enquete-crosscheck-header">
+      <span class="enquete-crosscheck-title">Cohérence inter-actes (${presentActs.length} acte${presentActs.length > 1 ? 's' : ''})</span>
+      <span class="enquete-crosscheck-pill ${pillCls}">${pillLabel}</span>
+    </div>
+    <div class="enquete-crosscheck-list">
+      ${checks.map(c => `
+        <div class="enquete-crosscheck-row">
+          <span class="enquete-crosscheck-ico is-${c.level}">${icoMap[c.level]}</span>
+          <span>${escapeHtml(c.text)}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+  card.classList.remove('hidden');
+}
+window.renderEnqueteCrossCheck = renderEnqueteCrossCheck;
+
+function renderEnquetePersonFlags(p) {
+  window._enqueteActivePersonId = p ? p.id : null;
+  if (p && document.documentElement) {
+    document.documentElement.classList.remove('desktop-at-root');
+  }
+  const deadBtn = document.getElementById('btn-enquete-flag-deadend');
+  const livBtn = document.getElementById('btn-enquete-flag-living');
+  const isDeadEnd = !!(p && p.isDeadEnd);
+  const isLiving = !!(p && p.isLiving);
+  if (deadBtn) {
+    deadBtn.classList.toggle('is-active', isDeadEnd);
+    deadBtn.setAttribute('aria-pressed', isDeadEnd ? 'true' : 'false');
+  }
+  if (livBtn) {
+    livBtn.classList.toggle('is-active', isLiving);
+    livBtn.setAttribute('aria-pressed', isLiving ? 'true' : 'false');
+  }
+}
+
+function toggleEnquetePersonFlag(flagType) {
+  const pid = window._enqueteActivePersonId || (typeof db !== 'undefined' ? db.selectedPersonId : null);
+  if (!pid || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+  const p = db.people.find(x => x.id === pid);
+  if (!p) return;
+
+  if (flagType === 'deadend') {
+    p.isDeadEnd = !p.isDeadEnd;
+    if (typeof showToast === 'function') {
+      showToast(p.isDeadEnd ? 'Fiche marquée en impasse' : 'Statut impasse retiré');
+    }
+  } else if (flagType === 'living') {
+    p.isLiving = !p.isLiving;
+    if (typeof showToast === 'function') {
+      showToast(p.isLiving ? 'Personne validée comme vivante' : 'Statut vivant retiré');
+    }
+  }
+
+  renderEnquetePersonFlags(p);
+  if (typeof saveDB === 'function') saveDB();
+  if (typeof renderDashboardView === 'function') renderDashboardView();
+}
+
+window.computeSosaCardStatus = computeSosaCardStatus;
+window.renderEnquetePersonFlags = renderEnquetePersonFlags;
+window.toggleEnquetePersonFlag = toggleEnquetePersonFlag;
+
+function renderCockpitSosaCarousel(people, sosaMap, esc) {
+  const carousel = document.getElementById('cockpit-sosa-carousel');
+  if (!carousel) return;
+
+  const bySosa = new Map();
+  let maxKnown = 1;
+  people.forEach(p => {
+    const s = Number(sosaMap.get(p.id) || p.sosa || 0);
+    if (s >= 1) {
+      bySosa.set(s, p);
+      if (s > maxKnown) maxKnown = s;
+    }
+  });
+
+  const maxSlot = Math.max(31, Math.min(63, maxKnown * 2 + 1));
+
+  // Trouver le prochain Sosa à travailler mécaniquement (le plus petit non vérifié et non impasse)
+  let focusSosa = 1;
+  for (let s = 1; s <= maxSlot; s++) {
+    const p = bySosa.get(s);
+    if (!p) {
+      focusSosa = s;
+      break;
+    }
+    const st = computeSosaCardStatus(p);
+    if (st.code !== 'VERIFIED' && st.code !== 'DEADEND') {
+      focusSosa = s;
+      break;
+    }
+  }
+
+  const tilesHtml = [];
+  for (let s = 1; s <= maxSlot; s++) {
+    const p = bySosa.get(s);
+    const fullName = p ? `${p.firstName || ''} ${p.lastName || ''}`.trim() : '';
+    const isKnown = !!fullName;
+    const isCenter = (s === focusSosa);
+    const st = computeSosaCardStatus(p);
+    tilesHtml.push(`
+      <button type="button" data-sosa="${s}" onclick="openSosaFromCarousel(${s})" class="cockpit-sosa-tile ${isKnown ? '' : 'is-missing'} ${isCenter ? 'is-center' : ''}">
+        <div class="cockpit-sosa-body">
+          <span class="cockpit-sosa-num">Sosa ${s}</span>
+          ${isKnown ? `<span class="cockpit-sosa-name">${esc(fullName)}</span>` : ''}
+        </div>
+        <span class="cockpit-sosa-status ${st.cssClass}">${st.label}</span>
+      </button>
+    `);
+  }
+  carousel.innerHTML = tilesHtml.join('');
+
+  const lbl = document.getElementById('cockpit-sosa-target-label');
+  if (lbl) lbl.textContent = `À faire · Sosa ${focusSosa}`;
+
+  // Centrer automatiquement la carte Sosa cible au milieu de la zone visible
+  window._cockpitActiveSosa = String(focusSosa);
+  requestAnimationFrame(() => {
+    const targetTile = carousel.querySelector(`.cockpit-sosa-tile[data-sosa="${focusSosa}"]`);
+    if (targetTile) {
+      const sbW = getCockpitCarouselVisualCenterOffset();
+      const visCenter = sbW + ((carousel.clientWidth - sbW) / 2);
+      const targetLeft = targetTile.offsetLeft + (targetTile.offsetWidth / 2) - visCenter;
+      carousel.scrollTo({ left: Math.max(0, targetLeft), behavior: 'auto' });
+      updateCockpitSosaCenterCard(carousel);
+    }
+  });
+}
+
+function renderEnqueteSmartClue(p) {
+  const card = document.getElementById('enquete-smart-clue-card');
+  if (!card) return;
+  if (!p) {
+    card.classList.add('hidden');
+    card.innerHTML = '';
+    return;
+  }
+
+  const esc = (str) => String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const people = (db && Array.isArray(db.people)) ? db.people : [];
+  const children = people.filter(x => x.fatherId === p.id || x.motherId === p.id);
+  const spouses = people.filter(x => (p.spouseIds || []).includes(x.id));
+  const parents = people.filter(x => x.id === p.fatherId || x.id === p.motherId);
+
+  const getYr = (ev) => {
+    if (!ev) return null;
+    if (ev.year) return Number(ev.year);
+    const m = String(ev.date || '').match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+    return m ? parseInt(m[1], 10) : null;
+  };
+
+  const ownEvents = Array.isArray(p.events) ? p.events : [];
+  const ownBirth = ownEvents.find(e => e.type === 'Naissance');
+  const ownMarr = ownEvents.find(e => e.type === 'Mariage');
+  const ownDeath = ownEvents.find(e => e.type === 'Décès');
+  const ownBirthYr = getYr(ownBirth);
+
+  // 1. Lieu probable (à partir des enfants, conjoint, parents)
+  const placeCounts = new Map();
+  const collectPlaces = (list, weight) => {
+    list.forEach(rel => {
+      (rel.events || []).forEach(ev => {
+        const pl = String(ev.place || '').trim();
+        if (pl) placeCounts.set(pl, (placeCounts.get(pl) || 0) + weight);
+      });
+    });
+  };
+  collectPlaces(children, 3);
+  collectPlaces(spouses, 2);
+  collectPlaces(parents, 2);
+  const topPlace = Array.from(placeCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
+
+  // 2. Années probables (Naissance, Mariage, Décès)
+  const childBirthYears = [];
+  children.forEach(ch => {
+    const b = (ch.events || []).find(e => e.type === 'Naissance');
+    const y = getYr(b);
+    if (y) childBirthYears.push(y);
+  });
+  childBirthYears.sort((a, b) => a - b);
+  const firstChildYr = childBirthYears[0] || null;
+  const lastChildYr = childBirthYears[childBirthYears.length - 1] || null;
+
+  const estBirthYr = ownBirthYr || (firstChildYr ? firstChildYr - 28 : null);
+  const clues = [];
+
+  if (topPlace && !(ownBirth && ownBirth.place)) {
+    clues.push(`<div><strong>Lieu probable :</strong> ${esc(topPlace)} <span class="enquete-clue-muted">(d'après ses proches / enfants)</span></div>`);
+  }
+
+  if (!ownBirthYr && firstChildYr) {
+    clues.push(`<div><strong>Naissance estimée :</strong> vers ${firstChildYr - 28} <span class="enquete-clue-muted">(${firstChildYr - 36}–${firstChildYr - 20}, enfant né en ${firstChildYr})</span></div>`);
+  }
+  if (!getYr(ownMarr) && firstChildYr) {
+    clues.push(`<div><strong>Mariage estimé :</strong> vers ${firstChildYr - 2} <span class="enquete-clue-muted">(${firstChildYr - 5}–${firstChildYr})</span></div>`);
+  }
+  if (!getYr(ownDeath) && (lastChildYr || estBirthYr)) {
+    const afterYr = lastChildYr || (estBirthYr + 30);
+    const aroundYr = estBirthYr ? estBirthYr + 65 : afterYr + 30;
+    clues.push(`<div><strong>Décès probable :</strong> après ${afterYr} <span class="enquete-clue-muted">(vers ${aroundYr})</span></div>`);
+  }
+
+  // 3. Déduction de cote / registre / page à partir des actes des enfants
+  const childCotes = [];
+  children.forEach(ch => {
+    (ch.events || []).forEach(ev => {
+      const ref = String(ev.sources || ev.source || '').trim();
+      if (ref) childCotes.push({ ref, year: getYr(ev), childName: `${ch.firstName || ''} ${ch.lastName || ''}`.trim() });
+    });
+  });
+  if (childCotes.length > 0) {
+    const sample = childCotes[0];
+    const adMatch = sample.ref.match(/AD\s*\d{2,3}/i);
+    const seriesMatch = sample.ref.match(/\b([0-9]?E|BMS|TD|6M|2E)\b/i);
+    const pageMatch = sample.ref.match(/(?:p\.?|page|vue|f°?)\s*(\d+)/i);
+    const parts = [];
+    if (adMatch) parts.push(adMatch[0].toUpperCase());
+    if (seriesMatch) parts.push(`série ${seriesMatch[1].toUpperCase()}`);
+    if (estBirthYr) {
+      const decStart = Math.floor(estBirthYr / 10) * 10;
+      parts.push(`tables décennales ${decStart}–${decStart + 9}`);
+    }
+    if (pageMatch) {
+      parts.push(`acte enfant en p./vue ${pageMatch[1]} → vérifier les registres antérieurs`);
+    }
+    const hintText = parts.length > 0 ? parts.join(' · ') : `Référence enfant : ${sample.ref}`;
+    clues.push(`<div><strong>Piste d'archive :</strong> ${esc(hintText)}</div>`);
+  }
+
+  // 4. Liens directs de recherche externe pré-remplis (matchID, Geneanet, Filae, FamilySearch, MyHeritage)
+  const fn = (p.firstName || '').trim();
+  const ln = (p.lastName || '').trim();
+  const qFull = `${fn} ${ln}`.trim();
+  const enc = encodeURIComponent;
+
+  const searchLinks = [];
+  if (qFull || topPlace) {
+    const matchIdUrl = `https://deces.matchid.io/search?q=${enc(qFull || topPlace)}`;
+    const geneanetUrl = `https://www.geneanet.org/fonds/individus/?nom=${enc(ln)}&prenom=${enc(fn)}${topPlace ? `&place__0__=${enc(topPlace)}` : ''}`;
+    const filaeUrl = `https://www.filae.com/search?ln=${enc(ln)}&fn=${enc(fn)}${topPlace ? `&pl=${enc(topPlace)}` : ''}`;
+    const fsUrl = `https://www.familysearch.org/search/record/results?q.givenName=${enc(fn)}&q.surname=${enc(ln)}${topPlace ? `&q.anyPlace=${enc(topPlace)}` : ''}`;
+    const mhUrl = `https://www.myheritage.fr/research?action=query&formId=master&qname=Name+fn.${enc(fn)}+ln.${enc(ln)}`;
+
+    searchLinks.push(`<a href="${matchIdUrl}" target="_blank" rel="noopener" class="enquete-clue-link-pill">matchID ↗</a>`);
+    searchLinks.push(`<a href="${geneanetUrl}" target="_blank" rel="noopener" class="enquete-clue-link-pill">Geneanet ↗</a>`);
+    searchLinks.push(`<a href="${filaeUrl}" target="_blank" rel="noopener" class="enquete-clue-link-pill">Filae ↗</a>`);
+    searchLinks.push(`<a href="${fsUrl}" target="_blank" rel="noopener" class="enquete-clue-link-pill">FamilySearch ↗</a>`);
+    searchLinks.push(`<a href="${mhUrl}" target="_blank" rel="noopener" class="enquete-clue-link-pill">MyHeritage ↗</a>`);
+  }
+
+  if (clues.length === 0 && searchLinks.length === 0) {
+    card.classList.add('hidden');
+    card.innerHTML = '';
+    return;
+  }
+
+  card.innerHTML = `
+    <div class="enquete-clue-header">
+      <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+      <span>Indices de recherche</span>
+    </div>
+    ${clues.length > 0 ? `<div class="enquete-clue-list">${clues.join('')}</div>` : ''}
+    ${searchLinks.length > 0 ? `<div class="enquete-clue-links">${searchLinks.join('')}</div>` : ''}
+  `;
+  card.classList.remove('hidden');
+  if (window.lucide) {
+    try { lucide.createIcons({ root: card }); } catch (_) {}
+  }
 }
 
 function renderDashboardView() {
@@ -9226,6 +11083,9 @@ function renderDashboardView() {
   };
 
   const chevronSvg = `<span class="cockpit-chevron" aria-hidden="true"><svg width="8" height="13" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5L6.5 6.5L1.5 11.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+
+  // ── 0. CARROUSEL SOSA MÉCANIQUE ─────────────────────────────────────────────
+  renderCockpitSosaCarousel(people, sosaMap, esc);
 
   // ── 1. REPRENDRE ────────────────────────────────────────────────────────────
   const resumeCard = document.getElementById("cockpit-resume-card");
@@ -9568,6 +11428,12 @@ function openPersonFiche(personId, pushToStack = true) {
   const p = db.people.find(x => x.id === personId);
   if (!p) return;
 
+  if (typeof closeSettingsSidebar === 'function') closeSettingsSidebar();
+  if (typeof clearSidebarSearch === 'function') clearSidebarSearch();
+  document.querySelectorAll('#left-sidebar .sb-nav-btn.active').forEach(b => b.classList.remove('active'));
+  const navFiche = document.getElementById('nav-fiche');
+  if (navFiche) navFiche.classList.add('active');
+
   if (pushToStack && activeFichePersonId && activeFichePersonId !== personId) {
     ficheNavStack.push(activeFichePersonId);
   }
@@ -9604,6 +11470,12 @@ function closePersonFiche() {
   if (sheet) {
     sheet.classList.remove('is-open');
     sheet.setAttribute('aria-hidden', 'true');
+  }
+  const navFiche = document.getElementById('nav-fiche');
+  if (navFiche) navFiche.classList.remove('active');
+  if (typeof currentView === 'string') {
+    const curBtn = document.getElementById(`nav-${currentView}`);
+    if (curBtn) curBtn.classList.add('active');
   }
   activeFichePersonId = null;
   ficheNavStack = [];
@@ -10025,11 +11897,17 @@ function openEnqueteFromFiche(personId, actKey) {
 
 function openTreeFromFiche(personId) {
   closePersonFiche();
-  if (typeof selectPerson === 'function') selectPerson(personId);
+  if (personId && typeof db !== 'undefined') {
+    db.selectedPersonId = personId;
+  }
   switchView('tree');
   setTimeout(() => {
-    if (typeof centerTreeOnPerson === 'function') centerTreeOnPerson(personId, true);
-  }, 80);
+    if (personId && typeof centerTreeOnPerson === 'function' && treeNodePositions.has(personId)) {
+      centerTreeOnPerson(personId, true);
+    } else if (typeof recenterOnRoot === 'function') {
+      recenterOnRoot();
+    }
+  }, 90);
 }
 
 function renderPersonFiche() {
@@ -10260,7 +12138,16 @@ function renderPersonFiche() {
     }
   });
 
-  const filteredDocs = allDocs.filter(d => ficheDocFilter === 'ALL' || d.status === ficheDocFilter);
+  const activeNature = (lgFilterState && lgFilterState.fiche && lgFilterState.fiche.nature !== 'ALL')
+    ? lgFilterState.fiche.nature
+    : ficheDocFilter;
+  const activeSort = (lgFilterState && lgFilterState.fiche && lgFilterState.fiche.sort) || 'date';
+  const filteredDocs = allDocs.filter(d => activeNature === 'ALL' || d.status === activeNature);
+  if (activeSort === 'name') {
+    filteredDocs.sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'fr', { sensitivity: 'base' }));
+  } else if (activeSort === 'type') {
+    filteredDocs.sort((a, b) => String(a.category || '').localeCompare(String(b.category || ''), 'fr') || String(a.title || '').localeCompare(String(b.title || ''), 'fr'));
+  }
 
   const statusMeta = {
     PROVEN:    { label: 'Prouvé',     pillCls: 'fiche-pill-green',  iconCls: 'cockpit-icon-green'  },
@@ -10305,9 +12192,12 @@ function renderPersonFiche() {
     const openAction = doc.url
       ? `onclick="openEnqueteDocumentOriginal(event, '${esc(doc.url)}', '${esc(doc.mimeType)}')"`
       : '';
+    const thumbHtml = doc.url
+      ? `<div class="fiche-doc-mini-thumb">${buildRealFileThumbnailHtml(doc.url, doc.mimeType, doc.title, doc.meta || '', true)}</div>`
+      : `<div class="fiche-row-icon ${st.iconCls}"><i data-lucide="file-text"></i></div>`;
     return `
       <div class="fiche-row" ${openAction} style="${doc.url ? 'cursor: pointer;' : ''}">
-        <div class="fiche-row-icon ${st.iconCls}"><i data-lucide="file-text"></i></div>
+        ${thumbHtml}
         <div class="flex-1 min-w-0">
           <div class="flex items-center gap-2 min-w-0">
             <span class="cockpit-row-title truncate">${esc(doc.title)}</span>
@@ -11326,6 +13216,11 @@ function toggleSearchChoice(choice) {
   selectSearchPill(choice);
 }
 
+function isEnqueteEventVerified(ev) {
+  if (!ev) return false;
+  return !!(ev.promotedAt || ev.proof === 'DIRECT');
+}
+
 function computeEventCompletionStatus(ev) {
   if (!ev) return 'gray';
   const hasDate = !!(ev.date && String(ev.date).trim().length > 0) || !!ev.year;
@@ -11338,7 +13233,9 @@ function computeEventCompletionStatus(ev) {
   );
 
   if (!hasDate && !hasPlace && !hasSource) return 'gray';
-  if (hasDate && hasPlace && hasSource) return 'green';
+  // Règle absolue : seul un événement validé et approuvé par le vérificateur peut être vert (Prouvé GPS).
+  // Tout événement issu d'un import GEDCOM (TO_VERIFY / HYPOTHESIS / non promu) reste orange ou rouge jusqu'à validation.
+  if (hasDate && hasPlace && hasSource && isEnqueteEventVerified(ev)) return 'green';
   if (hasDate && hasPlace && !hasSource) return 'red';
   return 'orange';
 }
@@ -11550,7 +13447,9 @@ function getEnqueteWorkingEvent(person, key) {
   if (!person) return null;
   const dKey = getEnqueteDraftKey(person.id, key);
   if (enqueteDrafts[dKey]) return enqueteDrafts[dKey];
-  return findEnqueteEvent(person, key);
+  const existing = findEnqueteEvent(person, key);
+  // Ne jamais injecter un événement GEDCOM non vérifié dans le vérificateur de document
+  return isEnqueteEventVerified(existing) ? existing : null;
 }
 
 function ensureEnqueteDraft(person, key) {
@@ -11558,7 +13457,7 @@ function ensureEnqueteDraft(person, key) {
   const dKey = getEnqueteDraftKey(person.id, key);
   if (!enqueteDrafts[dKey]) {
     const existing = findEnqueteEvent(person, key);
-    if (existing) {
+    if (isEnqueteEventVerified(existing)) {
       enqueteDrafts[dKey] = JSON.parse(JSON.stringify(existing));
     } else {
       enqueteDrafts[dKey] = {
@@ -11724,6 +13623,7 @@ function updateEnqueteDots(person) {
     renderEnqueteDotPopover(person, key);
   });
   if (window.lucide) lucide.createIcons();
+  if (typeof renderEnqueteCrossCheck === 'function') renderEnqueteCrossCheck(person);
   // Synchroniser en temps réel les 3 points colorés dans les listes déroulantes de recherche
   const personInput = document.getElementById('search-person-pill-input');
   const filiationInput = document.getElementById('search-filiation-pill-input');
@@ -11842,11 +13742,20 @@ function updateEnqueteHeaderSwitchBtn(person, key, state, auxMode = 'hidden') {
   }
 
   if (!btn) return;
-  // Boutons "Importer" et "Saisir manuellement" en haut à droite retirés
-  btn.classList.add('hidden');
-  btn.style.display = 'none';
-  btn.onclick = null;
-  btn.innerHTML = '';
+  // Afficher le bouton "+" en haut à droite dès qu'un fichier est déjà inséré (import infini)
+  if (!person || !isOpen || state !== 'add-doc') {
+    btn.classList.add('hidden');
+    btn.style.display = 'none';
+    btn.onclick = null;
+    btn.innerHTML = '';
+    return;
+  }
+  btn.classList.remove('hidden');
+  btn.style.display = 'inline-flex';
+  btn.setAttribute('title', 'Ajouter un ou plusieurs actes');
+  btn.setAttribute('aria-label', 'Ajouter un ou plusieurs actes');
+  btn.onclick = (e) => triggerEnqueteHeaderDocImport(e, key);
+  btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 pointer-events-none"><path d="M5 12h14"/><path d="M12 5v14"/></svg>';
 }
 
 function triggerEnqueteHeaderDocImport(event, key) {
@@ -12031,11 +13940,31 @@ function renderEnqueteBody(person, key) {
         <div class="enquete-prompt-box">
           <textarea id="enquete-pill-ai-prompt-${key}" rows="6" readonly spellcheck="false" onclick="event.stopPropagation(); this.select();" oncopy="markEnquetePillPromptCopied('${key}')" class="enquete-prompt-textarea is-faded">${escapeEnqueteAttr(promptText)}</textarea>
         </div>
-        <div class="flex justify-end">
-          <button type="button" id="enquete-pill-paste-btn-${key}" onclick="copyEnquetePillPrompt(event, '${key}')" class="enquete-primary-cta bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer">
-            <span>Copier le prompt</span>
+        <div class="flex items-center justify-end gap-2 flex-wrap">
+          <button type="button" id="enquete-pill-paste-btn-${key}" onclick="copyEnquetePillPrompt(event, '${key}')" title="Copier le prompt" aria-label="Copier le prompt" class="enquete-copy-icon-btn cursor-pointer">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          </button>
+          <button type="button" id="enquete-pill-google-ai-btn-${key}" onclick="openEnqueteInGoogleAiMode(event, '${key}')" title="Copier le prompt et ouvrir le Mode IA de Google" class="enquete-google-ai-btn cursor-pointer">
+            <span>Google IA</span>
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>
+          </button>
+          <button type="button" id="enquete-pill-local-ai-btn-${key}" onclick="runLocalAiEnqueteExtraction(event, '${key}')" class="enquete-primary-cta bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer">
+            <span>Extraction par IA</span>
           </button>
         </div>
+        <div id="enquete-local-ai-progress-${key}" class="enquete-ai-progress-box hidden">
+          <div class="enquete-ai-progress-top">
+            <span id="enquete-local-ai-stage-${key}" class="enquete-ai-progress-stage">Initialisation…</span>
+            <span id="enquete-local-ai-timer-${key}" class="enquete-ai-progress-timer">0 s</span>
+          </div>
+          <div class="settings-ai-mini-track">
+            <div id="enquete-local-ai-bar-${key}" class="settings-ai-mini-fill" style="width: 4%;"></div>
+          </div>
+        </div>
+        <div id="enquete-local-ai-error-${key}" class="hidden text-[12px] text-[#FF3B30] text-right"></div>
       </div>
     `;
     updateEnqueteHeaderSwitchBtn(person, key, 'to-manual', 'hidden');
@@ -12065,7 +13994,7 @@ function renderEnqueteBody(person, key) {
     return;
   }
 
-  updateEnqueteHeaderSwitchBtn(person, key, locked ? 'hidden' : 'to-import', 'hidden');
+  updateEnqueteHeaderSwitchBtn(person, key, (!locked && hasDocument) ? 'add-doc' : 'hidden', 'hidden');
   if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
   const fanMembers = ev && Array.isArray(ev.fanMembers) ? ev.fanMembers : [];
   const fanVerified = !!(ev && ev.fanVerified);
@@ -12077,38 +14006,31 @@ function renderEnqueteBody(person, key) {
   const isNegSectionOpen = !!enqueteNegSectionOpen[key] || isNegFormOpen;
 
   const peopleList = db.people || [];
-  const fatherObj = person.fatherId ? peopleList.find(x => x.id === person.fatherId) : null;
-  const motherObj = person.motherId ? peopleList.find(x => x.id === person.motherId) : null;
-  const defFather = computeParentExtractionData(person, fatherObj, 'Père');
-  const defMother = computeParentExtractionData(person, motherObj, 'Mère');
   const ext = (ev && ev.extraction) ? ev.extraction : {};
 
-  const fLastName = ext.fatherLastName !== undefined ? ext.fatherLastName : (defFather.lastName || '');
-  const fFirstName = ext.fatherFirstName !== undefined ? ext.fatherFirstName : (defFather.firstName || '');
-  const fBirthDate = ext.fatherBirthDate !== undefined ? ext.fatherBirthDate : (defFather.birthDate || '');
-  const fAge = ext.fatherAge !== undefined ? ext.fatherAge : (defFather.age || '');
-  const fBirthPlace = ext.fatherBirthPlace !== undefined ? ext.fatherBirthPlace : (defFather.birthPlace || '');
-  const fResidence = ext.fatherResidence !== undefined ? ext.fatherResidence : (defFather.residence || '');
-  const fAliveChoice = ext.fatherAliveChoice !== undefined
-    ? ext.fatherAliveChoice
-    : (defFather.aliveState === 'Décédé' ? 'deceased' : (defFather.aliveState === 'Vivant' ? 'alive' : ''));
-  const fDeathDate = ext.fatherDeathDate !== undefined ? ext.fatherDeathDate : (defFather.deathDate || '');
-  const fDeathPlace = ext.fatherDeathPlace !== undefined ? ext.fatherDeathPlace : (defFather.deathPlace || '');
+  // Règle stricte : afficher UNIQUEMENT les données extraites de CE document (zéro mélange avec GEDCOM / arbre)
+  const fLastName = ext.fatherLastName || '';
+  const fFirstName = ext.fatherFirstName || '';
+  const fBirthDate = ext.fatherBirthDate || '';
+  const fAge = ext.fatherAge || '';
+  const fBirthPlace = ext.fatherBirthPlace || '';
+  const fResidence = ext.fatherResidence || '';
+  const fAliveChoice = ext.fatherAliveChoice || '';
+  const fDeathDate = ext.fatherDeathDate || '';
+  const fDeathPlace = ext.fatherDeathPlace || '';
   const fDeathLocked = locked || fAliveChoice !== 'deceased';
   const fDeathLockAttrs = fDeathLocked ? 'disabled readonly tabindex="-1"' : '';
   const fDeathLockCls = fDeathLocked ? 'opacity-40 select-none pointer-events-none cursor-default' : '';
 
-  const mLastName = ext.motherLastName !== undefined ? ext.motherLastName : (defMother.lastName || '');
-  const mFirstName = ext.motherFirstName !== undefined ? ext.motherFirstName : (defMother.firstName || '');
-  const mBirthDate = ext.motherBirthDate !== undefined ? ext.motherBirthDate : (defMother.birthDate || '');
-  const mAge = ext.motherAge !== undefined ? ext.motherAge : (defMother.age || '');
-  const mBirthPlace = ext.motherBirthPlace !== undefined ? ext.motherBirthPlace : (defMother.birthPlace || '');
-  const mResidence = ext.motherResidence !== undefined ? ext.motherResidence : (defMother.residence || '');
-  const mAliveChoice = ext.motherAliveChoice !== undefined
-    ? ext.motherAliveChoice
-    : (defMother.aliveState === 'Décédée' ? 'deceased' : (defMother.aliveState === 'Vivante' ? 'alive' : ''));
-  const mDeathDate = ext.motherDeathDate !== undefined ? ext.motherDeathDate : (defMother.deathDate || '');
-  const mDeathPlace = ext.motherDeathPlace !== undefined ? ext.motherDeathPlace : (defMother.deathPlace || '');
+  const mLastName = ext.motherLastName || '';
+  const mFirstName = ext.motherFirstName || '';
+  const mBirthDate = ext.motherBirthDate || '';
+  const mAge = ext.motherAge || '';
+  const mBirthPlace = ext.motherBirthPlace || '';
+  const mResidence = ext.motherResidence || '';
+  const mAliveChoice = ext.motherAliveChoice || '';
+  const mDeathDate = ext.motherDeathDate || '';
+  const mDeathPlace = ext.motherDeathPlace || '';
   const mDeathLocked = locked || mAliveChoice !== 'deceased';
   const mDeathLockAttrs = mDeathLocked ? 'disabled readonly tabindex="-1"' : '';
   const mDeathLockCls = mDeathLocked ? 'opacity-40 select-none pointer-events-none cursor-default' : '';
@@ -12153,6 +14075,12 @@ function renderEnqueteBody(person, key) {
 
   const fanRowsHtml = fanMembers.map((fm, idx) => `
     <div class="p-2.5 rounded-[10px] bg-black/[0.03] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
+      ${fm.matchBadge ? `
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#007AFF]/12 text-[#007AFF] dark:text-[#409CFF] font-medium">${escapeEnqueteAttr(fm.matchBadge)}</span>
+          <span class="text-[#86868B] text-[10.5px]">Modifiable si homonyme</span>
+        </div>
+      ` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
         <input type="text" value="${escapeEnqueteAttr(fm.role || '')}" ${inputLockAttrs} oninput="updateEnqueteFanMember('${key}', ${idx}, 'role', this.value)" placeholder="Rôle (Témoin, Parrain...)" class="px-2 py-1 rounded-[8px] bg-white/80 dark:bg-black/25 border border-black/[0.05] dark:border-white/[0.08] text-[12px] focus:outline-none ${inputLockCls}" />
         <input type="text" value="${escapeEnqueteAttr(fm.firstName || '')}" ${inputLockAttrs} oninput="updateEnqueteFanMember('${key}', ${idx}, 'firstName', this.value)" placeholder="Prénom" class="px-2 py-1 rounded-[8px] bg-white/80 dark:bg-black/25 border border-black/[0.05] dark:border-white/[0.08] text-[12px] focus:outline-none ${inputLockCls}" />
@@ -12179,206 +14107,233 @@ function renderEnqueteBody(person, key) {
     </div>
   `).join('');
 
+  const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
+  const allDocs = sourceFiles.length > 0
+    ? sourceFiles
+    : ((ev && ev.mediaUrl) ? [{ name: 'Document lié', type: '', url: ev.mediaUrl }] : []);
+  const activeDocIdx = Math.min(enquetePreviewIndex[dKey] || 0, Math.max(0, allDocs.length - 1));
+  const activeDoc = allDocs[activeDocIdx] || null;
+  const activeDocUrl = activeDoc ? getEnqueteViewableUrl(activeDoc.url || '', activeDoc.type || '') : '';
+  const isActiveDocImg = !!(activeDoc && (
+    (activeDoc.type && activeDoc.type.startsWith('image/')) ||
+    /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(activeDoc.name || activeDoc.url || '')
+  ));
+  const isActiveDocPdf = !!(activeDoc && !isActiveDocImg && (
+    activeDoc.type === 'application/pdf' ||
+    /\.pdf(\?|$)/i.test(activeDoc.name || activeDoc.url || '')
+  ));
+
+  const docPreviewHtml = activeDoc
+    ? `
+      <div class="enquete-doc-preview-col">
+        <div class="enquete-doc-preview-card">
+          ${isActiveDocImg
+            ? `<img src="${escapeEnqueteAttr(activeDocUrl)}" alt="${escapeEnqueteAttr(activeDoc.name || 'Aperçu')}" class="w-full h-full object-cover pointer-events-none" />`
+            : (isActiveDocPdf
+              ? `<iframe src="${escapeEnqueteAttr(activeDocUrl)}#toolbar=0&navpanes=0&scrollbar=0&view=FitH" title="${escapeEnqueteAttr(activeDoc.name || 'Aperçu PDF')}" class="enquete-doc-preview-iframe" tabindex="-1"></iframe>`
+              : `<div class="enquete-doc-preview-placeholder">
+                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="w-7 h-7 text-[#007AFF] dark:text-[#0A84FF]"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                   <span class="text-[11px] font-semibold uppercase tracking-wider text-[#007AFF] dark:text-[#0A84FF]">DOC</span>
+                   <span class="text-[11px] text-[#6E6E73] dark:text-[#AEAEB2] px-2 text-center truncate w-full">${escapeEnqueteAttr(activeDoc.name || 'Document')}</span>
+                 </div>`)
+          }
+          <a href="${escapeEnqueteAttr(activeDocUrl || '#')}" target="_blank" rel="noopener" class="enquete-doc-preview-overlay" title="Ouvrir ${escapeEnqueteAttr(activeDoc.name || 'Document')}" aria-label="Ouvrir ${escapeEnqueteAttr(activeDoc.name || 'Document')}"></a>
+        </div>
+        ${allDocs.length > 1 ? `
+        <div class="flex items-center justify-center gap-1 mt-1.5">
+          ${allDocs.map((_, i) => `
+            <button type="button" onclick="selectEnquetePreviewDoc(event, '${key}', ${i})" class="w-5 h-5 rounded-full text-[10.5px] font-semibold tabular-nums transition-colors cursor-pointer ${i === activeDocIdx ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white' : 'bg-black/[0.06] dark:bg-white/[0.10] text-[#6E6E73] dark:text-[#AEAEB2]'}">${i + 1}</button>
+          `).join('')}
+        </div>
+        ` : ''}
+      </div>
+    `
+    : `
+      <div class="enquete-doc-preview-col">
+        <button type="button" ${btnLockAttrs} onclick="triggerEnqueteHeaderDocImport(event, '${key}')" class="enquete-doc-preview-card enquete-doc-preview-empty ${locked ? 'pointer-events-none opacity-50' : 'cursor-pointer'}">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6 text-[#86868B]"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span class="text-[11.5px] font-medium text-[#86868B]">Importer un acte</span>
+        </button>
+      </div>
+    `;
+
+  const isDetailsOpen = !!enqueteInlineAccordions[`${dKey}::details`];
+  const isFatherOpen = !!enqueteInlineAccordions[`${dKey}::father`];
+  const isMotherOpen = !!enqueteInlineAccordions[`${dKey}::mother`];
+  const isFanOpen = !!enqueteInlineAccordions[`${dKey}::fan`];
+
+  const renderReadOnlyMeta = (label, val, isTabular = false) => `
+    <div class="enquete-readonly-meta">
+      <div class="enquete-readonly-meta-label">${label}</div>
+      <div class="enquete-readonly-meta-value ${isTabular ? 'tabular-nums' : ''} ${val ? '' : 'is-empty'}">${escapeEnqueteAttr(val || 'Non renseigné')}</div>
+    </div>
+  `;
+
   bodyEl.innerHTML = `
     <div class="space-y-4">
-      ${!locked ? renderEnqueteStepTrail(4) : ''}
-      <!-- CONTRÔLE 1 : JOURNAL DES RECHERCHES NÉGATIVES (CRITÈRE GPS N°1) -->
-      <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06]">
-        <div class="flex items-center justify-between gap-2">
-          <button type="button" onclick="toggleEnqueteNegSection(event, '${key}')" class="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer select-none group">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B] dark:text-[#98989D] group-hover:text-[#1D1D1F] dark:group-hover:text-[#F5F5F7] transition-colors truncate">1. Journal des Recherches Négatives (${searches.length})</span>
-            <i id="enquete-neg-chevron-${key}" data-lucide="chevron-down" class="w-3.5 h-3.5 text-[#86868B] dark:text-[#98989D] shrink-0 transition-transform duration-300 ease-out ${isNegSectionOpen ? 'rotate-180' : ''}"></i>
-          </button>
-          ${locked ? '' : `
-          <button type="button" id="enquete-neg-plus-btn-${key}" onclick="toggleEnqueteNegForm(event, '${key}')" title="Ajouter une recherche négative" aria-label="Ajouter une recherche négative" class="enquete-liquid-plus-btn shrink-0 ${isNegFormOpen ? 'is-active' : ''}">
-            <i id="enquete-neg-plus-icon-${key}" data-lucide="plus" class="w-3.5 h-3.5 stroke-[2.2] transition-transform duration-300 ease-out ${isNegFormOpen ? 'rotate-45' : ''}"></i>
-          </button>`}
+      <!-- 1. APERÇU RÉEL DU DOCUMENT (GAUCHE) + DÉTAILS EN LECTURE SEULE (DATE, LIEU, SOURCE) -->
+      <div class="enquete-top-summary-grid">
+        ${docPreviewHtml}
+        <div class="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
+          <div class="space-y-2.5">
+            ${renderReadOnlyMeta('Date du document', dateDisplay, true)}
+            ${renderReadOnlyMeta('Lieu', placeVal)}
+            ${renderReadOnlyMeta('Source', sourcesVal)}
+          </div>
+          <div class="flex justify-end pt-1">
+            <button type="button" onclick="event.stopPropagation(); openEnquetePhotoIndicationsPage('${person.id}', true, '${key}')" class="text-[12.5px] font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline cursor-pointer select-none">
+              Ouvrir la fiche complète ›
+            </button>
+          </div>
         </div>
-        <div id="enquete-neg-section-wrap-${key}" class="enquete-smooth-bar ${isNegSectionOpen ? 'is-open' : ''}">
-          <div class="enquete-smooth-bar-inner">
-            <div class="pt-2.5 space-y-2">
-              ${!locked ? `
-              <div id="enquete-neg-form-wrap-${key}" class="enquete-smooth-bar ${isNegFormOpen ? 'is-open' : ''}">
-                <div class="enquete-smooth-bar-inner">
-                  <div class="p-2.5 rounded-[10px] bg-white/70 dark:bg-black/25 border border-black/[0.05] dark:border-white/[0.08] space-y-2">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      <input type="text" id="enq-neg-repo-${key}" placeholder="Dépôt (ex: AD91)" value="Archives Départementales" class="px-2.5 py-1.5 rounded-[8px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] focus:outline-none" />
-                      <input type="text" id="enq-neg-cote-${key}" placeholder="Cote (ex: 4E/1234)" class="px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] tabular-nums focus:outline-none" />
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                      <input type="text" id="enq-neg-parish-${key}" placeholder="Commune / Paroisse" class="px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] focus:outline-none" />
-                      <input type="text" id="enq-neg-period-${key}" placeholder="Période (ex: 1800-1805)" class="px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] tabular-nums focus:outline-none" />
-                      <input type="number" id="enq-neg-pages-${key}" placeholder="Vues" value="20" min="0" class="px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] tabular-nums focus:outline-none" />
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <input type="text" id="enq-neg-notes-${key}" placeholder="Observations matérielles (lacunes, tables...)" class="flex-1 px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] text-[12px] focus:outline-none" />
-                      <button type="button" onclick="addEnqueteNegativeSearch(event, '${key}')" class="px-3.5 py-1.5 rounded-full bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white text-[11.5px] font-semibold transition-all cursor-pointer">Enregistrer</button>
+      </div>
+
+      <!-- 2. BARRE DÉPLIABLE : DÉTAILS À VÉRIFIER (Père, Mère, Cercle FAN chacun avec sa flèche) -->
+      <div class="enquete-accordion-group">
+        <div id="enq-acc-row-${key}-details" class="enquete-accordion-row ${isDetailsOpen ? 'is-open' : ''}">
+          <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'details')" class="enquete-accordion-header">
+            <span class="text-[13.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">Détails à vérifier</span>
+            ${chevronSvg}
+          </button>
+          <div id="enq-acc-body-${key}-details" class="enquete-smooth-bar ${isDetailsOpen ? 'is-open' : ''}">
+            <div class="enquete-smooth-bar-inner">
+              <div class="px-3.5 pb-3 pt-0.5 space-y-0.5">
+
+                <!-- SOUS-BARRE : PÈRE -->
+                <div id="enq-acc-row-${key}-father" class="enquete-photo-sub-row ${isFatherOpen ? 'is-open' : ''}">
+                  <div class="enquete-photo-sub-header-wrap">
+                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'father')" class="enquete-photo-sub-header">
+                      <span class="enquete-photo-sub-title">Père</span>
+                      ${chevronSvg}
+                    </button>
+                  </div>
+                  <div id="enq-acc-body-${key}-father" class="enquete-smooth-bar ${isFatherOpen ? 'is-open' : ''}">
+                    <div class="enquete-smooth-bar-inner">
+                      <div class="enquete-photo-sub-content space-y-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(fLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(fFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(fBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(fAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(fBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(fResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
+                          <button type="button" role="switch" aria-checked="${fAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'father', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
+                            <span>Décédé</span>
+                            <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                              <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                            </span>
+                          </button>
+                          <input type="text" value="${escapeEnqueteAttr(fDeathDate)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(fDeathPlace)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
+
+                <!-- SOUS-BARRE : MÈRE -->
+                <div id="enq-acc-row-${key}-mother" class="enquete-photo-sub-row ${isMotherOpen ? 'is-open' : ''}">
+                  <div class="enquete-photo-sub-header-wrap">
+                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'mother')" class="enquete-photo-sub-header">
+                      <span class="enquete-photo-sub-title">Mère</span>
+                      ${chevronSvg}
+                    </button>
+                  </div>
+                  <div id="enq-acc-body-${key}-mother" class="enquete-smooth-bar ${isMotherOpen ? 'is-open' : ''}">
+                    <div class="enquete-smooth-bar-inner">
+                      <div class="enquete-photo-sub-content space-y-2">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(mLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(mFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(mBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(mAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input type="text" value="${escapeEnqueteAttr(mBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(mResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
+                          <button type="button" role="switch" aria-checked="${mAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'mother', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
+                            <span>Décédée</span>
+                            <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${mAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                              <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${mAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                            </span>
+                          </button>
+                          <input type="text" value="${escapeEnqueteAttr(mDeathDate)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
+                          <input type="text" value="${escapeEnqueteAttr(mDeathPlace)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SOUS-BARRE : CERCLE FAN (+ masqué tant que fermé, placé à gauche de la flèche une fois ouvert) -->
+                <div id="enq-acc-row-${key}-fan" class="enquete-photo-sub-row ${isFanOpen ? 'is-open' : ''}">
+                  <div class="enquete-photo-sub-header-wrap">
+                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'fan')" class="enquete-photo-sub-header">
+                      <span class="enquete-photo-sub-title">Cercle FAN${fanMembers.length > 0 ? ` (${fanMembers.length})` : ''}</span>
+                      <span class="inline-flex items-center gap-1.5 shrink-0">
+                        ${locked ? '' : `
+                        <span role="button" tabindex="0" onclick="event.stopPropagation(); enqueteInlineAccordions['${dKey}::details']=true; enqueteInlineAccordions['${dKey}::fan']=true; addEnqueteFanMember(event, '${key}')" title="Ajouter une personne au Cercle FAN" aria-label="Ajouter au Cercle FAN" class="enquete-liquid-plus-btn enquete-fan-plus-only-open shrink-0">
+                          <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+                        </span>`}
+                        ${chevronSvg}
+                      </span>
+                    </button>
+                  </div>
+                  <div id="enq-acc-body-${key}-fan" class="enquete-smooth-bar ${isFanOpen ? 'is-open' : ''}">
+                    <div class="enquete-smooth-bar-inner">
+                      <div class="enquete-photo-sub-content space-y-2">
+                        ${fanRowsHtml ? `<div class="space-y-1.5">${fanRowsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune personne ajoutée au Cercle FAN.</p>`}
+                        <button type="button" role="switch" aria-checked="${fanVerified ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleEnqueteCheckbox('${key}', 'fanVerified', ${!fanVerified})" class="w-full flex items-center justify-between gap-3 pt-1 text-left text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] select-none transition-opacity ${locked ? 'pointer-events-none opacity-55' : 'cursor-pointer'}">
+                          <span>Cercle FAN & filiation vérifiés</span>
+                          <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fanVerified ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                            <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fanVerified ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
               </div>
-              ` : ''}
-              ${negListHtml ? `<div class="space-y-1">${negListHtml}</div>` : ''}
             </div>
           </div>
         </div>
       </div>
 
-      <!-- CONTRÔLE 2 : ACTE & CITATION DE SOURCE OBLIGATOIRE -->
-      <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-3">
-        <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">2. Données de l'Acte & Citation de Source</div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Date *</label>
-            <div class="flex items-center gap-1.5 relative">
-              <input type="text" id="enquete-date-text-${key}" value="${escapeEnqueteAttr(dateDisplay)}" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'date', this.value)" placeholder="JJ/MM/AAAA" class="flex-1 min-w-0 px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none tabular-nums ${inputLockCls}" />
-              <input type="date" id="enquete-date-picker-${key}" value="${escapeEnqueteAttr(dateIso)}" ${inputLockAttrs} onchange="handleEnqueteDatePicker('${key}', this.value)" class="sr-only" tabindex="-1" aria-hidden="true" />
-              <button type="button" ${btnLockAttrs} onclick="openEnqueteDatePicker('${key}')" title="Ouvrir le calendrier" aria-label="Ouvrir le calendrier" class="w-9 h-9 shrink-0 flex items-center justify-center rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-                <i data-lucide="calendar" class="w-4 h-4 stroke-[2]"></i>
-              </button>
-            </div>
-          </div>
-          <div>
-            <label class="block text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Lieu *</label>
-            <input type="text" value="${escapeEnqueteAttr(placeVal)}" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'place', this.value)" placeholder="Lieu (ex: Étampes)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-          </div>
-        </div>
-
-        <div class="space-y-2">
-          <label class="block text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D]">Source (Cote, dépôt ou fichier joint) *</label>
-          <div class="flex items-center gap-2">
-            <input type="text" value="${escapeEnqueteAttr(sourcesVal)}" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'sources', this.value)" placeholder="Référence, cote, registre (ex: AD91, 4E/123, vue 14)..." class="flex-1 min-w-0 px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-            <input type="file" id="enquete-file-${key}" ${inputLockAttrs} class="hidden" onchange="handleEnqueteSourceUpload(event, '${key}')" />
-            <button type="button" ${btnLockAttrs} onclick="document.getElementById('enquete-file-${key}').click()" title="Joindre un fichier (Image, PDF, document...)" aria-label="Joindre un fichier" class="w-9 h-9 shrink-0 flex items-center justify-center rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-              <i data-lucide="paperclip" class="w-4 h-4 stroke-[2]"></i>
-            </button>
-            <button type="button" onclick="toggleEnqueteExtractionPanel(event, '${key}')" title="Extraction Parents (Père / Mère)" aria-label="Extraction Parents" class="w-9 h-9 shrink-0 flex items-center justify-center rounded-[12px] ${isExtractOpen ? 'bg-black/[0.10] dark:bg-white/[0.14]' : 'bg-black/[0.04] dark:bg-white/[0.06]'} hover:bg-black/[0.08] dark:hover:bg-white/[0.10] border border-black/[0.05] dark:border-white/[0.08] text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors cursor-pointer select-none">
-              <i data-lucide="file-check" class="w-4 h-4 stroke-[2]"></i>
-            </button>
-          </div>
-          ${filesHtml}${legacyMediaHtml}
-        </div>
-      </div>
-
-      <!-- CONTRÔLE 3 : CERCLE FAN & EXTRACTION DES PARENTS -->
-      <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
+      <!-- 3. BLOC CONCLUSION (VERDICT GPS) -->
+      <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">3. Cercle FAN & Extraction Parents</span>
-          <div class="flex items-center gap-1.5">
-            <button type="button" onclick="toggleEnqueteExtractionPanel(event, '${key}')" class="enquete-liquid-pill-btn">
-              ${isExtractOpen ? 'Masquer Parents' : 'Vérifier Parents'}
-            </button>
-            ${locked ? '' : `
-            <button type="button" onclick="addEnqueteFanMember(event, '${key}')" title="Ajouter un témoin FAN" aria-label="Ajouter un témoin FAN" class="enquete-liquid-plus-btn shrink-0">
-              <i data-lucide="plus" class="w-3.5 h-3.5 stroke-[2.2]"></i>
-            </button>`}
-          </div>
-        </div>
-
-        <!-- Panneau déroulant : Extraction Parents (Père, Mère + Voir plus) -->
-        <div id="enquete-extract-panel-${key}" class="enquete-smooth-bar w-full ${isExtractOpen ? 'is-open' : ''}">
-          <div class="enquete-smooth-bar-inner w-full">
-            <div class="pt-1 space-y-2.5">
-              <!-- PÈRE -->
-              <div class="p-2.5 rounded-[12px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
-                <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#86868B]">Père</div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(fLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(fFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(fBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(fAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(fBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(fResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
-                  <button type="button" role="switch" aria-checked="${fAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'father', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-                    <span>Décédé</span>
-                    <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-                      <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-                    </span>
-                  </button>
-                  <input type="text" value="${escapeEnqueteAttr(fDeathDate)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(fDeathPlace)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
-                </div>
-              </div>
-
-              <!-- MÈRE -->
-              <div class="p-2.5 rounded-[12px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
-                <div class="text-[10.5px] font-semibold uppercase tracking-wider text-[#86868B]">Mère</div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(mLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(mFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(mBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(mAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                  <input type="text" value="${escapeEnqueteAttr(mBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(mResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
-                  <button type="button" role="switch" aria-checked="${mAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'mother', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-                    <span>Décédée</span>
-                    <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${mAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-                      <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${mAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-                    </span>
-                  </button>
-                  <input type="text" value="${escapeEnqueteAttr(mDeathDate)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
-                  <input type="text" value="${escapeEnqueteAttr(mDeathPlace)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
-                </div>
-              </div>
-
-              <div class="flex justify-end">
-                <button type="button" onclick="openEnquetePhotoIndicationsPage('${person.id}', true, '${key}')" class="enquete-liquid-pill-btn">
-                  Voir plus (fiche complète)
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        ${fanRowsHtml ? `<div class="space-y-1.5">${fanRowsHtml}</div>` : `<p class="text-[11.5px] text-[#86868B]">Ajoutez les témoins, parrains ou déclarants cités dans l'acte pour les rapprocher de votre arbre.</p>`}
-
-        <button type="button" role="switch" aria-checked="${fanVerified ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleEnqueteCheckbox('${key}', 'fanVerified', ${!fanVerified})" class="w-full flex items-center justify-between gap-3 pt-1.5 text-left text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] select-none transition-opacity ${locked ? 'pointer-events-none opacity-55' : 'cursor-pointer'}">
-          <span>Cercle FAN & filiation vérifiés *</span>
-          <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fanVerified ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-            <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fanVerified ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-          </span>
-        </button>
-      </div>
-
-      <!-- CONTRÔLE 4 : CONCLUSION DE PREUVE GPS (CRITÈRE N°5) -->
-      <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B] dark:text-[#98989D]">4. Conclusion de Preuve GPS (Critère N°5) *</span>
+          <label for="enquete-gps-text-${key}" class="text-[12px] font-medium text-[#86868B] dark:text-[#98989D]">Conclusion</label>
           ${locked ? '' : `
-          <button type="button" onclick="generateEnqueteGpsDraft(event, '${key}')" class="enquete-liquid-pill-btn">
-            <i data-lucide="sparkles" class="w-3 h-3"></i>
-            <span>Générer l'argumentaire</span>
+          <button type="button" onclick="generateEnqueteGpsDraft(event, '${key}')" class="text-[12px] font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline cursor-pointer select-none">
+            Générer
           </button>`}
         </div>
-        <textarea id="enquete-gps-text-${key}" rows="3" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" placeholder="Rédigez ou générez l'argumentaire GPS justifiant la preuve (min. 20 caractères)..." class="w-full p-2.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] leading-relaxed focus:outline-none ${inputLockCls}">${escapeEnqueteAttr(gpsVerdict)}</textarea>
+        <textarea id="enquete-gps-text-${key}" rows="3" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" placeholder="Conclusion de preuve GPS..." class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] leading-relaxed focus:outline-none ${inputLockCls}">${escapeEnqueteAttr(gpsVerdict)}</textarea>
       </div>
 
-      <!-- SAS DE VALIDATION FINALE (PROMOTION VERS L'ARBRE OFFICIEL) -->
+      <!-- 4. BARRE D'ACTIONS : SUPPRIMER (ROUGE À GAUCHE) · ENREGISTRER (BLEU À DROITE) -->
       ${locked ? '' : `
-      <div class="pt-2 border-t border-black/[0.06] dark:border-white/[0.08] space-y-2.5">
+      <div class="pt-1 space-y-2">
         <p id="enquete-missing-hint-${key}" class="text-[11.5px] font-medium ${gates.allPassed ? 'text-[#248A3D] dark:text-[#30D158]' : 'text-[#86868B] dark:text-[#98989D]'}">
-          ${gates.allPassed ? 'Tous les contrôles obligatoires sont validés. Vous pouvez promouvoir cet acte dans l’Arbre Officiel.' : `Contrôles manquants : ${gates.missing.join(' · ')}`}
+          ${gates.allPassed ? 'Prêt à enregistrer dans l’Arbre Officiel.' : `À compléter : ${gates.missing.join(' · ')}`}
         </p>
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          ${isQuarantined ? `
-          <button type="button" onclick="discardEnqueteDraft(event, '${key}')" class="px-3.5 py-2 rounded-full text-[#FF3B30] dark:text-[#FF453A] hover:bg-[#FF3B30]/10 text-[12px] font-medium cursor-pointer transition-colors">
-            Rejeter le brouillon
-          </button>` : '<span></span>'}
-          <button type="button" id="enquete-promote-btn-${key}" onclick="promoteEnqueteDraft(event, '${key}')" ${gates.allPassed ? '' : 'disabled'} class="px-4 py-2 rounded-full text-[12.5px] font-semibold flex items-center gap-1.5 transition-all ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}">
-            <i data-lucide="shield-check" class="w-4 h-4 stroke-[2]"></i>
-            <span>Valider & Promouvoir</span>
+        <div class="flex items-center justify-between gap-3">
+          <button type="button" onclick="discardEnqueteDraft(event, '${key}')" class="enquete-destructive-btn">
+            Supprimer
+          </button>
+          <button type="button" id="enquete-promote-btn-${key}" onclick="promoteEnqueteDraft(event, '${key}')" ${gates.allPassed ? '' : 'disabled'} class="enquete-primary-cta ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}">
+            <span>Enregistrer</span>
           </button>
         </div>
       </div>
@@ -12387,6 +14342,30 @@ function renderEnqueteBody(person, key) {
   `;
   renderEnqueteDotPopover(person, key);
   if (window.lucide) lucide.createIcons();
+}
+
+let enqueteInlineAccordions = {};
+let enquetePreviewIndex = {};
+
+function toggleEnqueteInlineAccordion(event, key, section) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  if (!p) return;
+  const accKey = `${getEnqueteDraftKey(p.id, key)}::${section}`;
+  const nextOpen = !enqueteInlineAccordions[accKey];
+  enqueteInlineAccordions[accKey] = nextOpen;
+  const row = document.getElementById(`enq-acc-row-${key}-${section}`);
+  const body = document.getElementById(`enq-acc-body-${key}-${section}`);
+  if (row) row.classList.toggle('is-open', nextOpen);
+  if (body) body.classList.toggle('is-open', nextOpen);
+}
+
+function selectEnquetePreviewDoc(event, key, idx) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  if (!p) return;
+  enquetePreviewIndex[getEnqueteDraftKey(p.id, key)] = idx;
+  renderEnqueteBody(p, key);
 }
 
 function refreshEnqueteValidationBar(person, key) {
@@ -12399,14 +14378,14 @@ function refreshEnqueteValidationBar(person, key) {
   if (hintEl) {
     hintEl.className = `text-[11.5px] font-medium ${gates.allPassed ? 'text-[#248A3D] dark:text-[#30D158]' : 'text-[#86868B] dark:text-[#98989D]'}`;
     hintEl.textContent = gates.allPassed
-      ? 'Tous les contrôles obligatoires sont validés. Vous pouvez promouvoir cet acte dans l’Arbre Officiel.'
-      : `Contrôles manquants : ${gates.missing.join(' · ')}`;
+      ? 'Prêt à enregistrer dans l’Arbre Officiel.'
+      : `À compléter : ${gates.missing.join(' · ')}`;
   }
 
   const btn = document.getElementById(`enquete-promote-btn-${key}`);
   if (btn) {
     btn.disabled = !gates.allPassed;
-    btn.className = `px-4 py-2 rounded-full text-[12.5px] font-semibold flex items-center gap-1.5 transition-all ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}`;
+    btn.className = `enquete-primary-cta ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}`;
   }
 }
 
@@ -12968,8 +14947,49 @@ function removeEnqueteSourceFile(event, key, index) {
   const draft = ensureEnqueteDraft(p, key);
   if (!draft || !Array.isArray(draft.sourceFiles)) return;
 
+  // Arrêter toute extraction IA locale en cours
+  if (window._enqueteLocalAiPollTimer) {
+    clearInterval(window._enqueteLocalAiPollTimer);
+    window._enqueteLocalAiPollTimer = null;
+  }
+  if (window._enqueteLocalAiJobId) {
+    fetch('/api/ai/extract/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: window._enqueteLocalAiJobId })
+    }).catch(() => {});
+    window._enqueteLocalAiJobId = null;
+  }
+  if (window._enqueteLocalAiAbort) {
+    try { window._enqueteLocalAiAbort.abort(); } catch (e) {}
+    window._enqueteLocalAiAbort = null;
+  }
+
   draft.sourceFiles.splice(index, 1);
   saveEnqueteDraftsToStorage();
+
+  // Si plus aucun fichier : arrêter la recherche et revenir au début de la page Enquête de la personne
+  if (draft.sourceFiles.length === 0) {
+    const dKey = getEnqueteDraftKey(p.id, key);
+    delete enquetePromptStepKeys[dKey];
+    delete enquetePasteStepKeys[dKey];
+    delete enqueteConfirmStepKeys[dKey];
+    delete pendingEnqueteAiReview[dKey];
+    closeEnquetePill();
+    renderEnqueteBody(p, key);
+    updateEnqueteDots(p);
+    const sheetScroll = document.getElementById('enquete-sheet-scroll');
+    if (sheetScroll) sheetScroll.scrollTop = 0;
+    const photoPage = document.getElementById('search-person-photo-indications-page');
+    const sheetMainView = document.getElementById('enquete-sheet-main-view');
+    if (photoPage && !photoPage.classList.contains('hidden')) {
+      photoPage.classList.add('hidden');
+      if (sheetMainView) sheetMainView.classList.remove('hidden');
+    }
+    if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
+    return;
+  }
+
   renderEnqueteBody(p, key);
   updateEnqueteDots(p);
   const photoPage = document.getElementById('search-person-photo-indications-page');
@@ -12977,6 +14997,196 @@ function removeEnqueteSourceFile(event, key, index) {
     openEnquetePhotoIndicationsPage(p.id, false, key, true);
   }
 }
+
+function buildEnqueteCompactLocalAiPrompt(p, key, ev) {
+  const actMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Acte' };
+  const actType = actMap[key] || 'Acte';
+  return [
+    `Tu es un paléographe français travaillant en vase clos absolu (aucun indice externe).`,
+    `Lis uniquement ce qui est écrit sur ce scan (${actType}). N'invente rien : laisse "" si un champ est illisible ou absent.`,
+    `FORMATS STRICTS : toutes les dates au format JJ/MM/AAAA, tous les noms de famille en MAJUSCULES.`,
+    `Indique dans "champsIncertains" la liste des clés des champs où la lecture est douteuse ou impossible.`,
+    `Réponds UNIQUEMENT en JSON valide respectant EXACTEMENT cette structure :`,
+    `{`,
+    `  "inventaireActes": {"listeTousLesActes": [{"numero": 1, "statut": "ACTE_CIBLE", "type": "${actType}", "date": "JJ/MM/AAAA", "lieu": "", "nomPersonne": "", "parents": "", "justification": ""}]},`,
+    `  "archive": {"actDate": "JJ/MM/AAAA", "cote": "", "actNumber": "", "folioOrView": "", "transcription": ""},`,
+    `  "actePrincipal": {"date": "JJ/MM/AAAA", "place": "", "communeArrondissement": "", "eventTime": "", "subjectLastName": "", "subjectFirstName": "", "subjectAge": "", "subjectOccupation": "", "subjectResidence": "", "spouseName": ""},`,
+    `  "filiationParents": {"fatherLastName": "", "fatherFirstName": "", "fatherAge": "", "fatherOccupation": "", "motherLastName": "", "motherFirstName": "", "motherAge": "", "motherOccupation": ""},`,
+    `  "comparantsEtTemoins": {"declarantLastName": "", "declarantFirstName": "", "declarantOccupation": "", "declarantRelation": "", "declarant2LastName": "", "declarant2FirstName": "", "declarant2Occupation": "", "declarant2Relation": ""},`,
+    `  "champsIncertains": []`,
+    `}`
+  ].join('\n');
+}
+
+async function runLocalAiEnqueteExtraction(event, key) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  if (!p) return;
+
+  const ev = ensureEnqueteDraft(p, key);
+  const files = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
+  // Prompt compact optimisé pour IA locale (CPU 8 Go RAM) : ~280 tokens au lieu de ~5000 (5x à 6x plus rapide)
+  const promptText = buildEnqueteCompactLocalAiPrompt(p, key, ev);
+  const btn = document.getElementById(`enquete-pill-local-ai-btn-${key}`);
+  const errEl = document.getElementById(`enquete-local-ai-error-${key}`);
+  const progBox = document.getElementById(`enquete-local-ai-progress-${key}`);
+  const stageEl = document.getElementById(`enquete-local-ai-stage-${key}`);
+  const timerEl = document.getElementById(`enquete-local-ai-timer-${key}`);
+  const barEl = document.getElementById(`enquete-local-ai-bar-${key}`);
+
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+  if (!files.length) {
+    if (typeof showToast === 'function') showToast('Importez d\'abord un document à analyser');
+    return;
+  }
+
+  if (window._enqueteLocalAiPollTimer) {
+    clearInterval(window._enqueteLocalAiPollTimer);
+    window._enqueteLocalAiPollTimer = null;
+  }
+  if (window._enqueteLocalAiJobId) {
+    fetch('/api/ai/extract/cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId: window._enqueteLocalAiJobId })
+    }).catch(() => {});
+    window._enqueteLocalAiJobId = null;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '<span>Extraction par IA</span>';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<span>Analyse en cours…</span>`;
+  }
+  if (progBox) progBox.classList.remove('hidden');
+  if (stageEl) stageEl.textContent = 'Initialisation…';
+  if (timerEl) timerEl.textContent = '0 s';
+  if (barEl) barEl.style.width = '4%';
+
+  const formatTimer = (elapsed, eta) => {
+    const elTxt = elapsed >= 60 ? `${Math.floor(elapsed / 60)} min ${elapsed % 60} s` : `${elapsed} s`;
+    if (eta != null && eta > 0) {
+      const etaTxt = typeof formatAiEtaFr === 'function' ? formatAiEtaFr(eta) : `~${eta} s restantes`;
+      return `${elTxt} · ${etaTxt}`;
+    }
+    return elTxt;
+  };
+
+  const resetBtn = () => {
+    if (window._enqueteLocalAiPollTimer) {
+      clearInterval(window._enqueteLocalAiPollTimer);
+      window._enqueteLocalAiPollTimer = null;
+    }
+    window._enqueteLocalAiJobId = null;
+    if (btn && document.body.contains(btn)) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  };
+
+  try {
+    const cfg = typeof getAiTranscriptionSettings === 'function' ? getAiTranscriptionSettings() : {};
+    const startResp = await fetch('/api/ai/extract/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: promptText,
+        model: cfg.localModel || '',
+        files: files.map(f => ({
+          name: f.name || '',
+          url: f.url || f.dataUrl || f.fileUrl || '',
+          type: f.type || f.mimeType || ''
+        }))
+      })
+    });
+    const startData = await startResp.json();
+    if (!startResp.ok || !startData.success || !startData.jobId) {
+      if (startResp.status === 404 || (startData && /endpoint inconnu/i.test(String(startData.error || '')))) {
+        throw new Error('Redémarrez app.py (fermez puis relancez le serveur Python) pour activer l\'extraction IA hors-ligne.');
+      }
+      throw new Error(startData.error || 'Impossible de lancer l\'extraction IA locale');
+    }
+
+    const jobId = startData.jobId;
+    window._enqueteLocalAiJobId = jobId;
+
+    window._enqueteLocalAiPollTimer = setInterval(async () => {
+      if (window._enqueteLocalAiJobId !== jobId) return;
+      try {
+        const stResp = await fetch(`/api/ai/extract/status?jobId=${encodeURIComponent(jobId)}`, { cache: 'no-store' });
+        if (!stResp.ok) return;
+        const st = await stResp.json();
+
+        const liveStage = document.getElementById(`enquete-local-ai-stage-${key}`);
+        const liveTimer = document.getElementById(`enquete-local-ai-timer-${key}`);
+        const liveBar = document.getElementById(`enquete-local-ai-bar-${key}`);
+        if (liveStage && st.stageLabel) liveStage.textContent = st.stageLabel;
+        if (liveTimer) liveTimer.textContent = formatTimer(Number(st.elapsedSec) || 0, st.etaSec);
+        if (liveBar && typeof st.percent === 'number') {
+          liveBar.style.width = `${Math.max(4, Math.min(100, st.percent))}%`;
+        }
+
+        if (st.state === 'done') {
+          resetBtn();
+          const parsed = parseEnqueteAiJsonRaw(st.raw);
+          if (!parsed) {
+            const liveErr = document.getElementById(`enquete-local-ai-error-${key}`);
+            const msg = 'Réponse de l\'IA locale non reconnue au format JSON attendu.';
+            if (liveErr) { liveErr.textContent = msg; liveErr.classList.remove('hidden'); }
+            if (typeof showToast === 'function') showToast(msg);
+            return;
+          }
+
+          const dKey = getEnqueteDraftKey(p.id, key);
+          const acts = buildActsListFromParsedAi(parsed, p, key);
+          let aiTargetIndex = acts.findIndex(a => a.statut === 'ACTE_CIBLE');
+          if (aiTargetIndex === -1) aiTargetIndex = 0;
+
+          pendingEnqueteAiReview[dKey] = {
+            raw: st.raw,
+            parsed,
+            acts,
+            aiTargetIndex,
+            selectedIndex: aiTargetIndex,
+            expandedIndex: -1
+          };
+
+          delete enquetePromptStepKeys[dKey];
+          delete enquetePasteStepKeys[dKey];
+          enqueteConfirmStepKeys[dKey] = true;
+          renderEnqueteBody(p, key);
+          if (!isRestoringNavState && typeof pushNavState === 'function') {
+            pushNavState({ view: 'search', searchStep: 'enquete', searchPersonId: p.id, enquetePill: key, enqueteManualMode: false, enquetePromptStep: false, enquetePasteStep: false, enqueteConfirmStep: true });
+          }
+          if (typeof showToast === 'function') {
+            showToast(`Extraction terminée en ${st.elapsedSec || 0} s (${acts.length} acte${acts.length > 1 ? 's' : ''})`);
+          }
+        } else if (st.state === 'error' || st.state === 'cancelled') {
+          resetBtn();
+          if (st.state === 'error') {
+            const liveErr = document.getElementById(`enquete-local-ai-error-${key}`);
+            const msg = st.error || 'Échec de l\'extraction IA locale';
+            if (liveErr) { liveErr.textContent = msg; liveErr.classList.remove('hidden'); }
+            if (typeof showToast === 'function') showToast(msg);
+          }
+        }
+      } catch (pollErr) {}
+    }, 500);
+  } catch (err) {
+    resetBtn();
+    if (progBox) progBox.classList.add('hidden');
+    const msg = (err && err.message) ? err.message : 'Erreur lors de l\'extraction IA locale';
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.classList.remove('hidden');
+    }
+    if (typeof showToast === 'function') showToast(msg);
+  }
+}
+window.runLocalAiEnqueteExtraction = runLocalAiEnqueteExtraction;
 
 function toggleEnquetePill(key) {
   if (activeEnquetePill === key) {
@@ -13152,16 +15362,23 @@ function selectPersonForSearch(personId) {
       clearTimeout(window._enqueteHideTimer);
       window._enqueteHideTimer = null;
     }
-    nextPage.classList.remove('is-open', 'is-dragging');
-    nextPage.style.removeProperty('transform');
-    nextPage.classList.remove('hidden');
-    void nextPage.offsetWidth; // Force le paint initial hors-écran à droite (translate3d(100%, 0, 0))
-    requestAnimationFrame(() => {
+    const wasAlreadyOpen = nextPage.classList.contains('is-open') && !nextPage.classList.contains('hidden');
+    if (wasAlreadyOpen) {
+      nextPage.classList.remove('is-dragging');
+      nextPage.style.removeProperty('transform');
+      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+    } else {
+      nextPage.classList.remove('is-open', 'is-dragging');
+      nextPage.style.removeProperty('transform');
+      nextPage.classList.remove('hidden');
+      void nextPage.offsetWidth;
       requestAnimationFrame(() => {
-        if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
-        nextPage.classList.add('is-open');
+        requestAnimationFrame(() => {
+          if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+          nextPage.classList.add('is-open');
+        });
       });
-    });
+    }
   }
   updateEnqueteSheetBackBtn();
 
@@ -13188,6 +15405,8 @@ function selectPersonForSearch(personId) {
   }
 
   // Initialiser les 4 pills (Naissance, Mariage, Décès, Autre) et leurs points de couleur
+  if (typeof renderEnqueteSmartClue === 'function') renderEnqueteSmartClue(p);
+  if (typeof renderEnquetePersonFlags === 'function') renderEnquetePersonFlags(p);
   updateEnqueteDots(p);
   ENQUETE_PILL_KEYS.forEach(k => renderEnqueteBody(p, k));
   renderEnqueteExtractionSummary(p);
@@ -13290,6 +15509,12 @@ function closeEnqueteSheet(event) {
         switchView(returnPrevView);
       }, 420);
     }
+    return;
+  }
+
+  if (returnPrevView && returnPrevView !== 'search' && typeof switchView === 'function') {
+    returnToSearchHome();
+    switchView(returnPrevView, false);
     return;
   }
 
@@ -13450,6 +15675,9 @@ if (document.readyState === 'loading') {
 }
 
 function returnToSearchHome() {
+  if (document.documentElement) {
+    document.documentElement.classList.add('desktop-at-root');
+  }
   closeEnquetePill();
   const initialView = document.getElementById('search-initial-view');
   const nextPage = document.getElementById('search-person-page-next');
@@ -13795,9 +16023,112 @@ function switchPhotoIndicationsPeriod(periodKey) {
   openEnquetePhotoIndicationsPage(selectedSearchPersonId, false, currentPhotoPageActKey);
 }
 
+const ENQUETE_DATE_FIELDS = new Set([
+  '__date', 'date', 'actDate', 'baptismDate', 'burialDate', 'deceasedBirthDate',
+  'transcriptionDate', 'probateDate', 'contractDate',
+  'groomBirthDate', 'brideBirthDate',
+  'fatherBirthDate', 'fatherDeathDate', 'motherBirthDate', 'motherDeathDate',
+  'brideFatherBirthDate', 'brideFatherDeathDate', 'brideMotherBirthDate', 'brideMotherDeathDate',
+  'marginalMarriageDate', 'marginalPacsDate', 'marginalDivorceDate', 'marginalDeathDate'
+]);
+
+const ENQUETE_LASTNAME_FIELDS = new Set([
+  'subjectLastName', 'groomLastName', 'brideLastName',
+  'fatherLastName', 'motherLastName', 'brideFatherLastName', 'brideMotherLastName',
+  'declarantLastName', 'declarant2LastName',
+  'godfatherLastName', 'godmotherLastName',
+  'witness1Name', 'witness2Name', 'witness3Name', 'witness4Name'
+]);
+
+function normalizeEnqueteDateJJMMAAAA(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // ISO AAAA-MM-JJ
+  const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (iso) return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
+  // JJ/MM/AAAA ou J-M-AAAA ou J.M.AAAA
+  const dmy = s.match(/^(\d{1,2})[/.\-\s](\d{1,2})[/.\-\s](\d{4})$/);
+  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+  // Mois textuel français/GEDCOM (ex: "1er mars 1892", "14 7bre 1785", "ABT 5 JAN 1850")
+  const monthsMap = {
+    janvier: '01', janv: '01', jan: '01',
+    fevrier: '02', fevr: '02', fev: '02', feb: '02',
+    mars: '03', mar: '03',
+    avril: '04', avr: '04', apr: '04',
+    mai: '05', may: '05',
+    juin: '06', jun: '06',
+    juillet: '07', juil: '07', jul: '07',
+    aout: '08', aou: '08', aug: '08',
+    septembre: '09', sept: '09', sep: '09', '7bre': '09',
+    octobre: '10', oct: '10', '8bre': '10',
+    novembre: '11', nov: '11', '9bre': '11',
+    decembre: '12', dec: '12', xbre: '12', '10bre': '12'
+  };
+  const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/^(?:abt|bef|aft|est|cal|le|du|vers)\s+/i, '').trim();
+  const txt = norm.match(/^(\d{1,2})(?:er|e|eme)?\s+([a-z0-9.]+)\s+(\d{4})$/);
+  if (txt) {
+    const mk = txt[2].replace(/\./g, '');
+    const mm = monthsMap[mk] || monthsMap[mk.slice(0, 4)] || monthsMap[mk.slice(0, 3)];
+    if (mm) return `${txt[1].padStart(2, '0')}/${mm}/${txt[3]}`;
+  }
+  return s;
+}
+
+function normalizeEnqueteFieldValue(field, val) {
+  const s = String(val === undefined || val === null ? '' : val).trim();
+  if (!s) return '';
+  if (ENQUETE_DATE_FIELDS.has(field)) return normalizeEnqueteDateJJMMAAAA(s);
+  if (ENQUETE_LASTNAME_FIELDS.has(field)) return s.toLocaleUpperCase('fr-FR');
+  return s;
+}
+
+function getEnqueteUncertainFieldsSet(ev) {
+  const set = new Set();
+  const ext = (ev && ev.extraction && typeof ev.extraction === 'object') ? ev.extraction : {};
+  const list = Array.isArray(ext.aiUncertainFields) ? ext.aiUncertainFields : [];
+  const aliasToUi = { date: '__date', place: '__place', lieu: '__place', cote: '__sources', sources: '__sources' };
+  list.forEach(k => {
+    const keyStr = String(k || '').trim();
+    if (!keyStr) return;
+    set.add(keyStr);
+    if (aliasToUi[keyStr]) set.add(aliasToUi[keyStr]);
+  });
+  Object.keys(ext).forEach(k => {
+    if (k === 'transcription' || k === 'aiActInventory' || k === 'aiUncertainFields' || k === 'aiHighlightBoxes') return;
+    const v = ext[k];
+    if (typeof v === 'string' && (/\[\?\]|\[illisible\]|\billisible\b/i.test(v))) {
+      set.add(k);
+    }
+  });
+  return set;
+}
+
+function formatPhotoFieldOnBlur(actKey, field, inputEl) {
+  if (!inputEl) return;
+  const raw = inputEl.value;
+  const formatted = normalizeEnqueteFieldValue(field, raw);
+  if (formatted !== raw) {
+    inputEl.value = formatted;
+    updatePhotoIndicationsField(actKey, field, formatted);
+  }
+}
+
 function updatePhotoIndicationsField(actKey, field, value) {
   const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
   if (!p) return;
+
+  const draft = ensureEnqueteDraft(p, actKey);
+  if (draft && draft.extraction && Array.isArray(draft.extraction.aiUncertainFields) && draft.extraction.aiUncertainFields.length > 0) {
+    const uiToRaw = { __date: 'date', __place: 'place', __sources: 'cote' };
+    const dropKeys = new Set([field, uiToRaw[field]].filter(Boolean));
+    const beforeLen = draft.extraction.aiUncertainFields.length;
+    draft.extraction.aiUncertainFields = draft.extraction.aiUncertainFields.filter(k => !dropKeys.has(k));
+    if (draft.extraction.aiUncertainFields.length !== beforeLen) {
+      const dotEl = document.getElementById(`enquete-uncertain-dot-${actKey}-${field}`);
+      if (dotEl) dotEl.remove();
+    }
+  }
 
   if (field === '__date' || field === '__place' || field === '__sources') {
     const realField = field.replace('__', '');
@@ -13805,7 +16136,6 @@ function updatePhotoIndicationsField(actKey, field, value) {
     return;
   }
 
-  const draft = ensureEnqueteDraft(p, actKey);
   if (!draft) return;
   if (!draft.extraction || typeof draft.extraction !== 'object') {
     draft.extraction = {};
@@ -13961,15 +16291,237 @@ function returnFromExtractionToEnquete(event, key) {
   toggleEnquetePill(key);
 }
 
-function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', infoTooltipHtml = '', isLocked = false) {
+let activePhotoUncertainSet = null;
+let activePhotoHighlightField = null;
+
+function highlightEnqueteExtractionField(actKey, field, fieldValue) {
+  activePhotoHighlightField = field;
+  // 1. Mettre en surbrillance la boîte correspondante sur la miniature du document
+  const uiToRaw = { __date: 'date', __place: 'place', __sources: 'cote' };
+  const targetKeys = new Set([field, uiToRaw[field]].filter(Boolean));
+  document.querySelectorAll('.enquete-doc-hl-box').forEach(box => {
+    const k = box.getAttribute('data-hl-field') || '';
+    box.classList.toggle('is-active', targetKeys.has(k));
+  });
+
+  // 2. Surligner le champ actif dans le formulaire
+  document.querySelectorAll('[data-enquete-field]').forEach(inp => {
+    inp.classList.toggle('is-hl-selected', inp.getAttribute('data-enquete-field') === field);
+  });
+
+  // 3. Mettre à jour le bandeau de transcription surlignée (tous les mots extraits en bleu, le champ actif en ambre/orange)
+  const hlEl = document.getElementById(`enquete-transcription-hl-${actKey}`);
+  if (!hlEl) return;
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  const ev = p ? getEnqueteWorkingEvent(p, actKey) : null;
+  const ext = (ev && ev.extraction) ? ev.extraction : {};
+  const rawTrans = String(ext.transcription || '').trim();
+  if (!rawTrans) {
+    hlEl.classList.add('hidden');
+    return;
+  }
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const activeTokens = String(fieldValue || '').trim()
+    .split(/[\s,;()/]+/)
+    .map(t => t.trim())
+    .filter(t => t.length >= 2);
+
+  // Collecter les autres mots extraits pour le surlignage bleu subtil
+  const otherTokenSet = new Set();
+  const skipKeys = new Set(['transcription', 'aiActInventory', 'aiUncertainFields', 'aiHighlightBoxes', 'supportType', 'fatherAliveChoice', 'motherAliveChoice', 'brideFatherAliveChoice', 'brideMotherAliveChoice']);
+  Object.keys(ext).forEach(k => {
+    if (skipKeys.has(k) || targetKeys.has(k)) return;
+    const v = ext[k];
+    if (typeof v !== 'string' || v.length < 2 || v.length > 60) return;
+    v.split(/[\s,;()/]+/).forEach(tok => {
+      const clean = tok.trim();
+      if (clean.length >= 3) otherTokenSet.add(clean);
+    });
+  });
+  if (ev && ev.place && !targetKeys.has('place')) {
+    String(ev.place).split(/[\s,;()/]+/).forEach(tok => { if (tok.trim().length >= 3) otherTokenSet.add(tok.trim()); });
+  }
+
+  let html = escapeHtml(rawTrans);
+  // Surlignage bleu subtil pour les autres mots extraits
+  const otherList = Array.from(otherTokenSet).sort((a, b) => b.length - a.length).slice(0, 40);
+  if (otherList.length > 0) {
+    try {
+      const otherRe = new RegExp(`(${otherList.map(escapeRe).join('|')})`, 'gi');
+      html = html.replace(otherRe, '<mark class="enquete-hl-word">$1</mark>');
+    } catch (e) {}
+  }
+  // Surlignage ambre vif pour le champ sélectionné
+  if (activeTokens.length > 0) {
+    const sortedActive = Array.from(new Set(activeTokens)).sort((a, b) => b.length - a.length).slice(0, 12);
+    try {
+      const activeRe = new RegExp(`(${sortedActive.map(escapeRe).join('|')})(?![^<]*>)`, 'gi');
+      html = html.replace(activeRe, '<mark class="enquete-hl-word is-active">$1</mark>');
+    } catch (e) {}
+  }
+
+  hlEl.innerHTML = html;
+  hlEl.classList.remove('hidden');
+  const firstActive = hlEl.querySelector('.enquete-hl-word.is-active');
+  if (firstActive && typeof firstActive.scrollIntoView === 'function') {
+    firstActive.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+function focusFieldFromDocHighlight(actKey, rawFieldKey) {
+  const rawToUi = { date: '__date', place: '__place', cote: '__sources' };
+  const uiKey = rawToUi[rawFieldKey] || rawFieldKey;
+  const inputEl = document.querySelector(`[data-enquete-field="${uiKey}"]`);
+  if (inputEl) {
+    // Ouvrir automatiquement la section parente si elle est repliée
+    const secRow = inputEl.closest('.enquete-photo-sec-row');
+    if (secRow && !secRow.classList.contains('is-open')) {
+      const hdr = secRow.querySelector('.enquete-photo-sec-header');
+      if (hdr) hdr.click();
+    }
+    const subRow = inputEl.closest('.enquete-photo-sub-row');
+    if (subRow && !subRow.classList.contains('is-open')) {
+      const hdr = subRow.querySelector('.enquete-photo-sub-header');
+      if (hdr) hdr.click();
+    }
+    setTimeout(() => {
+      inputEl.focus();
+      inputEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      highlightEnqueteExtractionField(actKey, uiKey, inputEl.value);
+    }, 120);
+  }
+}
+
+async function autocompleteEnquetePlace(event, actKey) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const btn = event && event.currentTarget ? event.currentTarget : null;
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  if (!p) return;
+  const ev = getEnqueteWorkingEvent(p, actKey);
+  const ext = (ev && ev.extraction) ? ev.extraction : {};
+  const rawPlace = String((ev && ev.place) || '').trim();
+  const rawAddr = String(ext.exactAddress || '').trim();
+  const queryBase = rawPlace || rawAddr;
+  if (!queryBase) {
+    if (typeof showToast === 'function') showToast('Renseignez d\'abord une commune ou un lieu à compléter');
+    return;
+  }
+
+  // Extraire le nom principal de la commune (avant parenthèse ou virgule)
+  const cleanCommuneQuery = queryBase.split(/[,(]/)[0].trim();
+  const cacheKey = 'lignee_place_cache_v1';
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(cacheKey) || '{}') || {}; } catch (e) { cache = {}; }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span>Recherche…</span>';
+  }
+
+  try {
+    let geoData = cache[cleanCommuneQuery.toLowerCase()] || null;
+    if (!geoData) {
+      const geoUrl = `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(cleanCommuneQuery)}&fields=nom,code,codesPostaux,codeDepartement,departement,region&boost=population&limit=5`;
+      const resp = await fetch(geoUrl);
+      if (resp.ok) {
+        const list = await resp.json();
+        if (Array.isArray(list) && list.length > 0) {
+          const best = list[0];
+          geoData = {
+            nom: best.nom || cleanCommuneQuery,
+            cp: Array.isArray(best.codesPostaux) && best.codesPostaux.length > 0 ? best.codesPostaux[0] : '',
+            dept: (best.departement && best.departement.nom) ? best.departement.nom : '',
+            codeDept: best.codeDepartement || '',
+            region: (best.region && best.region.nom) ? best.region.nom : ''
+          };
+        }
+      }
+      // Requête complémentaire BAN (adresse exacte & arrondissement municipal)
+      const banQuery = [rawAddr, cleanCommuneQuery].filter(Boolean).join(' ');
+      if (banQuery) {
+        try {
+          const banUrl = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(banQuery)}&limit=1`;
+          const banResp = await fetch(banUrl);
+          if (banResp.ok) {
+            const banJson = await banResp.json();
+            const feat = banJson && Array.isArray(banJson.features) && banJson.features[0];
+            if (feat && feat.properties) {
+              const props = feat.properties;
+              if (!geoData) {
+                geoData = {
+                  nom: props.city || cleanCommuneQuery,
+                  cp: props.postcode || '',
+                  dept: (props.context || '').split(',')[1]?.trim() || '',
+                  codeDept: (props.context || '').split(',')[0]?.trim() || '',
+                  region: (props.context || '').split(',')[2]?.trim() || ''
+                };
+              }
+              if (props.district) geoData.arrondissement = props.district;
+              if (rawAddr && props.name && props.type === 'housenumber' || props.type === 'street') {
+                geoData.enrichedAddress = props.name;
+              }
+            }
+          }
+        } catch (e) {}
+      }
+      if (geoData) {
+        cache[cleanCommuneQuery.toLowerCase()] = geoData;
+        try { localStorage.setItem(cacheKey, JSON.stringify(cache)); } catch (e) {}
+      }
+    }
+
+    if (!geoData) {
+      if (typeof showToast === 'function') showToast('Commune introuvable dans la base officielle française');
+      return;
+    }
+
+    const parts = [geoData.nom];
+    const meta = [geoData.cp, geoData.dept, geoData.region].filter(Boolean).join(', ');
+    const fullPlace = meta ? `${geoData.nom} (${meta})` : geoData.nom;
+    updatePhotoIndicationsField(actKey, '__place', fullPlace);
+    if (geoData.arrondissement && !ext.communeArrondissement) {
+      updatePhotoIndicationsField(actKey, 'communeArrondissement', geoData.arrondissement);
+    } else if (!ext.communeArrondissement && geoData.dept) {
+      updatePhotoIndicationsField(actKey, 'communeArrondissement', `${geoData.dept}${geoData.codeDept ? ` (${geoData.codeDept})` : ''}`);
+    }
+    if (geoData.enrichedAddress && !rawAddr) {
+      updatePhotoIndicationsField(actKey, 'exactAddress', geoData.enrichedAddress);
+    }
+
+    openEnquetePhotoIndicationsPage(p.id, false, actKey, true);
+    if (typeof showToast === 'function') showToast(`Lieu complété : ${fullPlace}`);
+  } catch (err) {
+    if (typeof showToast === 'function') showToast('Complétion impossible hors ligne ou service indisponible');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', infoTooltipHtml = '', isLocked = false, uncertainSet = null) {
   const lockAttrs = isLocked ? 'disabled readonly tabindex="-1"' : '';
   const lockInputCls = isLocked ? 'opacity-40 select-none pointer-events-none cursor-default' : '';
   const lockLabelCls = isLocked ? 'opacity-40 select-none' : '';
-  const phAttr = placeholder ? `placeholder="${escapeEnqueteAttr(placeholder)}"` : '';
+  const isDateField = ENQUETE_DATE_FIELDS.has(field);
+  const isLastNameField = ENQUETE_LASTNAME_FIELDS.has(field);
+  const effPlaceholder = placeholder || (isDateField ? 'JJ/MM/AAAA' : '');
+  const phAttr = effPlaceholder ? `placeholder="${escapeEnqueteAttr(effPlaceholder)}"` : '';
+  const effUncertainSet = uncertainSet || activePhotoUncertainSet;
+  const isUncertain = !!(effUncertainSet && effUncertainSet.has(field));
+  const uncertainDotHtml = isUncertain
+    ? `<span id="enquete-uncertain-dot-${actKey}-${field}" class="enquete-uncertain-dot" title="Lecture incertaine ou illisible par l'IA — à vérifier sur le document"></span>`
+    : '';
+  const displayVal = value ? normalizeEnqueteFieldValue(field, value) : '';
+  const extraInputCls = isLastNameField ? 'uppercase' : '';
+  const fieldSafe = escapeEnqueteAttr(field);
   return `
-    <div>
-      <label class="flex items-center text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1 whitespace-nowrap truncate ${lockLabelCls}">${label}${infoTooltipHtml}</label>
-      <input type="text" value="${escapeEnqueteAttr(value || '')}" ${phAttr} ${lockAttrs} spellcheck="false" oninput="updatePhotoIndicationsField('${actKey}', '${field}', this.value)" class="w-full px-3 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none ${lockInputCls}" />
+    <div data-enquete-field-wrap="${fieldSafe}">
+      <label class="flex items-center gap-1.5 text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1 whitespace-nowrap truncate ${lockLabelCls}">${uncertainDotHtml}<span class="truncate">${label}</span>${infoTooltipHtml}</label>
+      <input type="text" data-enquete-field="${fieldSafe}" value="${escapeEnqueteAttr(displayVal)}" ${phAttr} ${lockAttrs} spellcheck="false" onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" onclick="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" oninput="updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value)" onblur="formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this)" class="w-full px-3 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border ${isUncertain ? 'border-[#FF3B30]/45 dark:border-[#FF453A]/50' : 'border-black/[0.05] dark:border-white/[0.08]'} text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none focus:border-[#007AFF]/50 dark:focus:border-[#0A84FF]/60 transition-colors ${extraInputCls} ${lockInputCls}" />
     </div>
   `;
 }
@@ -13985,15 +16537,7 @@ function toggleParentDeceased(event, actKey, prefix, isInlinePanel = false) {
     draft.extraction = {};
   }
 
-  let current = draft.extraction[`${prefix}AliveChoice`];
-  if (current === undefined) {
-    const peopleList = db.people || [];
-    const parentObj = prefix === 'father'
-      ? (p.fatherId ? peopleList.find(x => x.id === p.fatherId) : null)
-      : (prefix === 'mother' ? (p.motherId ? peopleList.find(x => x.id === p.motherId) : null) : null);
-    const defParent = parentObj ? computeParentExtractionData(p, parentObj, prefix === 'mother' ? 'Mère' : 'Père') : null;
-    current = (defParent && (defParent.aliveState === 'Décédé' || defParent.aliveState === 'Décédée')) ? 'deceased' : 'alive';
-  }
+  const current = draft.extraction[`${prefix}AliveChoice`] || 'alive';
 
   draft.extraction[`${prefix}AliveChoice`] = current === 'deceased' ? 'alive' : 'deceased';
   saveEnqueteDraftsToStorage();
@@ -14176,35 +16720,7 @@ function endPhotoCropDraw(event) {
 }
 
 function buildEnquetePerfectAiPrompt(person, key, ev) {
-  if (!person) return '';
-  const peopleList = db.people || [];
-  const sosaMap = calculateAllSosaNumbers();
-  const sosa = sosaMap.get(person.id) || person.sosa;
   const refAct = HISTORICAL_ACT_REFERENTIAL[key] || HISTORICAL_ACT_REFERENTIAL.birth;
-  const actYear = ev ? (ev.year || parseEnqueteDateInput(ev.date).year) : null;
-  const periodKey = detectActHistoricalPeriod(key, actYear);
-  const refPeriod = refAct.periods[periodKey] || refAct.periods.etat_civil_ancien;
-
-  const fatherObj = person.fatherId ? peopleList.find(x => x.id === person.fatherId) : null;
-  const motherObj = person.motherId ? peopleList.find(x => x.id === person.motherId) : null;
-  const spouseObj = (Array.isArray(person.spouseIds) && person.spouseIds.length > 0)
-    ? peopleList.find(x => x.id === person.spouseIds[0])
-    : null;
-
-  const fullName = `${(person.lastName || '').toUpperCase()} ${person.firstName || ''}`.trim() || 'Inconnu';
-  const fatherName = fatherObj ? `${(fatherObj.lastName || '').toUpperCase()} ${fatherObj.firstName || ''}`.trim() : 'Non renseigné';
-  const motherName = motherObj ? `${(motherObj.lastName || '').toUpperCase()} ${motherObj.firstName || ''}`.trim() : 'Non renseignée';
-  const spouseName = spouseObj ? `${(spouseObj.lastName || '').toUpperCase()} ${spouseObj.firstName || ''}`.trim() : 'Non renseigné';
-
-  const bEv = findEnqueteEvent(person, 'birth');
-  const mEv = findEnqueteEvent(person, 'marriage');
-  const dEv = findEnqueteEvent(person, 'death');
-  const knownBirth = bEv ? `${formatEnqueteDateDisplay(bEv.date, bEv.year) || '?'} (${bEv.place || '?'})` : 'Non renseignée';
-  const knownMarriage = mEv ? `${formatEnqueteDateDisplay(mEv.date, mEv.year) || '?'} (${mEv.place || '?'})` : 'Non renseigné';
-  const knownDeath = dEv ? `${formatEnqueteDateDisplay(dEv.date, dEv.year) || '?'} (${dEv.place || '?'})` : 'Non renseigné';
-
-  const evFiles = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
-  const docName = (evFiles[0] && evFiles[0].name) ? evFiles[0].name : 'Document joint';
 
   let actSpecificSchema = '';
   if (key === 'birth') {
@@ -14216,6 +16732,7 @@ function buildEnquetePerfectAiPrompt(person, key, ev) {
     "eventTime": "Heure de naissance convertie au format 24h HH:MM (ex: 'cinq heures du soir' -> '17:00', 'dix heures et demie du matin' -> '10:30')",
     "baptismDate": "Date du baptême au format JJ/MM/AAAA si mentionnée",
     "place": "Commune / Paroisse / Seigneurie de naissance",
+    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement (ex: 5e arrondissement, Arrondissement de Brest) si mentionné",
     "exactAddress": "Adresse exacte, rue, hameau, lieu-dit ou maternité",
     "filiationStatus": "Légitime, Naturel ou Reconnu",
     "socialStatus": "Qualité, statut social ou fiscal mentionné"`;
@@ -14223,6 +16740,7 @@ function buildEnquetePerfectAiPrompt(person, key, ev) {
     actSpecificSchema = `    "date": "Date du mariage au format JJ/MM/AAAA",
     "eventTime": "Heure de célébration",
     "place": "Commune / Paroisse de célébration",
+    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
     "groomLastName": "NOM DE L'ÉPOUX EN MAJUSCULES",
     "groomFirstName": "Prénoms de l'époux",
     "groomBirthDate": "Date de naissance de l'époux (JJ/MM/AAAA)",
@@ -14260,6 +16778,7 @@ function buildEnquetePerfectAiPrompt(person, key, ev) {
     "date": "Date du décès au format JJ/MM/AAAA",
     "eventTime": "Heure du décès",
     "place": "Commune / Paroisse du décès",
+    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
     "exactAddress": "Adresse exacte, rue, hameau ou hôpital du décès",
     "burialDate": "Date d'inhumation / sépulture (JJ/MM/AAAA)",
     "burialPlace": "Lieu d'inhumation / cimetière / église",
@@ -14279,6 +16798,7 @@ function buildEnquetePerfectAiPrompt(person, key, ev) {
     actSpecificSchema = `    "documentNature": "Nature exacte de l'acte ou document (recensement, acte notarié, matricule...)",
     "date": "Date du document au format JJ/MM/AAAA",
     "place": "Commune / Paroisse / Seigneurie",
+    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
     "subjectLastName": "NOM DE LA PERSONNE PRINCIPALE EN MAJUSCULES",
     "subjectFirstName": "Prénoms de la personne principale",
     "exactAddress": "Adresse exacte, rue, hameau",
@@ -14310,23 +16830,16 @@ function buildEnquetePerfectAiPrompt(person, key, ev) {
     "brideMotherDeathPlace": "Lieu du décès si mentionné"` : '';
 
   return `Tu es un paléographe-archiviste d'État spécialiste des actes français anciens (XVIe–XXe siècles : registres paroissiaux, état civil, actes notariés, recensements) et généalogiste certifié selon le standard GPS (Genealogical Proof Standard).
-Ta mission : analyser le document d'archive joint (« ${docName} ») avec une FIABILITÉ DE 100 % afin d'en extraire uniquement des faits certains, vérifiés et directement prouvés par le texte manuscrit concernant la personne et l'événement ciblés ci-dessous.
+Ta mission : transcrire et extraire en VASE CLOS ABSOLU le contenu du scan d'archive joint avec une FIABILITÉ DE 100 %, en te basant UNIQUEMENT sur ce qui est réellement écrit sur l'image.
 
 RÈGLE D'OR ABSOLUE : Mieux vaut une case vide "" qu'une information approximative, devinée ou erronée.
 
 ======================================================================
-1. CIBLE DE L'ENQUÊTE GÉNÉALOGIQUE
+1. PROTOCOLE EN VASE CLOS (EXTRACTION AVEUGLE)
 ======================================================================
-- Personne ciblée : ${fullName}${sosa ? ` (Sosa ${sosa})` : ''}
-- Sexe : ${person.gender === 'F' ? 'Féminin' : 'Masculin'}
-- Type d'acte recherché : ${refAct.title}
-- Repères déjà connus dans l'arbre (UNIQUEMENT pour localiser le bon acte — NE JAMAIS recopier un repère de l'arbre dans une case s'il n'est pas écrit dans l'acte !) :
-  • Naissance connue : ${knownBirth}
-  • Mariage connu : ${knownMarriage}
-  • Décès connu : ${knownDeath}
-  • Père connu : ${fatherName}
-  • Mère connue : ${motherName}
-  • Conjoint connu : ${spouseName}
+- Aucune personne cible et aucun fait préalable ne te sont communiqués : tu travailles strictement à l'aveugle, uniquement à partir du scan fourni.
+- Type de grille d'extraction attendue : ${refAct.title}.
+- Ne présuppose aucun nom, aucune date, aucun lieu ni aucun lien de parenté qui ne soit pas explicitement lisible sur l'image.
 
 ======================================================================
 2. MÉTHODE PALÉOGRAPHIQUE OBLIGATOIRE EN 5 PASSES
@@ -14334,14 +16847,13 @@ RÈGLE D'OR ABSOLUE : Mieux vaut une case vide "" qu'une information approximati
 Procède mentalement dans cet ordre strict AVANT d'écrire le JSON final :
 
 PASSE 1 — INVENTAIRE COMPLET & EXTRACTION ISOLÉE DE CHAQUE ACTE
-- Une page de registre comporte souvent plusieurs actes (haut/bas de page, page gauche/droite, homonymes, mentions marginales).
-- Recense TOUS les actes complets visibles sur la vue dans "inventaireActes.listeTousLesActes" avec leur statut : "ACTE_CIBLE", "ACTE_FAMILLE_PROCHE" (parent/fratrie/conjoint) ou "HORS_CIBLE" (tiers / candidat en attente de choix).
+- Une page de registre comporte souvent plusieurs actes (haut/bas de page, page gauche/droite, mentions marginales).
+- Recense TOUS les actes complets visibles sur la vue dans "inventaireActes.listeTousLesActes" (mets "statut": "ACTE_CIBLE" sur le premier acte principal ou l'acte complet le plus lisible, et "HORS_CIBLE" sur les autres actes complets de la page afin que l'utilisateur choisisse ensuite librement lequel importer).
 - RÈGLE CRUCIALE — EXTRACTION COMPLÈTE PAR ACTE : pour CHAQUE acte listé dans "listeTousLesActes", remplis intégralement son sous-objet "extraction" (archive, actePrincipal, filiationParents, comparantsEtTemoins, signatures, mentionsMarginales, autresPersonnesFAN, gpsVerdict) en n'y mettant QUE les faits de CET acte précis. Ne mélange JAMAIS un témoin, une date, un parent ou une signature d'un acte voisin.
-- Même si la cible dans l'arbre est incomplète, vierge ou ambiguë (ex. homonyme ou fiche sans nom/parents), NE LAISSE JAMAIS les champs d'extraction vides : extrais intégralement chaque acte dans son propre bloc "extraction" afin que l'utilisateur puisse simplement cliquer sur la bonne personne dans l'application.
 - Pour alléger le JSON, tu peux omettre dans "extraction" les clés vides (ne garde que les champs réellement présents dans l'acte).
 
 PASSE 2 — DÉCHIFFRAGE PAR COMPARAISON DE LA MAIN DU SCRIBE
-- Déchiffre d'abord l'acte cible ligne par ligne, mot à mot, dans "transcription".
+- Déchiffre d'abord chaque acte ligne par ligne, mot à mot, dans "transcription".
 - Pour chaque mot difficile (lieu-dit, patronyme, prénom, profession), compare la forme de chaque lettre douteuse avec les mêmes lettres écrites ailleurs dans le même acte par le même rédacteur.
 - Tiens compte systématiquement des pièges de la cursive française ancienne :
   • "s" long ("ſ") souvent confondu avec "f" ou "l" ;
@@ -14353,15 +16865,14 @@ PASSE 2 — DÉCHIFFRAGE PAR COMPARAISON DE LA MAIN DU SCRIBE
 PASSE 3 — RECOUPEMENT CHRONOLOGIQUE & TOPONYMIQUE
 - DATES (CRITIQUE) : distingue toujours la date de RÉDACTION de l'acte (en tête : ex. "Du troisième jour de janvier 1815") de la date de l'ÉVÉNEMENT (ex. "né hier" = J-1 soit 02/01/1815, "avant-hier" = J-2, "ce jour" = J, "le douze du présent mois"). Convertis avec exactitude les dates du calendrier républicain (An I à XIV) en calendrier grégorien JJ/MM/AAAA.
 - HEURES : convertis l'heure mentionnée au format 24h strict HH:MM (ex. "cinq heures du soir" → "17:00", "dix heures et demie du matin" → "10:30", "midi" → "12:00", "minuit" → "00:00", "trois heures de relevée" → "15:00").
-- TOPONYMIE, PATRONYMES & VARIANTES ORTHOGRAPHIQUES D'ÉPOQUE :
-  • Pour IDENTIFIER l'acte cible, tolère toutes les fautes d'orthographe et variantes phonétiques d'époque des noms propres et prénoms (ex. LE BOULANGER / LEBOULANGER / BOULANGÉ, Henry / Henri, TASSEL / TASEL, consonnes doublées, y/i, s/z, accents absents, particules collées ou séparées) : n'écarte JAMAIS le bon acte à cause d'une variante orthographique.
-  • Pour EXTRAIRE dans les cases (Nom, Prénoms) et dans la "transcription", conserve FIDÈLEMENT la graphie exacte telle qu'elle est écrite dans l'acte (sans la « corriger » avec l'orthographe moderne de l'arbre ; seul le nom de famille est mis en MAJUSCULES).
-  • Pour les hameaux, sections et lieux-dits, une fois la commune/paroisse identifiée, confronte la graphie manuscrite avec la toponymie réelle de cette commune/région (cadastre napoléonien, lieux-dits locaux) pour lever les lettres ambiguës — UNIQUEMENT si le tracé manuscrit correspond réellement.
+- GRAPHIE FIDÈLE : conserve FIDÈLEMENT l'orthographe exacte des patronymes, prénoms et lieux telle qu'elle est écrite dans l'acte (seul le nom de famille est mis en MAJUSCULES). Ne modernise et ne corrige jamais un nom propre.
 
 PASSE 4 — CONTRÔLE QUALITÉ 100 % (ZÉRO BRUIT DANS LES CASES)
-- Chaque champ structuré doit être 100 % prouvé par le texte de l'acte cible.
-- ZÉRO "[?]", ZÉRO "[illisible]" et ZÉRO hypothèse ("Probable", "Sans doute", "Peut-être") dans les cases structurées : réserve EXCLUSIVEMENT "[?]" et "[illisible]" au champ "transcription" ! Si un mot d'une case structurée reste vraiment illisible, laisse la case vide "" plutôt que d'y mettre un doute ou une invention.
-- Mets tous les noms de famille en MAJUSCULES.
+- Chaque champ structuré doit être 100 % prouvé par le texte du scan.
+- FORMATS OBLIGATOIRES : TOUTES les dates sans exception au format strict JJ/MM/AAAA (ex: "04/03/1892") ; TOUS les noms de famille en MAJUSCULES (ex: "LE BOULANGER").
+- CHAMPS INCERTAINS OU ILLISIBLES : si tu n'es pas sûr à 100 % de la lecture d'un champ ou si un mot est illisible/abîmé, ajoute la clé exacte de ce champ dans le tableau "champsIncertains" (ex: ["fatherLastName", "actDate"]) afin que l'application signale ce champ et sa section par une pastille rouge de vérification.
+- LOCALISATION VISUELLE (OPTIONNEL) : lorsque c'est possible, renseigne dans "zonesSurlignage" les coordonnées normalisées [yMin, xMin, yMax, xMax] (entiers de 0 à 1000) de chaque champ sur le scan pour permettre le surlignage interactif.
+- ZÉRO "[?]", ZÉRO "[illisible]" et ZÉRO hypothèse ("Probable", "Sans doute", "Peut-être") dans les cases structurées : réserve EXCLUSIVEMENT "[?]" et "[illisible]" au champ "transcription" ! Si un mot d'une case structurée reste vraiment illisible, laisse la case vide "" et ajoute sa clé dans "champsIncertains".
 - Pour "*AliveChoice" des parents : "deceased" uniquement si explicitement dit "feu/feue/défunt(e)/décédé(e)" dans l'acte ; "alive" si vivant/présent/consentant/cité sans mention de décès ; "" si non mentionné.
 - Pour "signatures" : laisse "" (chaîne vide) pour tout rôle inexistant ou non mentionné (n'écris jamais "Absent" partout ; utilise "Oui (signé)", "Ne sait signer" ou "Non signé" uniquement pour les personnes réellement présentes/citées).
 - Aucune photo ou image ne doit être générée : réponds EXCLUSIVEMENT par le bloc JSON strict ci-dessous.
@@ -14369,11 +16880,11 @@ PASSE 4 — CONTRÔLE QUALITÉ 100 % (ZÉRO BRUIT DANS LES CASES)
 PASSE 5 — ANALYSE GPS & CERCLE FAN (FRIENDS, ASSOCIATES, NEIGHBORS)
 - CERCLE FAN COMPLET : pour chaque déclarant, parrain, marraine et témoin, relève avec soin le hameau/lieu-dit exact (voisinage immédiat), la profession, les qualités honorifiques (Honorable homme, Sieur, Maître, Laboureur...) et la capacité à signer.
 - PERSONNES SECONDAIRES CACHÉES : si l'acte cite au détour d'une phrase d'autres individus (sage-femme / matrone, précédent conjoint, tuteur, curateur, propriétaire, voisin nommé hors témoins), liste-les dans "autresPersonnesFAN" (laisse [] s'il n'y en a aucun).
-- ANALYSE CRITIQUE GPS DANS "gpsVerdict" : structure ta conclusion GPS en 4 points concis :
+- ANALYSE CRITIQUE GPS DANS "gpsVerdict" : structure ta conclusion GPS en 4 points concis basés UNIQUEMENT sur le document :
   1) Qualification (Source originale ou dérivée · Information primaire ou secondaire · Preuve directe ou indirecte) ;
-  2) Corrélation (concordance des dates, lieux, filiation et réseau FAN) ;
-  3) Conflits ou anomalies éventuels (écart d'âge/date/patronyme avec les repères de l'arbre, rature ou surcharge manuscrite — ou "Aucun conflit constaté") ;
-  4) Verdict final.
+  2) Cohérence interne (dates, âges, lieux, filiation et réseau FAN au sein de l'acte) ;
+  3) Anomalies matérielles éventuelles (rature, surcharge, lacune, encre pâle — ou "Aucune anomalie constatée") ;
+  4) Verdict de lisibilité.
 
 ======================================================================
 3. FORMAT DE RÉPONSE ATTENDU (JSON STRICT UNIQUEMENT)
@@ -14384,20 +16895,21 @@ Réponds uniquement par un bloc JSON valide respectant exactement ces clés (ne 
 {
   "inventaireActes": {
     "totalActesSurDocument": 1,
-    "noteDeFiltrage": "Résumé de la distinction entre les actes de la page et l'acte retenu",
+    "noteDeFiltrage": "Résumé neutre des actes présents sur la vue",
     "listeTousLesActes": [
       {
         "position": "Ex: Page de gauche, acte n° 3",
         "typeActe": "${refAct.title}",
         "date": "JJ/MM/AAAA",
-        "personnesPrincipales": "${fullName}",
+        "personnesPrincipales": "NOM Prénoms tels qu'écrits dans l'acte",
         "parents": "NOM Prénoms du père & NOM Prénoms de la mère (si mentionnés)",
         "statut": "ACTE_CIBLE",
-        "justification": "Correspond à la personne recherchée",
+        "justification": "Résumé neutre de l'acte (type, date, lieu)",
         "extraction": {
           "archive": {
             "supportType": "Type de support archivistique réellement observé dans le document (ex: Registre d'état civil, Registre paroissial, Acte notarié...), sinon vide",
-            "cote": "Cote archivistique si visible sur l'image/nom du fichier, sinon vide",
+            "actDate": "Date de RÉDACTION / déclaration inscrite en tête de l'acte au format JJ/MM/AAAA (ex: 'Du 15 mars 1892' alors que l'enfant est né 'hier' le 14/03/1892)",
+            "cote": "Cote archivistique si visible sur l'image, sinon vide",
             "folioOrView": "Numéro de vue, page ou folio si visible",
             "actNumber": "Numéro d'acte inscrit en marge",
             "transcription": "Transcription diplomatique intégrale, mot à mot, uniquement de CET acte (et de ses mentions marginales)"
@@ -14514,6 +17026,10 @@ ${actSpecificSchema}
       "residence": ""
     }
   ],
+  "champsIncertains": ["Clés exactes des champs où la lecture est incertaine ou impossible, ou [] si tout est certain"],
+  "zonesSurlignage": {
+    "subjectLastName": [0, 0, 0, 0]
+  },
   "gpsVerdict": "Conclusion GPS structurée (Source originale/dérivée · Info primaire/secondaire · Preuve directe/indirecte · Corrélation FAN · Conflits/ratures éventuels · Verdict final)."
         }
       }
@@ -14538,6 +17054,29 @@ function markEnquetePillPromptCopied(key) {
     pasteBtn.innerHTML = '<span>Coller la transcription</span>';
     pasteBtn.className = 'inline-flex items-center justify-center py-2 px-5 rounded-full text-[13px] font-semibold transition-all select-none bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer';
   }
+}
+
+async function openEnqueteInGoogleAiMode(event, key) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const ta = document.getElementById(`enquete-pill-ai-prompt-${key}`);
+  if (ta) {
+    const text = ta.value;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+      }
+    } catch (e) {}
+  }
+  markEnquetePillPromptCopied(key);
+  window.open('https://www.google.com/search?udm=50', '_blank', 'noopener');
+  if (typeof showToast === 'function') {
+    showToast('Prompt copié · Collez (Ctrl+V) et glissez le document dans Google IA');
+  }
+  pasteEnqueteAiAndGoNext(null, key);
 }
 
 async function copyEnquetePillPrompt(event, key) {
@@ -15143,9 +17682,15 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
 
   const draft = ensureEnqueteDraft(p, key);
   if (!draft) return 0;
-  if (!draft.extraction || typeof draft.extraction !== 'object') {
-    draft.extraction = {};
-  }
+  // Réinitialiser les champs d'extraction précédents (tout en conservant les fichiers joints sourceFiles)
+  // afin que seules les données extraites de ce document apparaissent.
+  draft.date = '';
+  draft.year = null;
+  draft.place = '';
+  draft.sources = '';
+  draft.extraction = {};
+  draft.fanMembers = [];
+  draft.gpsVerdict = '';
 
   let filledCount = 0;
   const cleanAiVal = (val, allowPaleoMarkers = false) => {
@@ -15161,10 +17706,18 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
     }
     return str;
   };
+  const uncertainCollector = new Set();
+  const collectRawUncertain = (k, rawVal) => {
+    if (typeof rawVal === 'string' && /\[\?\]|\[illisible\]|\billisible\b/i.test(rawVal)) {
+      uncertainCollector.add(k);
+    }
+  };
   const setExt = (k, val) => {
+    collectRawUncertain(k, val);
     const str = cleanAiVal(val, k === 'transcription');
     if (!str) return;
-    draft.extraction[k] = str;
+    const normalized = (k === 'transcription') ? str : normalizeEnqueteFieldValue(k, str);
+    draft.extraction[k] = normalized;
     filledCount++;
   };
 
@@ -15177,14 +17730,19 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   const arch = parsed.archive || parsed;
   if (arch && typeof arch === 'object') {
     setExt('supportType', arch.supportType);
-    const coteClean = cleanAiVal(arch.cote);
+    const actDateClean = cleanAiVal(arch.actDate || parsed.actDate || parsed.declarationDate);
+    if (actDateClean) {
+      const parsedActDate = parseEnqueteDateInput(actDateClean);
+      setExt('actDate', parsedActDate.storedDate || actDateClean);
+    }
+    const coteClean = cleanAiVal(arch.cote || (parsed.actePrincipal && parsed.actePrincipal.cote));
     if (coteClean) {
       draft.sources = coteClean;
       filledCount++;
     }
     setExt('folioOrView', arch.folioOrView);
     setExt('actNumber', arch.actNumber);
-    setExt('transcription', arch.transcription);
+    setExt('transcription', arch.transcription || parsed.transcription);
   }
 
   // 3. Acte principal (date, lieu + champs spécifiques)
@@ -15197,7 +17755,7 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
       draft.year = parsedDate.year;
       filledCount++;
     }
-    const placeClean = cleanAiVal(main.place);
+    const placeClean = cleanAiVal(main.place || main.lieu);
     if (placeClean) {
       draft.place = placeClean;
       filledCount++;
@@ -15237,6 +17795,87 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
     Object.keys(comp).forEach(k => setExt(k, comp[k]));
 
     if (!Array.isArray(draft.fanMembers)) draft.fanMembers = [];
+    const normFanToken = (s) => String(s || '')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/\b(le|la|les|de|du|des|d)\b/g, ' ')
+      .replace(/[^a-z0-9]/g, '');
+
+    const fanSimilarity = (a, b) => {
+      const s1 = normFanToken(a);
+      const s2 = normFanToken(b);
+      if (!s1 || !s2) return 0;
+      if (s1 === s2) return 1;
+      if (s1.includes(s2) || s2.includes(s1)) return 0.92;
+      const m = s1.length, n = s2.length;
+      const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+      for (let i = 0; i <= m; i++) dp[i][0] = i;
+      for (let j = 0; j <= n; j++) dp[0][j] = j;
+      for (let i = 1; i <= m; i++) {
+        for (let j = 1; j <= n; j++) {
+          const cost = s1[i - 1] === s2[j - 1] ? 0 : 1;
+          dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
+      }
+      return 1 - (dp[m][n] / Math.max(m, n));
+    };
+
+    const detectSmartFanDecision = (fn, ln, relStr) => {
+      const relLow = String(relStr || '').toLowerCase();
+      const peopleArr = (db && Array.isArray(db.people)) ? db.people : [];
+
+      const scorePair = (pFn, pLn) => {
+        const sLn = fanSimilarity(ln, pLn);
+        const sFn = fanSimilarity(fn, pFn);
+        if (ln && pLn && fn && pFn) return (sLn * 0.58) + (sFn * 0.42);
+        if (ln && pLn) return sLn * 0.85;
+        return sFn * 0.7;
+      };
+
+      // 1. Vérifier Père / Mère déjà liés dans l'arbre (avec ou sans mention explicite du lien)
+      const linkedFather = p.fatherId ? peopleArr.find(x => x.id === p.fatherId) : null;
+      const linkedMother = p.motherId ? peopleArr.find(x => x.id === p.motherId) : null;
+      if (linkedFather && (scorePair(linkedFather.firstName, linkedFather.lastName) >= 0.82 || (/\bp[eè]re\b/.test(relLow) && fanSimilarity(ln, linkedFather.lastName) >= 0.7))) {
+        return { decision: 'MERGE', targetId: linkedFather.id, matchBadge: 'Père détecté · Fusion suggérée' };
+      }
+      if (linkedMother && (scorePair(linkedMother.firstName, linkedMother.lastName) >= 0.82 || (/\bm[eè]re\b/.test(relLow) && fanSimilarity(ln, linkedMother.lastName) >= 0.7))) {
+        return { decision: 'MERGE', targetId: linkedMother.id, matchBadge: 'Mère détectée · Fusion suggérée' };
+      }
+
+      // 2. Vérifier Père / Mère nouvellement extraits dans Filiation (évite un doublon si le déclarant est le père/la mère)
+      const extFatherLn = parents.fatherLastName || '';
+      const extFatherFn = parents.fatherFirstName || '';
+      if ((extFatherLn || extFatherFn) && (scorePair(extFatherFn, extFatherLn) >= 0.84 || (/\bp[eè]re\b/.test(relLow) && fanSimilarity(ln, extFatherLn) >= 0.72))) {
+        return { decision: 'IGNORE', targetId: '', matchBadge: 'Déjà dans Filiation (Père)' };
+      }
+      const extMotherLn = parents.motherLastName || '';
+      const extMotherFn = parents.motherFirstName || '';
+      if ((extMotherLn || extMotherFn) && (scorePair(extMotherFn, extMotherLn) >= 0.84 || (/\bm[eè]re\b/.test(relLow) && fanSimilarity(ln, extMotherLn) >= 0.72))) {
+        return { decision: 'IGNORE', targetId: '', matchBadge: 'Déjà dans Filiation (Mère)' };
+      }
+
+      // 3. Vérifier tout autre individu très similaire déjà présent dans la base (pré-proposer MERGE)
+      let bestPerson = null;
+      let bestScore = 0;
+      peopleArr.forEach(cand => {
+        if (!cand || cand.id === p.id) return;
+        const sc = scorePair(cand.firstName, cand.lastName);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestPerson = cand;
+        }
+      });
+      if (bestPerson && bestScore >= 0.86) {
+        return {
+          decision: 'MERGE',
+          targetId: bestPerson.id,
+          matchBadge: `Doublon probable (${Math.round(bestScore * 100)} %) · Fusion suggérée`
+        };
+      }
+
+      return { decision: 'CREATE_NEW', targetId: '', matchBadge: '' };
+    };
+
     const pushFanIfNew = (role, firstName, lastName, occupation, relation) => {
       const fn = String(firstName || '').trim();
       const ln = String(lastName || '').trim();
@@ -15247,14 +17886,16 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
       );
       if (!exists) {
         const occRel = [occupation, relation].map(s => String(s || '').trim()).filter(Boolean).join(' · ');
+        const smart = detectSmartFanDecision(fn, ln, `${role} ${relation || ''}`);
         draft.fanMembers.push({
           id: `fan-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
           role,
           firstName: fn,
           lastName: ln,
           occupation: occRel,
-          decision: 'CREATE_NEW',
-          targetId: ''
+          decision: smart.decision,
+          targetId: smart.targetId,
+          matchBadge: smart.matchBadge
         });
       }
     };
@@ -15300,7 +17941,35 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
     Object.keys(marg).forEach(k => setExt(k, marg[k]));
   }
 
-  // 7. Verdict GPS
+  // 7. Champs incertains, zones de surlignage & Verdict GPS
+  const rawUncertain = Array.isArray(parsed.champsIncertains)
+    ? parsed.champsIncertains
+    : (parsed.archive && Array.isArray(parsed.archive.champsIncertains) ? parsed.archive.champsIncertains : []);
+  rawUncertain.forEach(k => {
+    const s = String(k || '').trim();
+    if (s && !/^Clés exactes/i.test(s)) uncertainCollector.add(s);
+  });
+  draft.extraction.aiUncertainFields = Array.from(uncertainCollector);
+
+  const rawBoxes = (parsed.zonesSurlignage && typeof parsed.zonesSurlignage === 'object')
+    ? parsed.zonesSurlignage
+    : ((parsed.archive && parsed.archive.zonesSurlignage && typeof parsed.archive.zonesSurlignage === 'object') ? parsed.archive.zonesSurlignage : null);
+  if (rawBoxes) {
+    const validBoxes = {};
+    Object.keys(rawBoxes).forEach(k => {
+      const b = rawBoxes[k];
+      if (Array.isArray(b) && b.length === 4 && b.every(n => typeof n === 'number' && isFinite(n))) {
+        const [y1, x1, y2, x2] = b;
+        if ((y2 > y1 || x2 > x1) && y1 >= 0 && x1 >= 0 && y2 <= 1000 && x2 <= 1000) {
+          validBoxes[k] = [y1, x1, y2, x2];
+        }
+      }
+    });
+    if (Object.keys(validBoxes).length > 0) {
+      draft.extraction.aiHighlightBoxes = validBoxes;
+    }
+  }
+
   const gpsClean = cleanAiVal(parsed.gpsVerdict);
   if (gpsClean) {
     draft.gpsVerdict = gpsClean;
@@ -15364,16 +18033,23 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       clearTimeout(window._enqueteHideTimer);
       window._enqueteHideTimer = null;
     }
-    nextPage.classList.remove('is-open', 'is-dragging');
-    nextPage.style.removeProperty('transform');
-    nextPage.classList.remove('hidden');
-    void nextPage.offsetWidth; // Force le paint initial hors-écran à droite (translate3d(100%, 0, 0))
-    requestAnimationFrame(() => {
+    const wasAlreadyOpen = nextPage.classList.contains('is-open') && !nextPage.classList.contains('hidden');
+    if (wasAlreadyOpen) {
+      nextPage.classList.remove('is-dragging');
+      nextPage.style.removeProperty('transform');
+      if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+    } else {
+      nextPage.classList.remove('is-open', 'is-dragging');
+      nextPage.style.removeProperty('transform');
+      nextPage.classList.remove('hidden');
+      void nextPage.offsetWidth;
       requestAnimationFrame(() => {
-        if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
-        nextPage.classList.add('is-open');
+        requestAnimationFrame(() => {
+          if (sheetBackdrop) sheetBackdrop.classList.add('is-open');
+          nextPage.classList.add('is-open');
+        });
       });
-    });
+    }
   }
   updateSearchToolbarTitle('Enquête');
   updateEnqueteSheetBackBtn();
@@ -15396,6 +18072,14 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
 
     const ev = getEnqueteWorkingEvent(p, key);
     const ext = (ev && ev.extraction) ? ev.extraction : {};
+    activePhotoUncertainSet = getEnqueteUncertainFieldsSet(ev);
+    const hasUncertainKeys = (keysList) => !!(activePhotoUncertainSet && keysList.some(k => activePhotoUncertainSet.has(k)));
+    const placeCompleteBtnHtml = `
+      <button type="button" onclick="autocompleteEnquetePlace(event, '${key}')" title="Compléter automatiquement le code postal, le département, la région et l'arrondissement via la base officielle française" class="enquete-place-complete-btn">
+        <i data-lucide="map-pin" class="w-3.5 h-3.5 stroke-[2.1]"></i>
+        <span>Compléter le lieu</span>
+      </button>
+    `;
     const actYear = ev ? (ev.year || parseEnqueteDateInput(ev.date).year) : null;
     const periodKey = detectActHistoricalPeriod(key, actYear);
     const refAct = HISTORICAL_ACT_REFERENTIAL[key] || HISTORICAL_ACT_REFERENTIAL.birth;
@@ -15405,20 +18089,9 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const placeVal = ev ? (ev.place || '') : '';
     const coteVal = ev ? (ev.sources || ev.source || '') : '';
 
-    // Parents & Conjoint par défaut depuis l'arbre
-    const fatherObj = p.fatherId ? peopleList.find(x => x.id === p.fatherId) : null;
-    const motherObj = p.motherId ? peopleList.find(x => x.id === p.motherId) : null;
-    const spouseObj = (Array.isArray(p.spouseIds) && p.spouseIds.length > 0)
-      ? peopleList.find(x => x.id === p.spouseIds[0])
-      : null;
-
-    const defFather = computeParentExtractionData(p, fatherObj, 'Père');
-    const defMother = computeParentExtractionData(p, motherObj, 'Mère');
     const fullName = `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim();
-    const spouseFullName = spouseObj ? `${(spouseObj.lastName || '').toUpperCase()} ${spouseObj.firstName || ''}`.trim() : '';
 
-    // Rigueur GPS : les cases contiennent UNIQUEMENT les données extraites de CET acte (l'arbre existant sert de placeholder discret en français)
-    const treeHint = (v) => (v ? `Arbre : ${v}` : '');
+    // Règle stricte : les cases contiennent UNIQUEMENT les données extraites de CET acte (zéro pré-remplissage ou indice issu du GEDCOM / arbre)
     const fLastName = ext.fatherLastName || '';
     const fFirstName = ext.fatherFirstName || '';
     const fBirthDate = ext.fatherBirthDate || '';
@@ -15429,14 +18102,6 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const fAliveChoice = ext.fatherAliveChoice || '';
     const fDeathDate = ext.fatherDeathDate || '';
     const fDeathPlace = ext.fatherDeathPlace || '';
-
-    const fPhLastName = treeHint(defFather.lastName);
-    const fPhFirstName = treeHint(defFather.firstName);
-    const fPhBirthDate = treeHint(formatGedcomDateToFr(defFather.birthDate));
-    const fPhAge = treeHint(defFather.age);
-    const fPhJob = treeHint(defFather.occupation);
-    const fPhBirthPlace = treeHint(defFather.birthPlace);
-    const fPhResidence = treeHint(defFather.residence);
 
     const mLastName = ext.motherLastName || '';
     const mFirstName = ext.motherFirstName || '';
@@ -15449,24 +18114,14 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const mDeathDate = ext.motherDeathDate || '';
     const mDeathPlace = ext.motherDeathPlace || '';
 
-    const mPhLastName = treeHint(defMother.lastName);
-    const mPhFirstName = treeHint(defMother.firstName);
-    const mPhBirthDate = treeHint(formatGedcomDateToFr(defMother.birthDate));
-    const mPhAge = treeHint(defMother.age);
-    const mPhJob = treeHint(defMother.occupation);
-    const mPhBirthPlace = treeHint(defMother.birthPlace);
-    const mPhResidence = treeHint(defMother.residence);
-
     const bfAliveChoice = ext.brideFatherAliveChoice || '';
     const bmAliveChoice = ext.brideMotherAliveChoice || '';
 
-    // Fichier photo / PDF lié
-    const linkedSources = (db.sources || []).filter(s => Array.isArray(s.personIds) && s.personIds.includes(p.id));
+    // Fichier photo / PDF lié UNIQUEMENT à cet acte
     const evFiles = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
     const primaryFile = evFiles[0] || null;
     const photoPreviewUrl = (primaryFile && primaryFile.url)
       || (ev && ev.mediaUrl)
-      || (linkedSources[0] && linkedSources[0].imageDataUrl)
       || '';
     const isPdfPreview = !!photoPreviewUrl && (
       (primaryFile && primaryFile.type === 'application/pdf')
@@ -15479,94 +18134,98 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       primaryFile ? primaryFile.type : (isPdfPreview ? 'application/pdf' : '')
     );
 
-    const defaultTranscription = ext.transcription
-      || (ev && ev.notes)
-      || (linkedSources[0] && linkedSources[0].transcription)
-      || '';
+    const defaultTranscription = ext.transcription || '';
 
     const supportVal = ext.supportType || '';
-    const witnessesDefault = Array.isArray(p.witnesses) ? p.witnesses : [];
 
-    // Champs principaux spécifiques selon le type d'acte (tous séparés 1 à 1)
+    // Champs principaux spécifiques selon le type d'acte (strictement issus du document)
     let mainFieldsHtml = '';
     if (key === 'birth') {
-      const genderDefault = p.gender === 'M' ? 'Masculin' : (p.gender === 'F' ? 'Féminin' : '');
       const birthTimeFormatted = formatEnqueteTimeToHHMM(ext.eventTime || ext.eventHour || '', ext.eventMinute || '');
       mainFieldsHtml = `
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
-          ${renderPhotoFieldInput(key, "Nom de famille de l'enfant", 'subjectLastName', ext.subjectLastName !== undefined ? ext.subjectLastName : (p.lastName || '').toUpperCase())}
-          ${renderPhotoFieldInput(key, "Prénoms de l'enfant", 'subjectFirstName', ext.subjectFirstName !== undefined ? ext.subjectFirstName : (p.firstName || ''))}
+          ${renderPhotoFieldInput(key, "Nom de famille de l'enfant", 'subjectLastName', ext.subjectLastName || '')}
+          ${renderPhotoFieldInput(key, "Prénoms de l'enfant", 'subjectFirstName', ext.subjectFirstName || '')}
           ${renderPhotoFieldInput(key, 'Choix de nom', 'subjectChosenName', ext.subjectChosenName)}
-          ${renderPhotoFieldInput(key, 'Sexe', 'subjectGender', ext.subjectGender !== undefined ? ext.subjectGender : genderDefault)}
+          ${renderPhotoFieldInput(key, 'Sexe', 'subjectGender', ext.subjectGender || '')}
           ${renderPhotoFieldInput(key, 'Date de naissance', '__date', dateDisplay)}
           ${renderPhotoFieldInput(key, 'Heure de naissance', 'eventTime', birthTimeFormatted)}
           ${renderPhotoFieldInput(key, 'Date du baptême', 'baptismDate', ext.baptismDate)}
           ${renderPhotoFieldInput(key, 'Commune / Paroisse / Seigneurie', '__place', placeVal)}
+          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
           ${renderPhotoFieldInput(key, 'Adresse exacte', 'exactAddress', ext.exactAddress)}
+          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
           ${renderPhotoFieldInput(key, 'Filiation / Statut', 'filiationStatus', ext.filiationStatus, '', FILIATION_INFO_BADGE_HTML)}
           ${renderPhotoFieldInput(key, 'Statut fiscal / social', 'socialStatus', ext.socialStatus)}
         </div>
       `;
     } else if (key === 'marriage') {
+      const groomSubHtml = `
+        <div class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Nom', 'groomLastName', ext.groomLastName || '')}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'groomFirstName', ext.groomFirstName || '')}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${renderPhotoFieldInput(key, 'Date de naissance', 'groomBirthDate', ext.groomBirthDate)}
+            ${renderPhotoFieldInput(key, 'Âge', 'groomAge', ext.groomAge)}
+            ${renderPhotoFieldInput(key, 'Majeur / Mineur', 'groomMajority', ext.groomMajority)}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'groomBirthPlace', ext.groomBirthPlace)}
+            ${renderPhotoFieldInput(key, 'Profession', 'groomOccupation', ext.groomOccupation || '')}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Domicile actuel', 'groomResidence', ext.groomResidence)}
+            ${renderPhotoFieldInput(key, "Paroisse d'origine", 'groomOriginParish', ext.groomOriginParish)}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'État matrimonial antérieur', 'groomPriorStatus', ext.groomPriorStatus)}
+            ${renderPhotoFieldInput(key, 'Ancien conjoint', 'groomPriorSpouse', ext.groomPriorSpouse)}
+          </div>
+        </div>
+      `;
+      const brideSubHtml = `
+        <div class="space-y-2.5">
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Nom', 'brideLastName', ext.brideLastName || '')}
+            ${renderPhotoFieldInput(key, 'Prénoms', 'brideFirstName', ext.brideFirstName || '')}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${renderPhotoFieldInput(key, 'Date de naissance', 'brideBirthDate', ext.brideBirthDate)}
+            ${renderPhotoFieldInput(key, 'Âge', 'brideAge', ext.brideAge)}
+            ${renderPhotoFieldInput(key, 'Majeure / Mineure', 'brideMajority', ext.brideMajority)}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideBirthPlace', ext.brideBirthPlace)}
+            ${renderPhotoFieldInput(key, 'Profession', 'brideOccupation', ext.brideOccupation || '')}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'Domicile actuel', 'brideResidence', ext.brideResidence)}
+            ${renderPhotoFieldInput(key, "Paroisse d'origine", 'brideOriginParish', ext.brideOriginParish)}
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            ${renderPhotoFieldInput(key, 'État matrimonial antérieur', 'bridePriorStatus', ext.bridePriorStatus)}
+            ${renderPhotoFieldInput(key, 'Ancien conjoint', 'bridePriorSpouse', ext.bridePriorSpouse)}
+          </div>
+        </div>
+      `;
+      const groomLbl = [ext.groomLastName, ext.groomFirstName].filter(Boolean).join(' ').trim();
+      const brideLbl = [ext.brideLastName, ext.brideFirstName].filter(Boolean).join(' ').trim();
+      const groomUncertain = hasUncertainKeys(['groomLastName', 'groomFirstName', 'groomBirthDate', 'groomAge', 'groomMajority', 'groomBirthPlace', 'groomOccupation', 'groomResidence', 'groomOriginParish', 'groomPriorStatus', 'groomPriorSpouse']);
+      const brideUncertain = hasUncertainKeys(['brideLastName', 'brideFirstName', 'brideBirthDate', 'brideAge', 'brideMajority', 'brideBirthPlace', 'brideOccupation', 'brideResidence', 'brideOriginParish', 'bridePriorStatus', 'bridePriorSpouse']);
       mainFieldsHtml = `
         <div class="space-y-4">
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
             ${renderPhotoFieldInput(key, 'Date du mariage', '__date', dateDisplay)}
             ${renderPhotoFieldInput(key, 'Heure de célébration', 'eventTime', ext.eventTime)}
             ${renderPhotoFieldInput(key, 'Commune / Paroisse de célébration', '__place', placeVal)}
+            ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
-            <!-- Époux / Conjoint 1 -->
-            <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Époux / Conjoint 1</div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Nom', 'groomLastName', ext.groomLastName !== undefined ? ext.groomLastName : (p.lastName || '').toUpperCase())}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'groomFirstName', ext.groomFirstName !== undefined ? ext.groomFirstName : (p.firstName || ''))}
-              </div>
-              <div class="grid grid-cols-3 gap-2">
-                ${renderPhotoFieldInput(key, 'Date de naissance', 'groomBirthDate', ext.groomBirthDate)}
-                ${renderPhotoFieldInput(key, 'Âge', 'groomAge', ext.groomAge)}
-                ${renderPhotoFieldInput(key, 'Majeur / Mineur', 'groomMajority', ext.groomMajority)}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Lieu de naissance', 'groomBirthPlace', ext.groomBirthPlace)}
-                ${renderPhotoFieldInput(key, 'Profession', 'groomOccupation', ext.groomOccupation !== undefined ? ext.groomOccupation : (p.occupation || ''))}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Domicile actuel', 'groomResidence', ext.groomResidence)}
-                ${renderPhotoFieldInput(key, "Paroisse d'origine", 'groomOriginParish', ext.groomOriginParish)}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'État matrimonial antérieur', 'groomPriorStatus', ext.groomPriorStatus)}
-                ${renderPhotoFieldInput(key, 'Ancien conjoint', 'groomPriorSpouse', ext.groomPriorSpouse)}
-              </div>
-            </div>
-
-            <!-- Épouse / Conjoint 2 -->
-            <div class="p-3 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] space-y-2.5">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Épouse / Conjoint 2</div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Nom', 'brideLastName', ext.brideLastName !== undefined ? ext.brideLastName : (spouseObj ? (spouseObj.lastName || '').toUpperCase() : ''))}
-                ${renderPhotoFieldInput(key, 'Prénoms', 'brideFirstName', ext.brideFirstName !== undefined ? ext.brideFirstName : (spouseObj ? (spouseObj.firstName || '') : ''))}
-              </div>
-              <div class="grid grid-cols-3 gap-2">
-                ${renderPhotoFieldInput(key, 'Date de naissance', 'brideBirthDate', ext.brideBirthDate)}
-                ${renderPhotoFieldInput(key, 'Âge', 'brideAge', ext.brideAge)}
-                ${renderPhotoFieldInput(key, 'Majeure / Mineure', 'brideMajority', ext.brideMajority)}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideBirthPlace', ext.brideBirthPlace)}
-                ${renderPhotoFieldInput(key, 'Profession', 'brideOccupation', ext.brideOccupation !== undefined ? ext.brideOccupation : (spouseObj && spouseObj.occupation ? spouseObj.occupation : ''))}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'Domicile actuel', 'brideResidence', ext.brideResidence)}
-                ${renderPhotoFieldInput(key, "Paroisse d'origine", 'brideOriginParish', ext.brideOriginParish)}
-              </div>
-              <div class="grid grid-cols-2 gap-2">
-                ${renderPhotoFieldInput(key, 'État matrimonial antérieur', 'bridePriorStatus', ext.bridePriorStatus)}
-                ${renderPhotoFieldInput(key, 'Ancien conjoint', 'bridePriorSpouse', ext.bridePriorSpouse)}
-              </div>
-            </div>
+          <div class="flex items-center justify-end">${placeCompleteBtnHtml}</div>
+          <div class="enquete-photo-sub-group pt-1">
+            ${renderPhotoSubSection('groom', groomLbl ? `Époux · ${groomLbl}` : 'Époux / Conjoint 1', groomSubHtml, '', groomUncertain)}
+            ${renderPhotoSubSection('bride', brideLbl ? `Épouse · ${brideLbl}` : 'Épouse / Conjoint 2', brideSubHtml, '', brideUncertain)}
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
@@ -15587,21 +18246,23 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     } else if (key === 'death') {
       mainFieldsHtml = `
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-          ${renderPhotoFieldInput(key, 'Nom du défunt', 'subjectLastName', ext.subjectLastName !== undefined ? ext.subjectLastName : (p.lastName || '').toUpperCase())}
-          ${renderPhotoFieldInput(key, 'Prénoms du défunt', 'subjectFirstName', ext.subjectFirstName !== undefined ? ext.subjectFirstName : (p.firstName || ''))}
+          ${renderPhotoFieldInput(key, 'Nom du défunt', 'subjectLastName', ext.subjectLastName || '')}
+          ${renderPhotoFieldInput(key, 'Prénoms du défunt', 'subjectFirstName', ext.subjectFirstName || '')}
           ${renderPhotoFieldInput(key, 'Date du décès', '__date', dateDisplay)}
           ${renderPhotoFieldInput(key, 'Heure du décès', 'eventTime', ext.eventTime)}
           ${renderPhotoFieldInput(key, 'Commune / Paroisse du décès', '__place', placeVal)}
+          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
           ${renderPhotoFieldInput(key, 'Adresse exacte du décès', 'exactAddress', ext.exactAddress)}
+          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
           ${renderPhotoFieldInput(key, "Date d'inhumation / sépulture", 'burialDate', ext.burialDate)}
           ${renderPhotoFieldInput(key, "Lieu d'inhumation / cimetière", 'burialPlace', ext.burialPlace)}
           ${renderPhotoFieldInput(key, 'Âge au décès', 'ageAtDeath', ext.ageAtDeath)}
           ${renderPhotoFieldInput(key, 'Date de naissance du défunt', 'deceasedBirthDate', ext.deceasedBirthDate)}
           ${renderPhotoFieldInput(key, 'Lieu de naissance du défunt', 'deceasedBirthPlace', ext.deceasedBirthPlace)}
-          ${renderPhotoFieldInput(key, 'Profession du défunt', 'deceasedOccupation', ext.deceasedOccupation !== undefined ? ext.deceasedOccupation : (p.occupation || ''))}
+          ${renderPhotoFieldInput(key, 'Profession du défunt', 'deceasedOccupation', ext.deceasedOccupation || '')}
           ${renderPhotoFieldInput(key, 'Domicile du défunt', 'deceasedResidence', ext.deceasedResidence)}
           ${renderPhotoFieldInput(key, 'État matrimonial au décès', 'maritalStatusAtDeath', ext.maritalStatusAtDeath)}
-          ${renderPhotoFieldInput(key, 'Nom et prénoms du conjoint', 'deceasedSpouseName', ext.deceasedSpouseName !== undefined ? ext.deceasedSpouseName : spouseFullName)}
+          ${renderPhotoFieldInput(key, 'Nom et prénoms du conjoint', 'deceasedSpouseName', ext.deceasedSpouseName || '')}
           ${renderPhotoFieldInput(key, 'Sacrements reçus', 'sacramentsReceived', ext.sacramentsReceived)}
           ${renderPhotoFieldInput(key, 'Date de transcription', 'transcriptionDate', ext.transcriptionDate)}
           ${renderPhotoFieldInput(key, 'Commune de transcription', 'transcriptionCommune', ext.transcriptionCommune)}
@@ -15615,56 +18276,53 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           ${renderPhotoFieldInput(key, 'Nature du document', 'documentNature', ext.documentNature)}
           ${renderPhotoFieldInput(key, 'Date du document', '__date', dateDisplay)}
           ${renderPhotoFieldInput(key, 'Commune / Paroisse / Seigneurie', '__place', placeVal)}
-          ${renderPhotoFieldInput(key, 'Nom de la personne principale', 'subjectLastName', ext.subjectLastName !== undefined ? ext.subjectLastName : (p.lastName || '').toUpperCase())}
-          ${renderPhotoFieldInput(key, 'Prénoms de la personne principale', 'subjectFirstName', ext.subjectFirstName !== undefined ? ext.subjectFirstName : (p.firstName || ''))}
+          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
+          ${renderPhotoFieldInput(key, 'Nom de la personne principale', 'subjectLastName', ext.subjectLastName || '')}
+          ${renderPhotoFieldInput(key, 'Prénoms de la personne principale', 'subjectFirstName', ext.subjectFirstName || '')}
           ${renderPhotoFieldInput(key, 'Adresse exacte', 'exactAddress', ext.exactAddress)}
-          ${renderPhotoFieldInput(key, 'Profession', 'subjectOccupation', ext.subjectOccupation !== undefined ? ext.subjectOccupation : (p.occupation || ''))}
+          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
+          ${renderPhotoFieldInput(key, 'Profession', 'subjectOccupation', ext.subjectOccupation || '')}
           ${renderPhotoFieldInput(key, 'Statut social ou fiscal', 'socialStatus', ext.socialStatus)}
           ${renderPhotoFieldInput(key, 'Âge mentionné', 'subjectAge', ext.subjectAge)}
         </div>
       `;
     }
 
-    // Section Parents de l'épouse (uniquement pour Mariage, tous les champs séparés 1 à 1)
-    const brideParentsHtml = key === 'marriage' ? `
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3 border-t border-black/[0.05] dark:border-white/[0.06]">
-        <!-- Père de l'épouse -->
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Père de l'épouse</div>
-          <div class="grid grid-cols-2 gap-2">
-            ${renderPhotoFieldInput(key, 'Nom', 'brideFatherLastName', ext.brideFatherLastName !== undefined ? ext.brideFatherLastName : (ext.brideFatherName || ''))}
-            ${renderPhotoFieldInput(key, 'Prénoms', 'brideFatherFirstName', ext.brideFatherFirstName)}
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${renderPhotoFieldInput(key, 'Date de naissance', 'brideFatherBirthDate', ext.brideFatherBirthDate)}
-            ${renderPhotoFieldInput(key, 'Âge', 'brideFatherAge', ext.brideFatherAge)}
-            ${renderPhotoFieldInput(key, 'Profession', 'brideFatherOccupation', ext.brideFatherOccupation)}
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideFatherBirthPlace', ext.brideFatherBirthPlace)}
-            ${renderPhotoFieldInput(key, 'Domicile', 'brideFatherResidence', ext.brideFatherResidence)}
-          </div>
-          ${renderPhotoParentAliveRow(key, 'brideFather', false, bfAliveChoice, ext.brideFatherDeathDate, ext.brideFatherDeathPlace)}
+    // Section Parents de l'épouse (séparés en 2 flèches pliables : Père de l'épouse & Mère de l'épouse)
+    const brideFatherSubHtml = key === 'marriage' ? `
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Nom', 'brideFatherLastName', ext.brideFatherLastName !== undefined ? ext.brideFatherLastName : (ext.brideFatherName || ''))}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'brideFatherFirstName', ext.brideFatherFirstName)}
         </div>
-
-        <!-- Mère de l'épouse -->
-        <div class="p-3.5 rounded-[14px] bg-black/[0.025] dark:bg-white/[0.04] border border-black/[0.04] dark:border-white/[0.06] space-y-2.5">
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">Mère de l'épouse</div>
-          <div class="grid grid-cols-2 gap-2">
-            ${renderPhotoFieldInput(key, 'Nom', 'brideMotherLastName', ext.brideMotherLastName !== undefined ? ext.brideMotherLastName : (ext.brideMotherName || ''))}
-            ${renderPhotoFieldInput(key, 'Prénoms', 'brideMotherFirstName', ext.brideMotherFirstName)}
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${renderPhotoFieldInput(key, 'Date de naissance', 'brideMotherBirthDate', ext.brideMotherBirthDate)}
-            ${renderPhotoFieldInput(key, 'Âge', 'brideMotherAge', ext.brideMotherAge)}
-            ${renderPhotoFieldInput(key, 'Profession', 'brideMotherOccupation', ext.brideMotherOccupation)}
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideMotherBirthPlace', ext.brideMotherBirthPlace)}
-            ${renderPhotoFieldInput(key, 'Domicile', 'brideMotherResidence', ext.brideMotherResidence)}
-          </div>
-          ${renderPhotoParentAliveRow(key, 'brideMother', true, bmAliveChoice, ext.brideMotherDeathDate, ext.brideMotherDeathPlace)}
+        <div class="grid grid-cols-3 gap-2">
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'brideFatherBirthDate', ext.brideFatherBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'brideFatherAge', ext.brideFatherAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'brideFatherOccupation', ext.brideFatherOccupation)}
         </div>
+        <div class="grid grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideFatherBirthPlace', ext.brideFatherBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'brideFatherResidence', ext.brideFatherResidence)}
+        </div>
+        ${renderPhotoParentAliveRow(key, 'brideFather', false, bfAliveChoice, ext.brideFatherDeathDate, ext.brideFatherDeathPlace)}
+      </div>
+    ` : '';
+    const brideMotherSubHtml = key === 'marriage' ? `
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Nom', 'brideMotherLastName', ext.brideMotherLastName !== undefined ? ext.brideMotherLastName : (ext.brideMotherName || ''))}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'brideMotherFirstName', ext.brideMotherFirstName)}
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'brideMotherBirthDate', ext.brideMotherBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'brideMotherAge', ext.brideMotherAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'brideMotherOccupation', ext.brideMotherOccupation)}
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'brideMotherBirthPlace', ext.brideMotherBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'brideMotherResidence', ext.brideMotherResidence)}
+        </div>
+        ${renderPhotoParentAliveRow(key, 'brideMother', true, bmAliveChoice, ext.brideMotherDeathDate, ext.brideMotherDeathPlace)}
       </div>
     ` : '';
 
@@ -15759,13 +18417,16 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const hasW4 = hasVal(ext.witness4Name, ext.witness4FirstName) || isBlockOpen('witness4');
 
     const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
-    const renderPhotoSection = (secNum, title, bodyHtml) => {
+    const renderPhotoSection = (secNum, title, bodyHtml, hasUncertain = false) => {
       const secId = `${p.id}::${key}::sec${secNum}`;
       const isOpen = !!photoPageOpenSections[secId];
+      const dotHtml = hasUncertain
+        ? '<span class="enquete-uncertain-dot" title="Cette section contient des champs incertains ou illisibles"></span>'
+        : '';
       return `
         <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
           <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${secNum}')" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-            <span class="enquete-photo-sec-title">${title}</span>
+            <span class="enquete-photo-sec-title flex items-center gap-2">${dotHtml}<span>${title}</span></span>
             ${chevronSvg}
           </button>
           <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
@@ -15779,16 +18440,20 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       `;
     };
 
-    const renderPhotoSubSection = (subKey, title, bodyHtml, rightActionHtml = '') => {
+    function renderPhotoSubSection(subKey, title, bodyHtml, rightActionHtml = '', hasUncertain = false) {
       const secId = `${p.id}::${key}::sub-${subKey}`;
       const domKey = `sub-${subKey}`;
       const isOpen = !!photoPageOpenSections[secId];
+      const subChev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
+      const dotHtml = hasUncertain
+        ? '<span class="enquete-uncertain-dot" title="Cette sous-section contient des champs incertains ou illisibles"></span>'
+        : '';
       return `
         <div id="enquete-photo-sec-row-${domKey}" class="enquete-photo-sub-row ${isOpen ? 'is-open' : ''}">
           <div class="enquete-photo-sub-header-wrap">
             <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-              <span class="enquete-photo-sub-title">${title}</span>
-              ${chevronSvg}
+              <span class="enquete-photo-sub-title flex items-center gap-2">${dotHtml}<span>${title}</span></span>
+              ${subChev}
             </button>
             ${rightActionHtml ? `<div class="enquete-photo-sub-action" onclick="event.stopPropagation()">${rightActionHtml}</div>` : ''}
           </div>
@@ -15801,7 +18466,41 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </div>
         </div>
       `;
-    };
+    }
+
+    const hlBoxesMap = (ext.aiHighlightBoxes && typeof ext.aiHighlightBoxes === 'object') ? ext.aiHighlightBoxes : {};
+    const hlBoxesOverlayHtml = Object.keys(hlBoxesMap).map(fieldKey => {
+      const b = hlBoxesMap[fieldKey];
+      if (!Array.isArray(b) || b.length !== 4) return '';
+      const [y1, x1, y2, x2] = b;
+      const top = Math.max(0, Math.min(100, y1 / 10));
+      const left = Math.max(0, Math.min(100, x1 / 10));
+      const height = Math.max(1.5, Math.min(100 - top, (y2 - y1) / 10));
+      const width = Math.max(2, Math.min(100 - left, (x2 - x1) / 10));
+      return `<button type="button" data-hl-field="${escapeEnqueteAttr(fieldKey)}" onclick="focusFieldFromDocHighlight('${key}', '${escapeEnqueteAttr(fieldKey)}')" title="Localiser le champ : ${escapeEnqueteAttr(fieldKey)}" class="enquete-doc-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></button>`;
+    }).join('');
+
+    const docThumbPreviewHtml = viewablePreviewUrl ? `
+      <div class="enquete-sec1-doc-col">
+        <div class="enquete-sec1-doc-frame">
+          ${isPdfPreview
+            ? `<iframe src="${escapeEnqueteAttr(viewablePreviewUrl)}#page=1&toolbar=0&navpanes=0&scrollbar=0" title="Aperçu du document" class="enquete-sec1-doc-iframe"></iframe>`
+            : `<img src="${escapeEnqueteAttr(viewablePreviewUrl)}" alt="Miniature du document" class="enquete-sec1-doc-img" />`}
+          ${hlBoxesOverlayHtml ? `<div class="enquete-doc-hl-layer">${hlBoxesOverlayHtml}</div>` : ''}
+          <a href="${escapeEnqueteAttr(viewablePreviewUrl)}" target="_blank" rel="noopener" title="Ouvrir le document en grand" class="enquete-sec1-doc-open-pill">
+            <i data-lucide="maximize-2" class="w-3 h-3 stroke-[2.2]"></i>
+            <span>Ouvrir</span>
+          </a>
+        </div>
+      </div>
+    ` : `
+      <div class="enquete-sec1-doc-col">
+        <div class="enquete-sec1-doc-empty">
+          <i data-lucide="file-text" class="w-6 h-6 stroke-[1.6] text-[#86868B]"></i>
+          <span>Aucun scan</span>
+        </div>
+      </div>
+    `;
 
     const sec1BodyHtml = `
       ${evFiles.length > 0 ? `
@@ -15824,15 +18523,22 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       </div>
       ` : ''}
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start pt-1">
-        <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+        <div class="lg:col-span-3">
+          ${docThumbPreviewHtml}
+        </div>
+        <div class="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
           ${renderPhotoFieldInput(key, 'Support archivistique', 'supportType', supportVal)}
           ${renderPhotoFieldInput(key, 'Cote', '__sources', coteVal)}
+          ${renderPhotoFieldInput(key, "Date de rédaction de l'acte", 'actDate', ext.actDate)}
           ${renderPhotoFieldInput(key, 'Folio / Vue', 'folioOrView', ext.folioOrView)}
           ${renderPhotoFieldInput(key, "N° d'acte", 'actNumber', ext.actNumber)}
         </div>
-        <div class="lg:col-span-7">
-          <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Transcription intégrale extraite (acte cible uniquement)</label>
-          <textarea rows="6" spellcheck="false" placeholder="Transcription intégrale de l'acte cible..." oninput="updatePhotoIndicationsField('${key}', 'transcription', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr(defaultTranscription)}</textarea>
+        <div class="lg:col-span-5 space-y-2">
+          <div>
+            <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Transcription intégrale extraite (acte cible uniquement)</label>
+            <textarea rows="5" spellcheck="false" placeholder="Transcription intégrale de l'acte cible..." oninput="updatePhotoIndicationsField('${key}', 'transcription', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr(defaultTranscription)}</textarea>
+          </div>
+          <div id="enquete-transcription-hl-${key}" class="enquete-transcription-hl-box hidden" title="Surlignage interactif : cliquez sur un champ pour localiser ses mots dans la transcription"></div>
         </div>
       </div>
     `;
@@ -15840,17 +18546,17 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const fatherSubHtml = `
       <div class="space-y-2.5">
         <div class="grid grid-cols-2 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName, fPhLastName)}
-          ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName, fPhFirstName)}
+          ${renderPhotoFieldInput(key, 'Nom', 'fatherLastName', fLastName)}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'fatherFirstName', fFirstName)}
         </div>
         <div class="grid grid-cols-3 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate, fPhBirthDate)}
-          ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge, fPhAge)}
-          ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob, fPhJob)}
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'fatherBirthDate', fBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'fatherAge', fAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'fatherOccupation', fJob)}
         </div>
         <div class="grid grid-cols-2 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace, fPhBirthPlace)}
-          ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence, fPhResidence)}
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'fatherBirthPlace', fBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'fatherResidence', fResidence)}
         </div>
         ${renderPhotoParentAliveRow(key, 'father', false, fAliveChoice, fDeathDate, fDeathPlace)}
       </div>
@@ -15859,27 +18565,33 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const motherSubHtml = `
       <div class="space-y-2.5">
         <div class="grid grid-cols-2 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName, mPhLastName)}
-          ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName, mPhFirstName)}
+          ${renderPhotoFieldInput(key, 'Nom', 'motherLastName', mLastName)}
+          ${renderPhotoFieldInput(key, 'Prénoms', 'motherFirstName', mFirstName)}
         </div>
         <div class="grid grid-cols-3 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate, mPhBirthDate)}
-          ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge, mPhAge)}
-          ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob, mPhJob)}
+          ${renderPhotoFieldInput(key, 'Date de naissance', 'motherBirthDate', mBirthDate)}
+          ${renderPhotoFieldInput(key, 'Âge', 'motherAge', mAge)}
+          ${renderPhotoFieldInput(key, 'Profession', 'motherOccupation', mJob)}
         </div>
         <div class="grid grid-cols-2 gap-2.5 items-end">
-          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace, mPhBirthPlace)}
-          ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence, mPhResidence)}
+          ${renderPhotoFieldInput(key, 'Lieu de naissance', 'motherBirthPlace', mBirthPlace)}
+          ${renderPhotoFieldInput(key, 'Domicile', 'motherResidence', mResidence)}
         </div>
         ${renderPhotoParentAliveRow(key, 'mother', true, mAliveChoice, mDeathDate, mDeathPlace)}
       </div>
     `;
 
+    const fatherUncertain = hasUncertainKeys(['fatherLastName', 'fatherFirstName', 'fatherBirthDate', 'fatherAge', 'fatherOccupation', 'fatherBirthPlace', 'fatherResidence', 'fatherDeathDate', 'fatherDeathPlace']);
+    const motherUncertain = hasUncertainKeys(['motherLastName', 'motherFirstName', 'motherBirthDate', 'motherAge', 'motherOccupation', 'motherBirthPlace', 'motherResidence', 'motherDeathDate', 'motherDeathPlace']);
+    const brideFatherUncertain = hasUncertainKeys(['brideFatherLastName', 'brideFatherFirstName', 'brideFatherBirthDate', 'brideFatherAge', 'brideFatherOccupation', 'brideFatherBirthPlace', 'brideFatherResidence', 'brideFatherDeathDate', 'brideFatherDeathPlace']);
+    const brideMotherUncertain = hasUncertainKeys(['brideMotherLastName', 'brideMotherFirstName', 'brideMotherBirthDate', 'brideMotherAge', 'brideMotherOccupation', 'brideMotherBirthPlace', 'brideMotherResidence', 'brideMotherDeathDate', 'brideMotherDeathPlace']);
+
     const sec3BodyHtml = `
       <div class="enquete-photo-sub-group">
-        ${renderPhotoSubSection('father', 'Père', fatherSubHtml)}
-        ${renderPhotoSubSection('mother', 'Mère', motherSubHtml)}
-        ${brideParentsHtml ? renderPhotoSubSection('brideParents', "Parents de l'épouse", brideParentsHtml) : ''}
+        ${renderPhotoSubSection('father', key === 'marriage' ? "Père de l'époux" : 'Père', fatherSubHtml, '', fatherUncertain)}
+        ${renderPhotoSubSection('mother', key === 'marriage' ? "Mère de l'époux" : 'Mère', motherSubHtml, '', motherUncertain)}
+        ${brideFatherSubHtml ? renderPhotoSubSection('brideFather', "Père de l'épouse", brideFatherSubHtml, '', brideFatherUncertain) : ''}
+        ${brideMotherSubHtml ? renderPhotoSubSection('brideMother', "Mère de l'épouse", brideMotherSubHtml, '', brideMotherUncertain) : ''}
       </div>
     `;
 
@@ -16004,13 +18716,24 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const decl2PlusBtn = !hasDecl2 ? `<button type="button" onclick="photoPageOpenSections['${p.id}::${key}::sub-declarants']=true; togglePhotoOptionalBlock(event, '${key}', 'declarant2')" title="Ajouter un 2e déclarant" aria-label="Ajouter un 2e déclarant" class="enquete-liquid-plus-btn"><i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i></button>` : '';
     const witnessPlusBtn = nextHiddenWitnessIdx !== null ? `<button type="button" onclick="photoPageOpenSections['${p.id}::${key}::sub-witnesses']=true; togglePhotoOptionalBlock(event, '${key}', 'witness${nextHiddenWitnessIdx}')" title="Ajouter un témoin" aria-label="Ajouter un témoin" class="enquete-liquid-plus-btn"><i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i></button>` : '';
 
+    const declarantsUncertain = hasUncertainKeys(['declarantLastName', 'declarantFirstName', 'declarantAge', 'declarantOccupation', 'declarantResidence', 'declarantRelation', 'declarant2LastName', 'declarant2FirstName', 'declarant2Age', 'declarant2Occupation', 'declarant2Residence', 'declarant2Relation', 'physicalPresentation', 'officiantName']);
+    const godparentsUncertain = hasUncertainKeys(['godfatherLastName', 'godfatherFirstName', 'godfatherAge', 'godfatherOccupation', 'godfatherResidence', 'godfatherRelation', 'godmotherLastName', 'godmotherFirstName', 'godmotherAge', 'godmotherOccupation', 'godmotherResidence', 'godmotherRelation']);
+    const witnessesUncertain = hasUncertainKeys(['witness1Name', 'witness1FirstName', 'witness1Age', 'witness1Occupation', 'witness1Residence', 'witness1Relation', 'witness2Name', 'witness2FirstName', 'witness2Age', 'witness2Occupation', 'witness2Residence', 'witness2Relation', 'witness3Name', 'witness3FirstName', 'witness4Name', 'witness4FirstName']);
+    const signaturesUncertain = hasUncertainKeys(['sigPrimary', 'sigSecondary', 'sigOfficial', 'sigWitness1', 'sigWitness2', 'sigGodfather', 'sigGodmother', 'sigWitness3', 'sigWitness4', 'unableToSign']);
+    const marginalUncertain = hasUncertainKeys(['marginalMarriageDate', 'marginalMarriagePlace', 'marginalMarriageSpouse', 'marginalPacsDate', 'marginalPacsPlace', 'marginalPacsPartner', 'marginalDivorceDate', 'marginalDivorcePlace', 'marginalDivorceType', 'marginalDeathDate', 'marginalDeathPlace', 'marginalOther']);
+
+    const sec1Uncertain = hasUncertainKeys(['supportType', '__sources', 'cote', 'actDate', 'folioOrView', 'actNumber', 'transcription']);
+    const sec2Uncertain = hasUncertainKeys(['subjectLastName', 'subjectFirstName', 'subjectChosenName', 'subjectGender', '__date', 'date', 'eventTime', 'baptismDate', '__place', 'place', 'communeArrondissement', 'exactAddress', 'filiationStatus', 'socialStatus', 'groomLastName', 'groomFirstName', 'groomBirthDate', 'groomAge', 'groomMajority', 'groomBirthPlace', 'groomOccupation', 'groomResidence', 'groomOriginParish', 'groomPriorStatus', 'groomPriorSpouse', 'brideLastName', 'brideFirstName', 'brideBirthDate', 'brideAge', 'brideMajority', 'brideBirthPlace', 'brideOccupation', 'brideResidence', 'brideOriginParish', 'bridePriorStatus', 'bridePriorSpouse', 'contractDate', 'contractNotaryName', 'contractNotaryPlace', 'contractDowryRegime', 'bansDates', 'bansPlaces', 'dispensationInfo', 'parentalConsent', 'childrenLegitimation', 'burialDate', 'burialPlace', 'ageAtDeath', 'deceasedBirthDate', 'deceasedBirthPlace', 'deceasedOccupation', 'deceasedResidence', 'maritalStatusAtDeath', 'deceasedSpouseName', 'sacramentsReceived', 'transcriptionDate', 'transcriptionCommune', 'probateDate', 'probateAndHeirs', 'documentNature', 'subjectOccupation', 'subjectAge']);
+    const sec3Uncertain = fatherUncertain || motherUncertain || brideFatherUncertain || brideMotherUncertain;
+    const sec4Uncertain = declarantsUncertain || godparentsUncertain || witnessesUncertain || signaturesUncertain || marginalUncertain;
+
     const sec4BodyHtml = `
       <div class="enquete-photo-sub-group">
-        ${renderPhotoSubSection('declarants', 'Déclarants & Officier rédacteur', declarantsSubHtml, decl2PlusBtn)}
-        ${renderPhotoSubSection('godparents', 'Parrain & Marraine', godparentsSubHtml)}
-        ${renderPhotoSubSection('witnesses', "Témoins de l'acte", witnessesSubHtml, witnessPlusBtn)}
-        ${renderPhotoSubSection('signatures', "Signatures au bas de l'acte", signaturesSubHtml)}
-        ${renderPhotoSubSection('marginal', 'Mentions marginales', marginalSubHtml, margAddMenuHtml)}
+        ${renderPhotoSubSection('declarants', 'Déclarants & Officier rédacteur', declarantsSubHtml, decl2PlusBtn, declarantsUncertain)}
+        ${renderPhotoSubSection('godparents', 'Parrain & Marraine', godparentsSubHtml, '', godparentsUncertain)}
+        ${renderPhotoSubSection('witnesses', "Témoins de l'acte", witnessesSubHtml, witnessPlusBtn, witnessesUncertain)}
+        ${renderPhotoSubSection('signatures', "Signatures au bas de l'acte", signaturesSubHtml, '', signaturesUncertain)}
+        ${renderPhotoSubSection('marginal', 'Mentions marginales', marginalSubHtml, margAddMenuHtml, marginalUncertain)}
       </div>
     `;
 
@@ -16065,11 +18788,11 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
         <!-- Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections dépliables -->
         <div class="space-y-2.5">
           <div id="enquete-photo-sections-group" class="enquete-photo-sections-group">
-            ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml)}
-            ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml)}
-            ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml)}
-            ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml)}
-            ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml)}
+            ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml, sec1Uncertain)}
+            ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml, sec2Uncertain)}
+            ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml, sec3Uncertain)}
+            ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml, sec4Uncertain)}
+            ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml, false)}
           </div>
           <p class="enquete-photo-footer-note">
             Modifications enregistrées automatiquement en quarantaine
@@ -25367,8 +28090,11 @@ const analysisSnapState = {
 };
 
 function isAnalysisMobileViewport() {
-  // Vue unique mobile : la vue Desktop reprend exactement les mêmes paramètres que la vue mobile
-  return true;
+  if (typeof window === 'undefined') return true;
+  if (document.documentElement && document.documentElement.classList.contains('platform-desktop')) {
+    return false;
+  }
+  return window.innerWidth < 769;
 }
 
 function isAnalysisCardGridActive() {

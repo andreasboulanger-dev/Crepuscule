@@ -29,6 +29,17 @@
           mql.addListener(function(e) { applyDeviceTheme(e.matches); });
         }
       }
+      // Détection adaptative dès 0ms : Mac / PC uniquement -> platform-desktop, Mobile -> platform-mobile
+      var applyPlatformMode = function() {
+        var ua = (navigator && navigator.userAgent) ? navigator.userAgent : '';
+        var isMobilePhone = /iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua);
+        var isDesktop = !isMobilePhone && window.innerWidth >= 769;
+        var root = document.documentElement;
+        root.classList.toggle('platform-desktop', isDesktop);
+        root.classList.toggle('platform-mobile', !isDesktop);
+      };
+      applyPlatformMode();
+      window.addEventListener('resize', applyPlatformMode, { passive: true });
     })();
   </script>
   
@@ -37,7 +48,7 @@
   <script src="sf-icons.js?v=2026.8"></script>
 
   <!-- Feuille de styles système macOS Golden Gate (police système SF Pro / -apple-system 100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.104" />
+  <link rel="stylesheet" href="styles.css?v=2026.122" />
   <style>
     /* Launch Screen Apple HIG — fondu en 2 temps : logo+barre -> page blanche -> app */
     #app-launch-screen {
@@ -311,115 +322,144 @@
     <div id="tree-depth-menu" class="liquid-macos-menu"></div>
 
     <!-- =================================================================== -->
-    <!-- COLONNE 1 : EMPLACEMENT BARRE LATÉRALE (SLOT 64px SURVOL / 240px ANCRÉ) -->
+    <!-- COLONNE 1 : BARRE LATÉRALE MACOS 27 LIQUID GLASS (MAC / PC UNIQUEMENT) -->
     <!-- =================================================================== -->
     <div id="sidebar-slot" class="shrink-0 h-full relative z-40 no-print max-md:w-0">
       <aside id="left-sidebar" class="liquid-sidebar flex flex-col justify-between h-full z-30 max-md:fixed max-md:inset-y-0 max-md:left-0 no-print overflow-hidden">
-      <!-- Conteneur fixe 240px : garantit même taille, même axe-Y et slide parfait -->
-      <div class="drawer-inner w-[240px] h-full flex flex-col justify-between shrink-0 select-none overflow-hidden">
-        
-        <!-- Zone supérieure : En-tête + CTA + Navigation + Disque -->
-        <div class="space-y-2 py-2 overflow-y-auto flex-1 overflow-x-hidden">
-          
-          <!-- 1. Logo Empreinte -->
-          <div class="sb-logo-row">
-            <div class="sb-icon-box">
-              <img src="Logo.png?v=2026.51" alt="Logo" class="sb-logo-img" />
+      <div class="drawer-inner w-[224px] h-full flex flex-col justify-between shrink-0 select-none overflow-hidden">
+
+        <!-- Zone principale : En-tête Empreinte + Toggle + Search + Arbre actif + Tous les menus iOS -->
+        <div class="sb-scroll-area py-2 overflow-y-auto flex-1 overflow-x-hidden">
+
+          <!-- 0. En-tête : Logo + Empreinte (révélés à l'ouverture) + Bouton rétractable dynamique -->
+          <div class="sb-top-toggle-row">
+            <div class="sb-brand-reveal" onclick="closeOverlaysFromSidebar(); switchView('dashboard');" title="Empreinte">
+              <img src="Logo.png?v=2026.51" alt="Empreinte" class="sb-brand-logo" />
+              <span class="sb-brand-title">Empreinte</span>
+            </div>
+            <button type="button" id="sb-top-toggle-btn" onclick="toggleSidebar(event)" title="Déployer la barre latérale" aria-label="Déployer la barre latérale" aria-expanded="false" class="sb-top-toggle-btn cursor-pointer">
+              <i id="sb-top-toggle-icon" data-lucide="panel-left" class="w-4 h-4 shrink-0"></i>
+            </button>
+          </div>
+
+          <!-- 1. Barre de recherche macOS 27 (Loupe seule en réduit -> Champ complet en déployé) -->
+          <div class="sb-search-row">
+            <div class="sb-search-field" onclick="focusSidebarSearch()">
+              <div class="sb-icon-box"><i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <input type="text" id="sb-search-input" class="sb-search-input" placeholder="Rechercher…" autocomplete="off"
+                     oninput="handleSidebarSearchInput(this.value)"
+                     onkeydown="if(event.key==='Escape'){clearSidebarSearch();}" />
+              <button type="button" id="sb-search-clear" onclick="event.stopPropagation(); clearSidebarSearch();" class="sb-search-clear hidden" aria-label="Effacer">
+                <i data-lucide="x" class="w-3 h-3"></i>
+              </button>
             </div>
           </div>
 
-          <!-- 2. Bouton d'action primaire : Saisie d'acte -->
-          <button onclick="openOcrModal()" title="Saisir un acte (Transcription & Relevé FAN)" class="sb-cta-btn shadow-apple-sm cursor-pointer">
-            <div class="sb-icon-box">
-              <i data-lucide="file-plus-2" class="w-4 h-4 shrink-0"></i>
+          <!-- 2. Arbre actif (identique au menu iOS, ouvre Paramètres) -->
+          <button type="button" onclick="openSettingsSidebar()" title="Arbre actif — Gérer dans Paramètres" class="sb-nav-btn sb-tree-row cursor-pointer">
+            <div class="sb-icon-box"><i data-lucide="git-branch" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+            <div class="sb-label sb-tree-meta">
+              <span class="sb-tree-kicker">Arbre actif</span>
+              <span id="sb-active-tree-name" class="sb-tree-name">Arbre principal</span>
             </div>
-            <span class="sb-label text-[12.5px] font-medium">Saisir un acte</span>
           </button>
 
-          <!-- 3. Titre section 1 : Exploration -->
-          <div class="sb-section-row">
-            <span class="sb-title-short">EXPL.</span>
-            <span class="sb-title-full">Exploration</span>
-          </div>
-
-          <!-- 4. Navigation principale en 7 Onglets -->
-          <div class="space-y-1">
-            <!-- 1. COCKPIT -->
-            <button onclick="switchView('dashboard')" id="nav-dashboard" title="Cockpit" class="sb-nav-btn nav-item active cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="layout-dashboard" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-semibold">Cockpit</span>
-            </button>
-
-            <!-- 2. RECHERCHE -->
-            <button onclick="switchView('search')" id="nav-search" title="Recherche" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Recherche</span>
-            </button>
-
-            <!-- 3. ARBRES -->
-            <button onclick="switchView('tree')" id="nav-tree" title="Arbres (Graphe & Cercles)" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="git-fork" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Arbres</span>
-            </button>
-
-            <!-- 3B. FICHE INDIVIDUELLE -->
-            <button onclick="openActivePersonFiche()" id="nav-fiche" title="Fiche individuelle" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="file-text" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Fiche</span>
-            </button>
-
-            <!-- 4. SOURCES & PREUVES -->
-            <button onclick="switchView('sources')" id="nav-sources" title="Sources & Preuves" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="archive" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Sources & Preuves</span>
-            </button>
-
-            <!-- 5. OUTILS & UTILITAIRES -->
-            <button onclick="switchView('tools')" id="nav-tools" title="Outils & Utilitaires" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="wrench" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Outils & Utilitaires</span>
-            </button>
-
-            <!-- 8. ANALYSE (APPLE HEALTH STYLE) -->
-            <button onclick="switchView('analysis')" id="nav-analysis" title="Analyse & Santé de l'Arbre" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box">
-                <i data-lucide="activity" class="sb-nav-icon w-4 h-4 shrink-0"></i>
-              </div>
-              <span class="sb-label text-[13px] font-medium">Analyse</span>
-            </button>
-          </div>
-
-          <!-- 5. Titre section 2 : Dossier & Disque -->
-          <div class="sb-section-row border-t border-black/[0.06] dark:border-white/[0.08] pt-1">
-            <span class="sb-title-short">DISQ.</span>
-            <span class="sb-title-full">Dossier & Disque</span>
-          </div>
-
-          <!-- 6. État base locale SQLite -->
-          <div class="sb-folder-status-row text-[11.5px] text-[#86868B]">
+          <!-- 3. Action rapide : Saisir un acte -->
+          <button type="button" onclick="closeOverlaysFromSidebar(); openOcrModal();" title="Saisir un acte" class="sb-nav-btn sb-cta-btn cursor-pointer">
             <div class="sb-icon-box">
-              <span id="folder-status-dot" class="w-2 h-2 rounded-full bg-[#34C759]"></span>
+              <i data-lucide="file-plus-2" class="sb-nav-icon w-4 h-4 shrink-0"></i>
             </div>
-            <span id="folder-status-label" class="sb-label font-medium text-left">SQLite Local</span>
-            <span class="sb-badge font-mono text-[10px] text-[#86868B]">:8080</span>
+            <span class="sb-label">Saisir un acte</span>
+          </button>
+
+          <!-- 4. Séparateur dynamique (trait en réduit -> mot « Navigation » en déployé, même axe Y) -->
+          <div class="sb-section-row">
+            <span class="sb-section-line" aria-hidden="true"></span>
+            <span class="sb-title-full">Navigation</span>
+          </div>
+
+          <div class="sb-nav-group">
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('dashboard');" id="nav-dashboard" title="Cockpit" class="sb-nav-btn nav-item active cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="layout-dashboard" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Cockpit</span>
+            </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('search');" id="nav-search" title="Recherche" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Recherche</span>
+            </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tree');" id="nav-tree" title="Arbres" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="git-fork" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Arbres</span>
+            </button>
+
+            <button type="button" onclick="openActivePersonFiche()" id="nav-fiche" title="Fiche" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="file-text" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Fiche</span>
+            </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('sources');" id="nav-sources" title="Sources" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="archive" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Sources</span>
+            </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tools');" id="nav-tools" title="Outils" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="wrench" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Outils</span>
+            </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('analysis');" id="nav-analysis" title="Analyse" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="activity" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Analyse</span>
+            </button>
+          </div>
+
+          <!-- 5. Séparateur dynamique (trait en réduit -> mot « Fichiers & Synchro » en déployé, même axe Y) -->
+          <div class="sb-section-row">
+            <span class="sb-section-line" aria-hidden="true"></span>
+            <span class="sb-title-full">Fichiers &amp; Synchro</span>
+          </div>
+
+          <div class="sb-nav-group">
+            <button type="button" onclick="handleToolbarMenuAction('import')" title="Importer (GEDCOM / JSON)" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="file-up" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Importer</span>
+            </button>
+
+            <button type="button" onclick="handleToolbarMenuAction('export-gedcom')" title="Exporter GEDCOM" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="download" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Exporter GEDCOM</span>
+            </button>
+
+            <button type="button" onclick="handleToolbarMenuAction('export-json')" title="Exporter JSON" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="file-output" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Exporter JSON</span>
+            </button>
+
+            <button type="button" onclick="runSyncExport()" title="Synchro · Envoyer" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="external-link" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Synchro · Envoyer</span>
+            </button>
+
+            <button type="button" onclick="triggerSyncImport()" title="Synchro · Récupérer" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="history" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Synchro · Récupérer</span>
+            </button>
+
+            <button type="button" onclick="openSettingsSidebar()" id="nav-settings" title="Paramètres" class="sb-nav-btn cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="settings" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">Paramètres</span>
+            </button>
           </div>
         </div>
 
       </div>
     </aside>
     </div>
+
+    <!-- Popover de résultats de recherche de la barre latérale Desktop (macOS 27 Liquid Glass) -->
+    <div id="sb-search-results" class="sb-search-results hidden no-print"></div>
 
     <!-- =================================================================== -->
     <!-- COLONNE 2 : ZONE CENTRALE DYNAMIQUE                                 -->
@@ -433,6 +473,17 @@
         <!-- ONGLET 1 : COCKPIT (APPLE HIG iOS 27 — SANTÉ / RÉSUMÉ)         -->
         <!-- =============================================================== -->
         <section id="view-dashboard" class="w-full h-full overflow-y-auto px-4 sm:px-6 pb-10">
+          <!-- 0. CARROUSEL SOSA MÉCANIQUE (PLEINE LARGEUR & PASSE SOUS LA BARRE LATÉRALE LIQUID GLASS) -->
+          <div class="cockpit-sosa-bleed">
+            <div class="cockpit-sosa-header-wrap">
+              <div class="cockpit-section-header">
+                <h2 class="cockpit-section-title">Progression Sosa</h2>
+                <span id="cockpit-sosa-target-label" class="cockpit-section-meta"></span>
+              </div>
+            </div>
+            <div id="cockpit-sosa-carousel" class="cockpit-sosa-carousel" onscroll="updateCockpitSosaCenterCard(this)"></div>
+          </div>
+
           <div class="cockpit-container">
 
             <!-- 1. REPRENDRE + ACTION RAPIDE -->
@@ -656,6 +707,9 @@
               <p id="search-selected-person-nickname" class="text-[#86868B] dark:text-[#A1A1A6]"></p>
             </div>
 
+            <!-- INDICE INTELLIGENT (LIEU PROBABLE, ANNÉES ESTIMÉES, COTE/PAGE & RECHERCHES EXTERNES) -->
+            <div id="enquete-smart-clue-card" class="enquete-clue-card hidden w-full max-w-[420px] sm:max-w-[600px] mx-auto text-left"></div>
+
             <!-- 4 PILLS VERTICALES : Naissance, Mariage, Décès, Autre -->
             <div id="enquete-pills-container" class="flex flex-col items-center w-full max-w-[420px] sm:max-w-[600px] mx-auto select-none relative">
               <!-- PILL 1 : NAISSANCE -->
@@ -782,6 +836,21 @@
                 </div>
               </div>
             </div>
+
+            <!-- STATUTS RAPIDES D'ENQUÊTE : IMPASSE & VIVANT -->
+            <div id="enquete-person-flags-bar" class="enquete-flags-bar w-full max-w-[420px] sm:max-w-[600px] mx-auto">
+              <button type="button" id="btn-enquete-flag-deadend" onclick="toggleEnquetePersonFlag('deadend')" class="enquete-flag-btn" aria-pressed="false">
+                <span class="enquete-flag-dot is-deadend"></span>
+                <span>Impasse</span>
+              </button>
+              <button type="button" id="btn-enquete-flag-living" onclick="toggleEnquetePersonFlag('living')" class="enquete-flag-btn" aria-pressed="false">
+                <span class="enquete-flag-dot is-living"></span>
+                <span>Vivant</span>
+              </button>
+            </div>
+
+            <!-- CONTRÔLE DE COHÉRENCE INTER-ACTES (NAISSANCE / MARIAGE / DÉCÈS / AUTRE) -->
+            <div id="enquete-cross-check-card" class="enquete-crosscheck-card hidden w-full max-w-[420px] sm:max-w-[600px] mx-auto text-left"></div>
 
             <!-- BILAN SIMPLE DES INFORMATIONS EXTRAITES (NOUVEAU-NÉ & PARENTS) -->
             <div id="enquete-extraction-summary-card" class="w-full max-w-[420px] sm:max-w-[600px] mx-auto text-left"></div>
@@ -987,18 +1056,16 @@
         <!-- VUE 4 : SOURCES & ACTES                                         -->
         <!-- =============================================================== -->
         <section id="view-sources" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
-          <div class="max-w-6xl mx-auto space-y-5">
-            <div class="flex items-center justify-between flex-wrap gap-3">
-              <div>
-                <h2 class="text-lg font-semibold tracking-tight">Registre des Sources & Actes d'Archives</h2>
-                <p class="text-[12.5px] text-[#86868B]">Cotes archivistiques, transcriptions vérifiées et scans archivés dans <code class="text-[#007AFF] bg-black/5 dark:bg-white/10 px-1 py-0.5 rounded">media/[ANNEE]_[COMMUNE]_[TYPE]_[COTE]</code></p>
+          <div class="sources-grid-wrap">
+            <div class="sources-toolbar-top">
+              <div class="lg-filter-anchor">
+                <button type="button" id="btn-sources-filter" onclick="event.stopPropagation(); toggleLgFilterMenu('sources');" title="Filtrer et trier" aria-label="Filtrer et trier" aria-expanded="false" class="macos-round-btn lg-filter-btn">
+                  <i data-lucide="sliders-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+                </button>
+                <div id="sources-filter-menu" class="lg-filter-menu hidden" onclick="event.stopPropagation()"></div>
               </div>
-              <button onclick="openOcrModal()" class="px-3.5 py-2 rounded-[10px] bg-[#007AFF] text-white text-[13px] font-medium flex items-center gap-2 shadow-apple-sm">
-                <i data-lucide="sparkles" class="w-4 h-4"></i>
-                <span>Déchiffrer un acte (Google AI)</span>
-              </button>
             </div>
-            <div id="sources-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+            <div id="sources-cards-grid" class="sources-thumb-grid"></div>
           </div>
         </section>
 
@@ -4281,8 +4348,6 @@
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
 
-        <h2 id="fiche-header-title" class="fiche-header-title settings-sheet-title">Fiche</h2>
-
         <div id="fiche-search-wrap" class="fiche-search-wrap">
           <div id="fiche-search-pill" class="fiche-search-pill macos-round-btn" onclick="if(!this.classList.contains('is-open')) openFicheGlobalSearch()">
             <button type="button" id="fiche-search-trigger" onclick="event.stopPropagation(); toggleFicheGlobalSearch();" title="Rechercher dans toute la base" aria-label="Rechercher" class="fiche-search-icon-btn">
@@ -4301,27 +4366,40 @@
       <!-- Résultats en direct de la recherche globale (toute la base de données) -->
       <div id="fiche-search-results" class="fiche-search-results hidden"></div>
 
-      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch();">
+      <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1 select-none" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch(); closeAllLgFilterMenus();">
         <!-- Peuplé dynamiquement par renderPersonFiche() -->
       </div>
     </aside>
 
+    <!-- Backdrop flouté macOS pour la fenêtre Paramètres centrée sur Desktop -->
+    <div id="settings-desktop-backdrop" onclick="closeSettingsSidebar()" class="settings-desktop-backdrop no-print" aria-hidden="true"></div>
+
     <!-- =================================================================== -->
-    <!-- PAGE PARAMÈTRES PLEIN ÉCRAN (NAVIGATION PUSH iOS 27 SETTINGS)       -->
+    <!-- PAGE PARAMÈTRES (iOS 27 FULL PAGE PUSH / macOS FENÊTRE CENTRÉE)     -->
     <!-- =================================================================== -->
     <aside id="right-settings-sidebar" class="flex flex-col z-50 no-print overflow-hidden">
       <!-- En-tête natif iOS 27 Push : Bouton Retour (<) Liquid Glass à gauche + Titre dynamique centré + Actions contextuelles à droite -->
       <div class="settings-sheet-header shrink-0">
-        <button onclick="handleSettingsBackClick()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Retour">
+        <button id="btn-settings-back" onclick="handleSettingsBackClick()" title="Retour" class="macos-round-btn settings-sheet-close-btn shrink-0" aria-label="Retour">
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
         <h2 id="settings-nav-title" class="settings-sheet-title">Paramètres</h2>
-        <div class="flex items-center justify-end shrink-0">
+        <div class="flex items-center justify-end gap-2 shrink-0">
           <button type="button" id="btn-settings-add-tree" onclick="toggleSettingsNewTreeRow()" title="Ajouter un arbre" aria-label="Ajouter un arbre" class="macos-round-btn settings-sheet-close-btn hidden shrink-0">
             <i data-lucide="plus" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
           </button>
           <button type="button" id="btn-settings-export-action" onclick="handleConfiguredExport()" title="Exporter l'arbre" aria-label="Exporter l'arbre" class="settings-header-primary-btn hidden shrink-0">
             <i data-lucide="download" class="w-4 h-4 stroke-[2.2]"></i>
+          </button>
+          <button type="button" id="btn-settings-ai-add-custom" onclick="toggleSettingsAiCustomForm()" title="Ajouter un modèle personnalisé" aria-label="Ajouter un modèle personnalisé" aria-expanded="false" class="macos-round-btn settings-sheet-close-btn hidden shrink-0">
+            <i data-lucide="plus" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+          </button>
+          <button type="button" id="btn-settings-ai-info" onclick="toggleSettingsAiInfo()" title="Informations sur la transcription IA" aria-label="Informations" aria-expanded="false" class="macos-round-btn settings-sheet-close-btn hidden shrink-0">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="text-[#1D1D1F] dark:text-[#F5F5F7]" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5"></circle>
+              <line x1="12" y1="11" x2="12" y2="16.5"></line>
+              <circle cx="12" cy="7.5" r="0.8" fill="currentColor" stroke="none"></circle>
+            </svg>
           </button>
         </div>
       </div>
@@ -4353,7 +4431,17 @@
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
-              <!-- Catégorie 3 : Clé API Google Gemini -->
+              <!-- Catégorie 3 : Transcription IA (Externe ou Locale Hors-Ligne) -->
+              <button type="button" onclick="openSettingsSubpage('ai')" class="settings-cat-row">
+                <span class="settings-cat-icon is-ai">
+                  <i data-lucide="cpu" class="w-4 h-4"></i>
+                </span>
+                <span class="settings-cat-label">Transcription IA</span>
+                <span id="settings-cat-val-ai" class="settings-cat-value">IA Externe</span>
+                <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
+              </button>
+
+              <!-- Catégorie 4 : Clé API Google Gemini -->
               <button type="button" onclick="openSettingsSubpage('gemini')" class="settings-cat-row">
                 <span class="settings-cat-icon is-gemini">
                   <i data-lucide="key-round" class="w-4 h-4"></i>
@@ -4385,6 +4473,16 @@
                 </span>
                 <span class="settings-cat-label">Synchronisation</span>
                 <span id="settings-cat-val-sync" class="settings-cat-value">Google Drive</span>
+                <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
+              </button>
+
+              <!-- Catégorie 6 : Guide & Confidentialité -->
+              <button type="button" onclick="openSettingsSubpage('guide')" class="settings-cat-row">
+                <span class="settings-cat-icon is-guide">
+                  <i data-lucide="book-open" class="w-4 h-4"></i>
+                </span>
+                <span class="settings-cat-label">Guide &amp; Confidentialité</span>
+                <span class="settings-cat-value">Aide</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
             </div>
@@ -4627,6 +4725,204 @@
                 <button type="button" onclick="triggerSyncImport()" class="settings-secondary-action-row">
                   Récupérer depuis Drive / Fichiers
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SOUS-PAGE 6 : TRANSCRIPTION IA (TOGGLES EXCLUSIFS APPLE HIG macOS/iOS 27) -->
+        <div id="settings-subpage-ai" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
+          <div class="settings-sheet-body">
+            <div class="settings-section">
+              <div class="settings-group-card">
+                <div id="settings-ai-engine-external" class="settings-ai-clean-row" onclick="selectAiEngine('external')">
+                  <span class="settings-ai-clean-title">IA Externe (Prompt/Gemini)</span>
+                  <input type="checkbox" id="toggle-ai-engine-external" class="settings-ios-switch shrink-0"
+                         onclick="event.stopPropagation()"
+                         onchange="handleAiEngineExclusiveToggle('external', this.checked)"
+                         aria-label="Activer IA Externe" />
+                </div>
+                <div class="settings-group-divider"></div>
+                <div id="settings-ai-engine-local" class="settings-ai-clean-row" onclick="openSettingsSubpage('ai-local')">
+                  <span class="settings-ai-clean-title">IA Locale Hors Ligne Gratuite</span>
+                  <div class="flex items-center gap-3 shrink-0">
+                    <input type="checkbox" id="toggle-ai-engine-local" class="settings-ios-switch shrink-0"
+                           onclick="event.stopPropagation()"
+                           onchange="handleAiEngineExclusiveToggle('local', this.checked)"
+                           aria-label="Activer IA Locale Hors Ligne" />
+                    <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4 shrink-0"></i>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Panneau d'information pliable (ouvert par le bouton i en haut à droite) -->
+              <div id="settings-ai-info-wrap" class="settings-new-tree-collapse" aria-hidden="true">
+                <div class="settings-new-tree-collapse-inner">
+                  <div class="settings-export-guide">
+                    <p><strong>IA Externe (Prompt/Gemini)</strong> — Génère un prompt prêt à copier ou utilise votre clé API Gemini. Fonctionne sur tous les appareils sans espace disque local.</p>
+                    <p><strong>IA Locale Hors Ligne Gratuite</strong> — Télécharge un modèle open-source directement dans le dossier <code>ai_models/</code> de l'application. 100 % gratuit, privé et sans connexion internet après installation.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SOUS-PAGE 6B : MODÈLES IA LOCALE HORS LIGNE (ICÔNE TÉLÉCHARGEMENT + MODÈLE PERSO) -->
+        <div id="settings-subpage-ai-local" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
+          <div class="settings-sheet-body">
+            <!-- Bannière de mise à jour disponible -->
+            <div id="settings-ai-update-banner" class="settings-ai-update-banner hidden" role="status">
+              <div class="settings-ai-update-banner-body">
+                <div class="settings-ai-update-title">Mise à jour disponible</div>
+                <div id="settings-ai-update-desc" class="settings-ai-update-desc">Une nouvelle version de votre modèle local peut être installée.</div>
+              </div>
+              <button type="button" id="btn-settings-ai-update-all" onclick="updateAllAvailableAiModels()" class="settings-ai-btn is-primary">Mettre à jour</button>
+            </div>
+
+            <!-- Formulaire pliable : Ajouter un modèle local personnalisé (ouvert par + en haut à droite) -->
+            <div id="settings-ai-custom-wrap" class="settings-new-tree-collapse" aria-hidden="true" style="margin-bottom: 12px;">
+              <div class="settings-new-tree-collapse-inner">
+                <div class="settings-group-card settings-ai-custom-card">
+                  <div class="settings-ai-custom-field">
+                    <label for="ai-custom-name" class="settings-ai-custom-label">Nom du modèle</label>
+                    <input type="text" id="ai-custom-name" class="settings-ai-custom-input" placeholder="Ex : Mon modèle paléographie GGUF" autocomplete="off" />
+                  </div>
+                  <div class="settings-group-divider"></div>
+                  <div class="settings-ai-custom-field">
+                    <label for="ai-custom-model-path" class="settings-ai-custom-label">Chemin du modèle (.gguf)</label>
+                    <input type="text" id="ai-custom-model-path" class="settings-ai-custom-input" placeholder="C:\...\mon-modele.gguf" autocomplete="off" />
+                  </div>
+                  <div class="settings-group-divider"></div>
+                  <div class="settings-ai-custom-field">
+                    <label for="ai-custom-mmproj-path" class="settings-ai-custom-label">Chemin Vision mmproj (optionnel)</label>
+                    <input type="text" id="ai-custom-mmproj-path" class="settings-ai-custom-input" placeholder="C:\...\mmproj.gguf" autocomplete="off" />
+                  </div>
+                  <div class="settings-group-divider"></div>
+                  <div class="settings-ai-custom-field">
+                    <label for="ai-custom-runtime-path" class="settings-ai-custom-label">Moteur / URL (optionnel)</label>
+                    <input type="text" id="ai-custom-runtime-path" class="settings-ai-custom-input" placeholder="llama-server.exe ou http://127.0.0.1:11434" autocomplete="off" />
+                  </div>
+                  <div class="settings-group-divider"></div>
+                  <div class="settings-ai-custom-actions">
+                    <button type="button" onclick="toggleSettingsAiCustomForm(true)" class="settings-ai-btn is-secondary">Annuler</button>
+                    <button type="button" onclick="submitCustomAiModel()" class="settings-ai-btn is-primary">Ajouter</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="settings-section">
+              <div id="settings-ai-models-list" class="settings-group-card">
+                <!-- Peuplé dynamiquement par renderAiModelsSettings() -->
+              </div>
+
+              <!-- Panneau d'information pliable (ouvert par le bouton i en haut à droite) -->
+              <div id="settings-ai-local-info-wrap" class="settings-new-tree-collapse" aria-hidden="true">
+                <div class="settings-new-tree-collapse-inner">
+                  <div class="settings-export-guide">
+                    <p><strong>Un seul modèle à la fois</strong> — Télécharger un modèle installe automatiquement le moteur local, le module Vision et les poids dans <code>ai_models/</code>.</p>
+                    <p><strong>3 niveaux adaptés (1500 → aujourd'hui)</strong> — <em>Très léger</em> (Qwen 2.5 VL 3B), <em>Équilibré</em> (Qwen 2.5 VL 7B) et <em>Très puissant</em> (Mistral Small 3.1 24B, natif français &amp; vieux français).</p>
+                    <p><strong>Modèle personnalisé (+)</strong> — Ajoutez votre propre fichier <code>.gguf</code> local avec le bouton <code>+</code> en haut à droite.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SOUS-PAGE 7 : GUIDE & CONFIDENTIALITÉ (EXPLICATIONS COMPLÈTES) -->
+        <div id="settings-subpage-guide" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
+          <div class="settings-sheet-body">
+            <!-- 1. Chaque page de l'application -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Les pages d'Empreinte</span>
+              </div>
+              <div class="settings-group-card settings-guide-card">
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Cockpit</div>
+                  <p class="settings-guide-text">Votre tableau de bord quotidien. Le carrousel <strong>Progression Sosa</strong> vous fait avancer ancêtre par ancêtre (Sosa 1, 2, 3, 4…) de façon mécanique, avec le statut d'avancement de chaque fiche (Nouveau, Sans source, En cours, Impasse, Vérifié).</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Recherche &amp; Enquête</div>
+                  <p class="settings-guide-text">L'atelier d'investigation de chaque personne : indices déduits automatiquement (commune probable, années estimées, cote d'archive), accès rapide aux portails généalogiques, dépôt des actes (Naissance, Mariage, Décès, Autre) et statuts <strong>Impasse</strong> ou <strong>Vivant</strong>.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Arbres</div>
+                  <p class="settings-guide-text">Visualisation interactive de votre généalogie (Ascendance, Descendance, Sablier, Éventail, Placement libre) avec navigation fluide et recentrage sur le De Cujus (Sosa 1).</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Fiche</div>
+                  <p class="settings-guide-text">Le dossier complet d'un individu : famille proche, chronologie de vie, documents filtrables par niveau de preuve, fausses pistes écartées, entourage (témoins, parrains, voisins — méthode FAN) et notes personnelles.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Sources, Outils &amp; Analyse</div>
+                  <p class="settings-guide-text"><strong>Sources</strong> centralise tous vos actes et scans. <strong>Outils</strong> regroupe le calculateur de parenté, le calendrier républicain et les utilitaires d'archives. <strong>Analyse</strong> mesure l'avancement, la complétude, la géographie et la démographie de votre arbre.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 2. Méthode de recherche généalogique -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Méthode de recherche généalogique</span>
+              </div>
+              <div class="settings-group-card settings-guide-card">
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">1. Remonter du connu vers l'inconnu (Ordre Sosa)</div>
+                  <p class="settings-guide-text">Partez toujours de vous (Sosa 1), puis de vos parents (2 et 3), grands-parents (4 à 7)… Chaque acte de naissance, mariage ou décès d'un enfant donne les prénoms, âges, professions et communes des parents.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">2. Prouver chaque fait par un acte original</div>
+                  <p class="settings-guide-text">Une date recopiée d'un arbre en ligne est un <em>indice</em>, pas une preuve. Attachez toujours l'image ou la référence (cote + vue) de l'acte d'état civil ou paroissial pour passer une fiche de <strong>Sans source</strong> à <strong>Vérifié</strong>.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">3. Utiliser les témoins &amp; consigner les impasses</div>
+                  <p class="settings-guide-text">Quand un acte est introuvable, notez vos recherches négatives (registre vérifié sans succès) et activez <strong>Impasse</strong> sur la page Enquête pour éviter de refaire deux fois la même recherche. Pour une personne encore en vie, activez <strong>Vivant</strong>.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. Usage de l'IA & limites -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Utilisation de l'IA &amp; limites</span>
+              </div>
+              <div class="settings-group-card settings-guide-card">
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Un assistant de lecture, jamais une autorité</div>
+                  <p class="settings-guide-text">L'IA sert uniquement à vous aider à déchiffrer et structurer le texte d'un acte ancien (noms, dates, lieux, témoins). Elle peut se tromper sur une écriture manuscrite difficile ou une abréviation d'époque.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Limites strictes (Boundaries)</div>
+                  <p class="settings-guide-text">L'IA <strong>ne modifie jamais votre arbre toute seule</strong> et <strong>n'invente aucune preuve</strong> : toute information extraite passe systématiquement par votre relecture et votre validation explicite avant d'être enregistrée.</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. 100 % User-Owned -->
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>100 % User-Owned · Vos données vous appartiennent</span>
+              </div>
+              <div class="settings-group-card settings-guide-card">
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Zéro cloud imposé, zéro verrouillage</div>
+                  <p class="settings-guide-text">Votre base de données SQLite, vos actes numérisés (<code>media/</code>) et votre modèle IA local (<code>ai_models/</code>) restent stockés exclusivement dans le dossier de l'application sur votre machine. Aucun compte obligatoire, aucun abonnement caché, aucune revente de données.</p>
+                </div>
+                <div class="settings-group-divider"></div>
+                <div class="settings-guide-item">
+                  <div class="settings-guide-title">Exports standards &amp; pérennes</div>
+                  <p class="settings-guide-text">À tout moment, exportez l'intégralité de vos recherches en <strong>GEDCOM 5.5.1 / 7.0</strong> (compatible avec tous les logiciels de généalogie) ou en <strong>JSON complet</strong> sans aucune perte de données.</p>
+                </div>
               </div>
             </div>
           </div>
@@ -5046,7 +5342,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.7"></script>
-  <script src="app.js?v=2026.212"></script>
+  <script src="app.js?v=2026.237"></script>
   <script>
     var _launchShownAt = Date.now();
     var _launchDismissScheduled = false;
