@@ -36,7 +36,8 @@ const DEFAULT_DEMO_DB = {
 let db = JSON.parse(JSON.stringify(DEFAULT_DEMO_DB));
 
 let currentView = 'dashboard';
-let treeMode = 'RADIAL_CONE'; // 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FAN' | 'VERIFIED_PEDIGREE' | 'FREE_LAYOUT' | 'TEST'
+let treeMode = 'VERIFIED_PEDIGREE'; // Option A : Arbre vérifié GPS par défaut ('VERIFIED_PEDIGREE' | 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FAN' | 'FREE_LAYOUT' | 'TEST')
+let treeShowUnverifiedHypotheses = false; // Toggle optionnel pour afficher les pistes GEDCOM/JSON non vérifiées
 let treeColorMode = 'GENDER'; // 'GENDER' | 'CONFIRMATION' | 'PROGRESS' | 'GENERATION'
 let treeDepth = 5;
 let treeRootPersonId = null; // Sujet racine affiché dans l'arbre (par défaut De Cujus)
@@ -64,22 +65,128 @@ let missionsFilter = 'ALL';
 let assertionDecisions = {}; // { [assertionId]: { decision: 'MERGE'|'CREATE_NEW'|'IGNORE', targetId: '...' } }
 let activeDirectoryCircle = 'ALL'; // 'ALL' | 1 | 2 | 3 | 4
 
+function isEventGpsVerified(ev) {
+  if (!ev) return false;
+  if (ev.verificationLevel === 'VERIFIED') return true;
+  if (ev.promotedAt) return true;
+  if (ev.fanVerified && String(ev.gpsVerdict || '').trim().length >= 20) return true;
+  if (ev.origin !== 'IMPORTED' && (ev.proof === 'DIRECT' || ev.proof === 'PROVEN' || ev.gpsVerdict === 'PROVEN') && ev.verificationLevel !== 'IMPORTED_UNVERIFIED' && ev.verificationLevel !== 'USER_UNVERIFIED') {
+    return true;
+  }
+  return false;
+}
+
+function captureGedcomOriginSnapshot(p, forceRefresh = false) {
+  if (!p) return null;
+  if (!p.gedcomOrigin || forceRefresh) {
+    const rawEvents = Array.isArray(p.events) ? p.events : [];
+    p.gedcomOrigin = {
+      firstName: p.firstName || '',
+      lastName: p.lastName || '',
+      gender: p.gender || 'U',
+      occupation: p.occupation || '',
+      fatherId: p.fatherId || null,
+      motherId: p.motherId || null,
+      spouseIds: Array.isArray(p.spouseIds) ? [...p.spouseIds] : [],
+      events: rawEvents.map(ev => ({
+        type: ev.type || '',
+        date: ev.date || '',
+        year: ev.year || null,
+        place: ev.place || '',
+        sources: ev.sources || ev.source || ''
+      })),
+      capturedAt: new Date().toISOString()
+    };
+  }
+  return p.gedcomOrigin;
+}
+
+function assignVerifiedPersonIdIfMissing(p) {
+  if (!p || p.verifiedId) return p ? p.verifiedId : '';
+  const usedNums = (db && Array.isArray(db.people) ? db.people : [])
+    .map(x => {
+      const m = String((x && x.verifiedId) || '').match(/^EMP-(\d+)$/);
+      return m ? parseInt(m[1], 10) : 0;
+    });
+  const nextNum = (usedNums.length > 0 ? Math.max(0, ...usedNums) : 0) + 1;
+  p.verifiedId = `EMP-${String(nextNum).padStart(4, '0')}`;
+  return p.verifiedId;
+}
+
+function ensureDbProvenanceIntegrity(markAsFreshImport = false) {
+  if (!db || !Array.isArray(db.people)) return;
+  db.people.forEach(p => {
+    if (!p) return;
+    if (markAsFreshImport) {
+      captureGedcomOriginSnapshot(p, true);
+      p.dataOrigin = isPersonEnqueteVerified(p) ? 'VERIFIED' : 'IMPORTED';
+      (Array.isArray(p.events) ? p.events : []).forEach(ev => {
+        if (!ev) return;
+        ev.origin = 'IMPORTED';
+        ev.verificationLevel = isEventGpsVerified(ev) ? 'VERIFIED' : 'IMPORTED_UNVERIFIED';
+      });
+    } else {
+      if ((!p.gedcomOrigin || (!p.gedcomOrigin.firstName && !p.gedcomOrigin.lastName && (p.firstName || p.lastName))) && p.dataOrigin !== 'USER_UNVERIFIED') {
+        captureGedcomOriginSnapshot(p, true);
+      }
+      if (isPersonEnqueteVerified(p)) {
+        p.dataOrigin = 'VERIFIED';
+        assignVerifiedPersonIdIfMissing(p);
+      } else if (!p.dataOrigin) {
+        p.dataOrigin = 'IMPORTED';
+      }
+      (Array.isArray(p.events) ? p.events : []).forEach(ev => {
+        if (!ev) return;
+        if (isEventGpsVerified(ev)) {
+          ev.verificationLevel = 'VERIFIED';
+        } else if (!ev.verificationLevel) {
+          ev.verificationLevel = (p.dataOrigin === 'USER_UNVERIFIED') ? 'USER_UNVERIFIED' : 'IMPORTED_UNVERIFIED';
+        }
+      });
+    }
+  });
+}
+
+function getPersonProvenanceBadge(p) {
+  if (!p) return { level: 'IMPORTED', label: 'Non vérifié · Piste GEDCOM', cssClass: 'is-imported' };
+  if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(p)) {
+    return { level: 'VERIFIED', label: 'Vérifié GPS', cssClass: 'is-verified' };
+  }
+  if (p.dataOrigin === 'USER_UNVERIFIED') {
+    return { level: 'USER_UNVERIFIED', label: 'Non vérifié · Saisie utilisateur', cssClass: 'is-user-unverified' };
+  }
+  const fmt = (db && db.sourceFormat === 'JSON') ? 'JSON' : 'GEDCOM';
+  return { level: 'IMPORTED', label: `Non vérifié · Piste ${fmt}`, cssClass: 'is-imported' };
+}
+
 function rebuildGenealogicalEdgesFromPeople() {
   const edges = [];
   const seen = new Set();
+  const peopleMap = new Map((db.people || []).map(x => [x.id, x]));
+  const edgeStatusFor = (a, b) => {
+    if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(a) && isPersonEnqueteVerified(b)) {
+      return 'PROVEN';
+    }
+    if ((a && a.dataOrigin === 'USER_UNVERIFIED') || (b && b.dataOrigin === 'USER_UNVERIFIED')) {
+      return 'USER_UNVERIFIED';
+    }
+    return 'IMPORTED_UNVERIFIED';
+  };
   (db.people || []).forEach(p => {
     if (p.fatherId) {
       const eid = `edge-pc-${p.fatherId}-${p.id}`;
       if (!seen.has(eid)) {
         seen.add(eid);
-        edges.push({ id: eid, sourcePersonId: p.fatherId, targetPersonId: p.id, relationType: 'PARENT_CHILD', validationStatus: 'PROVEN', confidenceScore: 1.0, notes: 'Père' });
+        const fObj = peopleMap.get(p.fatherId);
+        edges.push({ id: eid, sourcePersonId: p.fatherId, targetPersonId: p.id, relationType: 'PARENT_CHILD', validationStatus: edgeStatusFor(p, fObj), confidenceScore: isPersonEnqueteVerified(p) && isPersonEnqueteVerified(fObj) ? 1.0 : 0.3, notes: 'Père' });
       }
     }
     if (p.motherId) {
       const eid = `edge-pc-${p.motherId}-${p.id}`;
       if (!seen.has(eid)) {
         seen.add(eid);
-        edges.push({ id: eid, sourcePersonId: p.motherId, targetPersonId: p.id, relationType: 'PARENT_CHILD', validationStatus: 'PROVEN', confidenceScore: 1.0, notes: 'Mère' });
+        const mObj = peopleMap.get(p.motherId);
+        edges.push({ id: eid, sourcePersonId: p.motherId, targetPersonId: p.id, relationType: 'PARENT_CHILD', validationStatus: edgeStatusFor(p, mObj), confidenceScore: isPersonEnqueteVerified(p) && isPersonEnqueteVerified(mObj) ? 1.0 : 0.3, notes: 'Mère' });
       }
     }
     (p.spouseIds || []).forEach(spId => {
@@ -88,7 +195,8 @@ function rebuildGenealogicalEdgesFromPeople() {
         const eid = `edge-sp-${pair[0]}-${pair[1]}`;
         if (!seen.has(eid)) {
           seen.add(eid);
-          edges.push({ id: eid, sourcePersonId: pair[0], targetPersonId: pair[1], relationType: 'SPOUSE', validationStatus: 'PROVEN', confidenceScore: 1.0, notes: 'Mariage' });
+          const spObj = peopleMap.get(spId);
+          edges.push({ id: eid, sourcePersonId: pair[0], targetPersonId: pair[1], relationType: 'SPOUSE', validationStatus: edgeStatusFor(p, spObj), confidenceScore: isPersonEnqueteVerified(p) && isPersonEnqueteVerified(spObj) ? 1.0 : 0.3, notes: 'Mariage' });
         }
       }
     });
@@ -515,15 +623,87 @@ async function triggerLocalBackup() {
 // =============================================================================
 // 2. GESTION DU SOSA 1 PERMANENT (DE CUJUS IMMUABLE)
 // =============================================================================
+function selectRootPickerIndex(idx, smooth = true) {
+  const scrollEl = document.getElementById('modal-root-picker-scroll');
+  const listEl = document.getElementById('modal-root-picker-list');
+  const hiddenInput = document.getElementById('modal-root-person-select');
+  const selfToggle = document.getElementById('modal-root-is-self-toggle');
+  if (!scrollEl || !listEl || !hiddenInput) return;
+
+  const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+  if (!items.length) return;
+  const clamped = Math.max(0, Math.min(items.length - 1, idx));
+  const itemH = 36;
+  scrollEl.scrollTo({ top: clamped * itemH, behavior: smooth ? 'smooth' : 'auto' });
+
+  items.forEach((el, i) => {
+    const active = i === clamped;
+    el.classList.toggle('is-selected', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  const chosenId = items[clamped].dataset.personId || '';
+  hiddenInput.value = chosenId;
+  if (selfToggle) {
+    const cur = (db.people || []).find(p => p.id === chosenId);
+    selfToggle.checked = !!(cur && cur.isSelfInTree);
+  }
+}
+
+let _rootPickerScrollTimer = null;
+function handleRootPickerScroll(scrollEl) {
+  if (!scrollEl) return;
+  const listEl = document.getElementById('modal-root-picker-list');
+  const hiddenInput = document.getElementById('modal-root-person-select');
+  const selfToggle = document.getElementById('modal-root-is-self-toggle');
+  if (!listEl || !hiddenInput) return;
+
+  const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+  if (!items.length) return;
+  const itemH = 36;
+  const idx = Math.max(0, Math.min(items.length - 1, Math.round(scrollEl.scrollTop / itemH)));
+
+  items.forEach((el, i) => {
+    const active = i === idx;
+    el.classList.toggle('is-selected', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  const chosenId = items[idx].dataset.personId || '';
+  if (hiddenInput.value !== chosenId) {
+    hiddenInput.value = chosenId;
+    if (selfToggle) {
+      const cur = (db.people || []).find(p => p.id === chosenId);
+      selfToggle.checked = !!(cur && cur.isSelfInTree);
+    }
+  }
+  clearTimeout(_rootPickerScrollTimer);
+  _rootPickerScrollTimer = setTimeout(() => {
+    const targetTop = idx * itemH;
+    if (Math.abs(scrollEl.scrollTop - targetTop) > 1) {
+      scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }
+  }, 90);
+}
+
 function openRootPersonModal() {
-  const sel = document.getElementById('modal-root-person-select');
-  if (!sel) return;
-  sel.innerHTML = db.people.map(p => {
-    const isRoot = p.id === db.rootPersonId;
-    return `<option value="${p.id}" ${isRoot ? 'selected' : ''}>${p.firstName} ${p.lastName} (${getPersonLifeSpan(p)})</option>`;
+  const listEl = document.getElementById('modal-root-picker-list');
+  const hiddenInput = document.getElementById('modal-root-person-select');
+  if (!listEl || !hiddenInput) return;
+
+  const sorted = (db.people || []).slice().sort((a, b) =>
+    `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`)
+  );
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  listEl.innerHTML = sorted.map((p, idx) => {
+    const label = `${(p.lastName || '').toUpperCase()} ${p.firstName || ''} (${getPersonLifeSpan(p)})`.trim();
+    return `<button type="button" role="option" data-person-id="${esc(p.id)}" onclick="selectRootPickerIndex(${idx}, true)" class="ios27-wheel-item">${esc(label)}</button>`;
   }).join('');
+
+  let initialIdx = sorted.findIndex(p => p.id === db.rootPersonId);
+  if (initialIdx < 0) initialIdx = 0;
+
   document.getElementById('root-person-modal').classList.remove('hidden');
-  lucide.createIcons();
+  requestAnimationFrame(() => selectRootPickerIndex(initialIdx, false));
+  if (window.lucide) { try { lucide.createIcons(); } catch (_) {} }
 }
 
 function closeRootPersonModal() {
@@ -533,8 +713,20 @@ function closeRootPersonModal() {
 function confirmRootPersonSelection() {
   const chosenId = document.getElementById('modal-root-person-select').value;
   if (!chosenId) return;
+  const selfToggle = document.getElementById('modal-root-is-self-toggle');
+  const isSelf = !!(selfToggle && selfToggle.checked);
+
+  (db.people || []).forEach(p => {
+    if (p.id === chosenId) {
+      p.isSelfInTree = isSelf;
+      if (isSelf) p.is_living = true;
+    } else if (p.isSelfInTree) {
+      delete p.isSelfInTree;
+    }
+  });
 
   db.rootPersonId = chosenId;
+  db.selectedPersonId = chosenId;
   localStorage.setItem(treeStorageKey('lignee_asked_de_cujus'), 'true');
   
   // Enregistrer le paramètre de Cujus auprès du backend
@@ -544,9 +736,7 @@ function confirmRootPersonSelection() {
   closeRootPersonModal();
   renderAll();
   recenterOnRoot();
-  
-  const rootP = db.people.find(p => p.id === chosenId);
-  void rootP;
+  if (typeof renderPersonFiche === 'function' && activeFichePersonId) renderPersonFiche();
 }
 
 // =============================================================================
@@ -629,6 +819,9 @@ function closeOverlaysFromSidebar(options = {}) {
   if (!opts.keepFiche && typeof closePersonFiche === 'function') {
     try { closePersonFiche(); } catch (_) {}
   }
+  if (!opts.keepFiche && typeof closeFicheRightSplitPanels === 'function') {
+    try { closeFicheRightSplitPanels(); } catch (_) {}
+  }
   if (typeof closeDesktopFilesMenu === 'function') {
     try { closeDesktopFilesMenu(); } catch (_) {}
   }
@@ -643,21 +836,18 @@ function closeOverlaysFromSidebar(options = {}) {
     const enqBackdrop = document.getElementById('enquete-sheet-backdrop');
     const photoPage = document.getElementById('search-person-photo-indications-page');
     const confirmPage = document.getElementById('search-person-ai-confirm-page');
-    const initSearch = document.getElementById('search-initial-view');
     if (enqSheet && (enqSheet.classList.contains('is-open') || !enqSheet.classList.contains('hidden'))) {
       enqSheet.classList.remove('is-open');
       enqSheet.classList.add('hidden');
       if (enqBackdrop) enqBackdrop.classList.remove('is-open');
-      if (initSearch) initSearch.classList.remove('hidden');
     }
     if (photoPage && !photoPage.classList.contains('hidden')) {
       photoPage.classList.add('hidden');
-      if (initSearch) initSearch.classList.remove('hidden');
     }
     if (confirmPage && !confirmPage.classList.contains('hidden')) {
       confirmPage.classList.add('hidden');
-      if (initSearch) initSearch.classList.remove('hidden');
     }
+    if (document.documentElement) document.documentElement.classList.remove('enquete-split-fiche');
   }
   if (!opts.keepAnalysisPush) {
     const pushPage = document.getElementById('analysis-push-page');
@@ -816,11 +1006,10 @@ function getNavStateLabel(state) {
   if (!state) return 'Cockpit';
   const tabTitles = {
     dashboard: "Cockpit",
-    search: "Recherche",
     tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",
-    sources: "Sources & Preuves",
+    sources: "Sources",
     places: "Territoires & Cartes",
     stats: "Audit chronologique",
     missions: "Carnet d'enquête",
@@ -1026,20 +1215,9 @@ function restoreNavState(state) {
             toggleEnquetePill(state.enquetePill);
           }
         }
-      } else if (state.searchStep === 'filiation') {
-        returnToSearchHome();
-        currentActiveMorph = null;
-        openFiliationDropdown();
-      } else if (state.searchStep === 'person') {
-        returnToSearchHome();
-        currentActiveMorph = null;
-        openPersonDropdown();
-      } else if (state.searchStep === 'lineage') {
-        returnToSearchHome();
-        currentActiveMorph = null;
-        openLineageDropdown();
       } else {
         returnToSearchHome();
+        switchView('dashboard', false);
       }
     } else {
       switchView(state.view, false);
@@ -1053,6 +1231,11 @@ function restoreNavState(state) {
 function handleToolbarBack(e) {
   if (toolbarHoldTriggered) {
     toolbarHoldTriggered = false;
+    return;
+  }
+  const enqSheet = document.getElementById('search-person-page-next');
+  if (enqSheet && enqSheet.classList.contains('is-open') && typeof handleEnqueteSheetBack === 'function') {
+    handleEnqueteSheetBack(e);
     return;
   }
   closeToolbarHistoryMenu();
@@ -1171,10 +1354,16 @@ function collapseToolbarSearch(e) {
   const box = document.getElementById('toolbar-search-box');
   const input = document.getElementById('toolbar-search-input');
   if (!box) return;
-  box.classList.remove('is-expanded');
+  box.classList.remove('is-expanded', 'has-value');
   if (input) {
     input.value = '';
     input.blur();
+  }
+  if (currentView === 'sources') {
+    if (!lgFilterState.sources) lgFilterState.sources = { sort: 'date', nature: 'ALL', personId: null, query: '' };
+    lgFilterState.sources.query = '';
+    const grid = document.getElementById('sources-cards-grid');
+    if (grid) _renderSourcesGridItems(grid, _cachedMediaFiles);
   }
 }
 
@@ -1190,6 +1379,14 @@ function handleToolbarSearchIconClick(e) {
   const box = document.getElementById('toolbar-search-box');
   if (box && box.classList.contains('is-expanded')) {
     const input = document.getElementById('toolbar-search-input');
+    if (currentView === 'sources') {
+      if (input && !input.value.trim()) {
+        collapseToolbarSearch();
+      } else if (input) {
+        input.blur();
+      }
+      return;
+    }
     if (input && input.value.trim()) {
       executeToolbarSearch(input.value.trim());
     } else {
@@ -1203,6 +1400,13 @@ function handleToolbarSearchIconClick(e) {
 function handleToolbarSearchInput(val) {
   const box = document.getElementById('toolbar-search-box');
   if (box) box.classList.toggle('has-value', String(val || '').trim().length > 0);
+  if (currentView === 'sources') {
+    if (!lgFilterState.sources) lgFilterState.sources = { sort: 'date', nature: 'ALL', personId: null, query: '' };
+    lgFilterState.sources.query = String(val || '').trim();
+    const grid = document.getElementById('sources-cards-grid');
+    if (grid) _renderSourcesGridItems(grid, _cachedMediaFiles);
+    return;
+  }
   if (currentView === 'directory') {
     const dirInput = document.getElementById('dir-search-input');
     if (dirInput) {
@@ -1218,6 +1422,11 @@ function handleToolbarSearchKeydown(e) {
     collapseToolbarSearch(e);
   } else if (e.key === 'Enter') {
     const input = document.getElementById('toolbar-search-input');
+    if (currentView === 'sources') {
+      if (typeof e.preventDefault === 'function') e.preventDefault();
+      if (input) input.blur();
+      return;
+    }
     if (input && input.value.trim()) {
       executeToolbarSearch(input.value.trim());
     }
@@ -1226,12 +1435,12 @@ function handleToolbarSearchKeydown(e) {
 
 function executeToolbarSearch(query) {
   if (!query) return;
-  switchView('search');
-  const mainInput = document.getElementById('search-input-main') || document.querySelector('#view-search input');
-  if (mainInput) {
-    mainInput.value = query;
-    if (typeof handleMainSearch === 'function') {
-      handleMainSearch();
+  if (typeof openSpotlight === 'function') {
+    openSpotlight();
+    const spInput = document.getElementById('spotlight-input');
+    if (spInput) {
+      spInput.value = query;
+      if (typeof handleSpotlightSearch === 'function') handleSpotlightSearch();
     }
   }
 }
@@ -1448,14 +1657,8 @@ function closeToolbarMoreMenu() {
 
 function openMobileToolbarSearch() {
   closeToolbarMoreMenu();
-  if (typeof currentView !== 'undefined' && currentView !== 'search') {
-    switchView('search');
-  } else if (typeof returnToSearchHome === 'function') {
-    returnToSearchHome();
-  }
-  const inp = document.getElementById('mobile-toolbar-search-input');
-  if (inp) {
-    setTimeout(() => { inp.focus(); }, 80);
+  if (typeof expandToolbarSearch === 'function') {
+    expandToolbarSearch();
   }
 }
 
@@ -2984,8 +3187,8 @@ if (document.readyState === 'loading') {
 
 function switchView(viewName, addToHistory = true) {
   // Fermer proprement tout volet/overlay ouvert (Fiche, Paramètres, Enquête, sous-page Analyse)
-  try { closeOverlaysFromSidebar({ keepAnalysisPush: viewName === 'analysis' }); } catch (_) {}
-  // Unification : Carnet d'enquête & Bac à Sable sont désormais intégrés dans Recherche & Archives
+  try { closeOverlaysFromSidebar({ keepAnalysisPush: viewName === 'analysis', keepFiche: !!(window._enqueteOpening || window._keepFicheOnSwitch), keepEnquete: !!window._enqueteOpening }); } catch (_) {}
+  // Unification : Carnet d'enquête & Bac à Sable sont désormais intégrés dans Enquête
   let autoOpenPersonId = null;
   if (viewName === 'missions' || viewName === 'staging') {
     if (viewName === 'missions' && activeMissionId && Array.isArray(researchMissions)) {
@@ -3004,11 +3207,16 @@ function switchView(viewName, addToHistory = true) {
     analysisSubView = 'territories-map';
     viewName = 'analysis';
   }
+  if (viewName === 'search' && !autoOpenPersonId && !window._enqueteOpening) {
+    viewName = 'dashboard';
+  }
 
   currentView = viewName;
   if (document.documentElement) {
     document.documentElement.classList.add('desktop-at-root');
+    document.documentElement.classList.remove('enquete-split-fiche');
   }
+  if (typeof syncFicheActiveItemState === 'function') syncFicheActiveItemState(null);
   if (typeof updateMobileToolbarBrandState === 'function') updateMobileToolbarBrandState();
 
   // Sur mobile (iPhone/Android), refermer automatiquement le tiroir latéral après sélection d'un onglet
@@ -3021,9 +3229,6 @@ function switchView(viewName, addToHistory = true) {
 
   if (addToHistory) {
     const sub = (viewName === 'analysis') ? (analysisSubView || 'overview') : undefined;
-    if (viewName === 'search' && !autoOpenPersonId && typeof returnToSearchHome === 'function') {
-      returnToSearchHome();
-    }
     pushNavState({ view: viewName, subView: sub });
   }
 
@@ -3060,11 +3265,10 @@ function switchView(viewName, addToHistory = true) {
   // Titres pour la barre d'outils Apple macOS Liquid Glass
   const tabTitles = {
     dashboard: "Cockpit",
-    search: "Recherche",
     tree: "Arbres",
     consanguinity: "Consanguinité & Dispenses",
     directory: "Répertoire des 4 Cercles",
-    sources: "Sources & Preuves",
+    sources: "Sources",
     places: "Territoires & Cartes",
     stats: "Audit chronologique",
     missions: "Carnet d'enquête",
@@ -3098,6 +3302,33 @@ function switchView(viewName, addToHistory = true) {
   const switcher = document.getElementById('tree-mode-dropdown');
   if (switcher) {
     switcher.classList.toggle('hidden', viewName !== 'tree');
+  }
+  const sourcesFilterAnchor = document.getElementById('header-sources-filter-anchor');
+  document.documentElement.classList.toggle('is-sources-view', viewName === 'sources');
+  const tbSearchInput = document.getElementById('toolbar-search-input');
+  const tbSearchBox = document.getElementById('toolbar-search-box');
+  if (tbSearchInput && tbSearchBox) {
+    if (viewName === 'sources') {
+      const sq = (lgFilterState.sources && lgFilterState.sources.query) ? lgFilterState.sources.query : '';
+      tbSearchInput.placeholder = 'Nom, date, document...';
+      tbSearchInput.value = sq;
+      tbSearchBox.classList.toggle('has-value', sq.length > 0);
+      tbSearchBox.classList.toggle('is-expanded', sq.length > 0);
+    } else {
+      tbSearchInput.placeholder = 'Rechercher individu, lieu, acte...';
+      if (tbSearchBox.classList.contains('is-expanded') && !tbSearchInput.value.trim()) {
+        tbSearchBox.classList.remove('is-expanded', 'has-value');
+      }
+    }
+  }
+  if (sourcesFilterAnchor) {
+    sourcesFilterAnchor.classList.toggle('hidden', viewName !== 'sources');
+    if (viewName !== 'sources') {
+      const m = document.getElementById('sources-filter-menu');
+      const b = document.getElementById('btn-sources-filter');
+      if (m) m.classList.add('hidden');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    }
   }
 
   if (viewName === 'dashboard') renderDashboardView();
@@ -3570,6 +3801,14 @@ function getPersonMainPlace(p) {
   return p.events.find(e => e.place)?.place || 'Inconnu';
 }
 
+function toggleTreeUnverifiedHypotheses() {
+  treeShowUnverifiedHypotheses = !treeShowUnverifiedHypotheses;
+  const btn = document.getElementById('btn-tree-hypotheses');
+  if (btn) btn.classList.toggle('is-active', treeShowUnverifiedHypotheses);
+  renderTreeView();
+}
+window.toggleTreeUnverifiedHypotheses = toggleTreeUnverifiedHypotheses;
+
 function renderTreeView() {
   const connectorsLayer = document.getElementById('svg-connectors-layer');
   const nodesLayer = document.getElementById('svg-nodes-layer');
@@ -3577,13 +3816,17 @@ function renderTreeView() {
   if (!connectorsLayer || !nodesLayer) return;
 
   if (container) {
-    container.classList.toggle('is-free-layout', treeMode === 'FREE_LAYOUT');
+    container.classList.toggle('is-free-layout', treeShowUnverifiedHypotheses && treeMode === 'FREE_LAYOUT');
   }
+  const hypBtn = document.getElementById('btn-tree-hypotheses');
+  if (hypBtn) hypBtn.classList.toggle('is-active', treeShowUnverifiedHypotheses);
 
   connectorsLayer.innerHTML = '';
   nodesLayer.innerHTML = '';
 
-  if (treeMode === 'FAN') {
+  if (!treeShowUnverifiedHypotheses) {
+    renderVerifiedPedigreeVector(nodesLayer, connectorsLayer);
+  } else if (treeMode === 'FAN') {
     renderFanViewVector(nodesLayer, connectorsLayer);
   } else if (treeMode === 'RADIAL_CONE') {
     renderRadialConeVector(nodesLayer, connectorsLayer);
@@ -7037,9 +7280,173 @@ function renderDirectoryView() {
 // =============================================================================
 let _cachedMediaFiles = [];
 const lgFilterState = {
-  sources: { sort: 'date', nature: 'ALL' },
+  sources: { sort: 'date', nature: 'ALL', personId: null, query: '' },
   fiche: { sort: 'date', nature: 'ALL' }
 };
+
+function clearSourcesPersonFilter(shouldRender = true) {
+  if (!lgFilterState.sources) lgFilterState.sources = { sort: 'date', nature: 'ALL', personId: null };
+  lgFilterState.sources.personId = null;
+  window._sourcesReturnToFichePersonId = null;
+  if (shouldRender) renderSourcesView();
+}
+
+function openSourcesForPerson(personId) {
+  if (!personId) return;
+  if (!lgFilterState.sources) lgFilterState.sources = { sort: 'date', nature: 'ALL', personId: null, query: '' };
+  lgFilterState.sources.personId = personId;
+  window._sourcesReturnToFichePersonId = personId;
+  const ficheSheet = document.getElementById('person-fiche-sheet');
+  const isDesktopSplit = document.documentElement && document.documentElement.classList.contains('platform-desktop') && ficheSheet && ficheSheet.classList.contains('is-open');
+  if (isDesktopSplit) {
+    if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels({ keepSources: true });
+    if (typeof returnToSearchHome === 'function') returnToSearchHome();
+    activeFicheSubpage = null;
+    if (typeof syncFicheHeaderButtons === 'function') syncFicheHeaderButtons();
+    if (typeof renderPersonFiche === 'function') renderPersonFiche();
+    document.documentElement.classList.add('fiche-split-sources');
+    syncFicheActiveItemState('sources');
+    const sec = document.getElementById('view-sources');
+    if (sec) {
+      sec.classList.remove('hidden');
+      sec.scrollTop = 0;
+    }
+    if (typeof renderSourcesView === 'function') renderSourcesView();
+    return;
+  }
+  if (typeof closePersonFiche === 'function') closePersonFiche();
+  if (typeof switchView === 'function') switchView('sources', true);
+  const sec = document.getElementById('view-sources');
+  if (sec) sec.scrollTop = 0;
+}
+
+window.clearSourcesPersonFilter = clearSourcesPersonFilter;
+window.openSourcesForPerson = openSourcesForPerson;
+
+function _normDocMatchKey(url, name) {
+  const cleanName = String(name || '').trim();
+  const cleanUrl = String(url || '').trim();
+  return (cleanUrl || cleanName).toLowerCase().replace(/^\/+/, '');
+}
+
+function collectPersonRelatedDocKeys(person) {
+  const keys = new Set();
+  if (!person) return keys;
+
+  const normStr = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const pLnNorm = normStr(person.lastName);
+  const pFnNorm = normStr(person.firstName);
+  const personMatchesName = (raw) => {
+    const n = normStr(raw);
+    if (!n) return false;
+    if (pLnNorm && pFnNorm) return n.includes(pLnNorm) && n.includes(pFnNorm);
+    if (pLnNorm) return n.includes(pLnNorm) && pLnNorm.length >= 3;
+    return pFnNorm.length >= 3 && n.includes(pFnNorm);
+  };
+  const personMatchesPair = (fn, ln) => personMatchesName(`${fn || ''} ${ln || ''}`);
+
+  const addFileRef = (name, url) => {
+    const k = _normDocMatchKey(url, name);
+    if (k) keys.add(k);
+  };
+  const addEventFiles = (ev, ownerPerson) => {
+    if (!ev) return;
+    (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
+      if (typeof f === 'string') {
+        addFileRef('', f);
+      } else if (f) {
+        addFileRef(f.name || f.title || `${ev.type || 'Acte'} ${ownerPerson && ownerPerson.lastName ? ownerPerson.lastName : ''}`, f.url || f.dataUrl || f.fileUrl || '');
+      }
+    });
+    if (ev.mediaUrl) {
+      addFileRef(`${ev.type || 'Acte'} · ${ownerPerson ? `${ownerPerson.firstName || ''} ${ownerPerson.lastName || ''}`.trim() : ''}`.trim(), ev.mediaUrl);
+    }
+  };
+
+  // 1. Documents attachés directement sur la Fiche de la personne
+  (Array.isArray(person.documents) ? person.documents : []).forEach(d => {
+    if (d) addFileRef(d.title || d.fileName || d.name || 'Document', d.fileUrl || d.url || d.imageUrl || '');
+  });
+
+  // 2. Événements directs de la personne + brouillons d'enquête
+  (Array.isArray(person.events) ? person.events : []).forEach(ev => addEventFiles(ev, person));
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof enqueteDrafts === 'object') {
+    Object.keys(enqueteDrafts).forEach(dk => {
+      if (dk.startsWith(`${person.id}::`)) {
+        addEventFiles(enqueteDrafts[dk], person);
+      }
+    });
+  }
+
+  // 3. Sources globales (db.sources)
+  if (db && Array.isArray(db.sources)) {
+    db.sources.forEach(s => {
+      if (!s) return;
+      const inIds = Array.isArray(s.personIds) && s.personIds.includes(person.id);
+      const inText = personMatchesName(s.transcription) || personMatchesName(s.title);
+      if (inIds || inText) {
+        addFileRef(s.title || s.cote || 'Acte', s.imageDataUrl || s.imageUrl || s.image_url || s.url || '');
+      }
+    });
+  }
+
+  // 4. Actes / documents d'autres personnes où celle-ci apparaît (FAN, extraction, témoin, parent, conjoint, transcription)
+  const checkOtherEventMentionsPerson = (ev) => {
+    if (!ev) return false;
+    if (Array.isArray(ev.fanMembers) && ev.fanMembers.some(fm => {
+      if (!fm) return false;
+      if (typeof fm === 'string') return personMatchesName(fm);
+      if (fm.linkedPersonId === person.id || fm.targetId === person.id || fm.personId === person.id) return true;
+      return personMatchesPair(fm.firstName, fm.lastName) || personMatchesName(fm.name);
+    })) return true;
+    const ext = ev.extraction;
+    if (ext && typeof ext === 'object') {
+      const pairChecks = [
+        [ext.subjectFirstName, ext.subjectLastName],
+        [ext.fatherFirstName, ext.fatherLastName],
+        [ext.motherFirstName, ext.motherLastName],
+        [ext.groomFirstName, ext.groomLastName],
+        [ext.brideFirstName, ext.brideLastName],
+        [ext.brideFatherFirstName, ext.brideFatherLastName],
+        [ext.brideMotherFirstName, ext.brideMotherLastName],
+        [ext.declarantFirstName, ext.declarantLastName],
+        [ext.declarant2FirstName, ext.declarant2LastName],
+        [ext.godfatherFirstName, ext.godfatherLastName],
+        [ext.godmotherFirstName, ext.godmotherLastName],
+        [ext.witness1FirstName, ext.witness1Name],
+        [ext.witness2FirstName, ext.witness2Name],
+        [ext.witness3FirstName, ext.witness3Name],
+        [ext.witness4FirstName, ext.witness4Name]
+      ];
+      if (pairChecks.some(([fn, ln]) => (fn || ln) && personMatchesPair(fn, ln))) return true;
+      if (ext.deceasedSpouseName && personMatchesName(ext.deceasedSpouseName)) return true;
+      if (ext.transcription && pLnNorm && pFnNorm && personMatchesName(ext.transcription)) return true;
+    }
+    return false;
+  };
+
+  if (db && Array.isArray(db.people)) {
+    db.people.forEach(other => {
+      if (!other || other.id === person.id) return;
+      (Array.isArray(other.events) ? other.events : []).forEach(ev => {
+        if (checkOtherEventMentionsPerson(ev)) addEventFiles(ev, other);
+      });
+    });
+  }
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof enqueteDrafts === 'object') {
+    Object.keys(enqueteDrafts).forEach(dk => {
+      if (!dk.startsWith(`${person.id}::`)) {
+        const ownerId = dk.split('::')[0];
+        const owner = db && Array.isArray(db.people) ? db.people.find(x => x.id === ownerId) : null;
+        if (checkOtherEventMentionsPerson(enqueteDrafts[dk])) {
+          addEventFiles(enqueteDrafts[dk], owner);
+        }
+      }
+    });
+  }
+
+  return keys;
+}
 
 function closeAllLgFilterMenus() {
   ['sources-filter-menu', 'fiche-filter-menu'].forEach(id => {
@@ -7052,6 +7459,34 @@ function closeAllLgFilterMenus() {
   });
 }
 
+let sourcesFinderGroupsOpen = { '3': true, '2': true, '1': true, '0': true };
+
+function toggleSourcesFinderGroup(groupKey) {
+  sourcesFinderGroupsOpen[groupKey] = !sourcesFinderGroupsOpen[groupKey];
+  const isOpen = !!sourcesFinderGroupsOpen[groupKey];
+  const section = document.querySelector(`#sources-cards-grid .fiche-finder-section[data-finder-group="${groupKey}"]`);
+  if (section) {
+    const header = section.querySelector('.fiche-finder-header');
+    const arrow = section.querySelector('.fiche-finder-arrow');
+    const body = section.querySelector('.fiche-finder-body');
+    if (header) header.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (arrow) arrow.classList.toggle('is-open', isOpen);
+    if (body) body.classList.toggle('is-open', isOpen);
+    return;
+  }
+  const grid = document.getElementById('sources-cards-grid');
+  if (grid) _renderSourcesGridItems(grid, _cachedMediaFiles);
+}
+window.toggleSourcesFinderGroup = toggleSourcesFinderGroup;
+
+function _normalizeDocProofBucket(raw) {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (s === '3' || s === 'QUAY_3' || s === 'PROVEN' || s === 'DIRECT') return '3';
+  if (s === '2' || s === 'QUAY_2' || s === 'PRIMARY' || s === 'COPY') return '2';
+  if (s === '1' || s === 'QUAY_1' || s === 'INDIRECT' || s === 'SECONDARY' || s === 'INCOMPLETE') return '1';
+  return '0';
+}
+
 function renderLgFilterMenuHtml(scope) {
   const st = lgFilterState[scope] || { sort: 'date', nature: 'ALL' };
   const sorts = [
@@ -7059,12 +7494,20 @@ function renderLgFilterMenuHtml(scope) {
     { id: 'name', label: 'Nom' },
     { id: 'type', label: 'Type de fichier' }
   ];
-  const natures = [
-    { id: 'ALL', label: 'Toutes les natures' },
-    { id: 'PROVEN', label: 'Prouvé' },
-    { id: 'TO_VERIFY', label: 'À vérifier' },
-    { id: 'DISCARDED', label: 'Écarté' }
-  ];
+  const natures = scope === 'sources'
+    ? [
+        { id: 'ALL', label: 'Tous les niveaux' },
+        { id: '3', label: '3 — Preuve directe et fiable' },
+        { id: '2', label: '2 — Preuve primaire' },
+        { id: '1', label: '1 — Preuve secondaire' },
+        { id: '0', label: '0 — Preuve tertiaire' }
+      ]
+    : [
+        { id: 'ALL', label: 'Toutes les natures' },
+        { id: 'PROVEN', label: 'Prouvé' },
+        { id: 'TO_VERIFY', label: 'À vérifier' },
+        { id: 'DISCARDED', label: 'Écarté' }
+      ];
   return `
     <div class="lg-filter-section-label">Trier par</div>
     ${sorts.map(o => `
@@ -7102,7 +7545,7 @@ function setLgFilterOption(scope, key, val) {
   lgFilterState[scope][key] = val;
   const btn = document.getElementById(`btn-${scope}-filter`);
   if (btn) {
-    const active = lgFilterState[scope].sort !== 'date' || lgFilterState[scope].nature !== 'ALL';
+    const active = lgFilterState[scope].sort !== 'date' || lgFilterState[scope].nature !== 'ALL' || (scope === 'sources' && !!lgFilterState[scope].personId);
     btn.classList.toggle('has-active-filter', active);
   }
   const menu = document.getElementById(`${scope}-filter-menu`);
@@ -7165,35 +7608,47 @@ function buildRealFileThumbnailHtml(url, mime, name, previewText = '', isCompact
 }
 
 function _renderSourcesGridItems(grid, extraMediaFiles) {
-  const items = [];
-  const seen = new Set();
+  const byKey = new Map();
 
   const pushDoc = (name, url, mime, opts = {}) => {
     const cleanName = String(name || 'Document sans nom').trim();
     const cleanUrl = String(url || '').trim();
-    const normKey = (cleanUrl || cleanName).toLowerCase().replace(/^\/+/, '');
-    if (!normKey || seen.has(normKey)) return;
-    seen.add(normKey);
+    const normKey = _normDocMatchKey(cleanUrl, cleanName);
+    if (!normKey) return;
+    const incomingPersonIds = Array.isArray(opts.personIds) ? opts.personIds.filter(Boolean) : [];
+    const existing = byKey.get(normKey);
+    if (existing) {
+      incomingPersonIds.forEach(pid => existing.personIds.add(pid));
+      if (!existing.url && cleanUrl) existing.url = cleanUrl;
+      if (!existing.mime && mime) existing.mime = String(mime);
+      if (!existing.previewText && opts.previewText) existing.previewText = opts.previewText;
+      if (Number(opts.status) > Number(existing.status)) existing.status = opts.status;
+      return;
+    }
     const extMatch = (cleanUrl.toLowerCase().split('?')[0].match(/\.([a-z0-9]{2,5})$/) || cleanName.toLowerCase().match(/\.([a-z0-9]{2,5})$/));
-    items.push({
+    byKey.set(normKey, {
+      normKey,
       name: cleanName,
       url: cleanUrl,
       mime: String(mime || ''),
       ext: opts.ext || (extMatch ? extMatch[1].toUpperCase() : 'DOC'),
       status: opts.status || 'PROVEN',
       dateSort: opts.dateSort || 0,
-      previewText: opts.previewText || ''
+      dateText: opts.dateText || '',
+      previewText: opts.previewText || '',
+      personIds: new Set(incomingPersonIds)
     });
   };
 
   // 1. Sources globales (db.sources)
   if (db && Array.isArray(db.sources)) {
     db.sources.forEach(s => {
-      const st = (s.proof === 'DIRECT' || s.proof === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY';
       pushDoc(s.title || s.cote || 'Acte', s.imageDataUrl || s.imageUrl || s.image_url || '', s.mimeType || '', {
-        status: st,
+        status: _normalizeDocProofBucket(s.proof || s.status),
         dateSort: Date.parse(s.date || '') || 0,
-        previewText: s.transcription || ''
+        dateText: s.date || '',
+        previewText: s.transcription || '',
+        personIds: Array.isArray(s.personIds) ? s.personIds : []
       });
     });
   }
@@ -7203,44 +7658,133 @@ function _renderSourcesGridItems(grid, extraMediaFiles) {
     db.people.forEach(p => {
       (Array.isArray(p.documents) ? p.documents : []).forEach(d => {
         pushDoc(d.title || d.fileName || d.name || 'Document', d.fileUrl || d.url || d.imageUrl || '', d.mimeType || '', {
-          status: d.status || 'TO_VERIFY',
+          status: _normalizeDocProofBucket(d.status),
           dateSort: Date.parse(d.createdAt || d.date || '') || 0,
-          previewText: d.notes || ''
+          dateText: d.date || d.createdAt || '',
+          previewText: d.notes || '',
+          personIds: [p.id]
         });
       });
       (Array.isArray(p.events) ? p.events : []).forEach(ev => {
-        const evSt = (ev.proof === 'DIRECT' || ev.proof === 'PROVEN' || ev.gpsVerdict === 'PROVEN') ? 'PROVEN' : 'TO_VERIFY';
+        const evSt = _normalizeDocProofBucket(ev.proof || (ev.gpsVerdict === 'PROVEN' ? 'PROVEN' : ''));
         (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
           pushDoc(f.name || f.title || `${ev.type || 'Acte'} ${p.lastName || ''}`, f.url || f.dataUrl || f.fileUrl || '', f.type || f.mimeType || '', {
             status: evSt,
-            dateSort: Date.parse(ev.date || '') || 0
+            dateSort: Date.parse(ev.date || '') || 0,
+            dateText: ev.date || '',
+            personIds: [p.id]
           });
         });
         if (ev.mediaUrl) {
           pushDoc(`${ev.type || 'Acte'} · ${p.firstName || ''} ${p.lastName || ''}`.trim(), ev.mediaUrl, '', {
             status: evSt,
-            dateSort: Date.parse(ev.date || '') || 0
+            dateSort: Date.parse(ev.date || '') || 0,
+            dateText: ev.date || '',
+            personIds: [p.id]
           });
         }
       });
     });
   }
 
-  // 3. Tous les fichiers physiquement importés dans media/
+  // 2b. Brouillons d'enquête en cours (pour cohérence totale avec la Fiche même hors-ligne)
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof enqueteDrafts === 'object') {
+    Object.keys(enqueteDrafts).forEach(dk => {
+      const ev = enqueteDrafts[dk];
+      if (!ev) return;
+      const ownerId = dk.split('::')[0];
+      const owner = db && Array.isArray(db.people) ? db.people.find(x => x.id === ownerId) : null;
+      const evSt = _normalizeDocProofBucket(ev.proof || (ev.gpsVerdict === 'PROVEN' ? 'PROVEN' : ''));
+      (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
+        if (!f) return;
+        pushDoc(f.name || f.title || `${ev.type || 'Acte'} ${owner && owner.lastName ? owner.lastName : ''}`, f.url || f.dataUrl || f.fileUrl || '', f.type || f.mimeType || '', {
+          status: evSt,
+          dateSort: Date.parse(ev.date || '') || 0,
+          dateText: ev.date || '',
+          personIds: ownerId ? [ownerId] : []
+        });
+      });
+      if (ev.mediaUrl) {
+        pushDoc(`${ev.type || 'Acte'} · ${owner ? `${owner.firstName || ''} ${owner.lastName || ''}`.trim() : ''}`.trim(), ev.mediaUrl, '', {
+          status: evSt,
+          dateSort: Date.parse(ev.date || '') || 0,
+          dateText: ev.date || '',
+          personIds: ownerId ? [ownerId] : []
+        });
+      }
+    });
+  }
+
+  // 3. Tous les fichiers physiquement importés dans media/ (non rattachés = niveau 0 par défaut)
   if (Array.isArray(extraMediaFiles)) {
     extraMediaFiles.forEach(f => {
+      const mDate = f.mtime ? new Date(f.mtime).toLocaleDateString('fr-FR') : '';
       pushDoc(f.name || 'Document', f.url || '', f.mime || '', {
         ext: f.ext || '',
-        status: 'PROVEN',
+        status: '0',
         dateSort: f.mtime || 0,
+        dateText: mDate,
         previewText: f.previewText || ''
       });
     });
   }
 
-  // Filtrage par nature + tri (Date, Nom, Type)
-  const fState = lgFilterState.sources || { sort: 'date', nature: 'ALL' };
-  let filtered = items.filter(it => fState.nature === 'ALL' || it.status === fState.nature);
+  const items = Array.from(byKey.values());
+  const fState = lgFilterState.sources || { sort: 'date', nature: 'ALL', personId: null };
+  const targetPerson = (fState.personId && db && Array.isArray(db.people))
+    ? db.people.find(x => x.id === fState.personId)
+    : null;
+  const relatedKeys = targetPerson ? collectPersonRelatedDocKeys(targetPerson) : null;
+
+  // Afficher le bandeau de filtre actif (personne) + état du bouton filtre
+  const chipWrap = document.getElementById('sources-person-filter-chip-wrap');
+  if (chipWrap) {
+    if (targetPerson) {
+      const pLabel = `${(targetPerson.lastName || '').toUpperCase()} ${targetPerson.firstName || ''}`.trim() || 'Individu';
+      chipWrap.innerHTML = `
+        <div class="sources-person-filter-bar">
+          <button type="button" onclick="openPersonFiche('${String(targetPerson.id).replace(/'/g, "\\'")}')" class="sources-person-back-btn" title="Revenir à la fiche">
+            <i data-lucide="chevron-left" class="w-3.5 h-3.5 stroke-[2.2]"></i>
+            <span>Fiche</span>
+          </button>
+          <div class="sources-person-filter-chip">
+            <span class="truncate">${escapeHtml(pLabel)}</span>
+            <button type="button" onclick="clearSourcesPersonFilter(true)" title="Afficher tous les documents" aria-label="Retirer le filtre personne" class="sources-person-filter-clear">
+              <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.2]"></i>
+            </button>
+          </div>
+        </div>
+      `;
+      if (window.lucide) { try { lucide.createIcons({ root: chipWrap }); } catch (_) {} }
+    } else {
+      chipWrap.innerHTML = '';
+    }
+  }
+  const srcFilterBtn = document.getElementById('btn-sources-filter');
+  if (srcFilterBtn) {
+    srcFilterBtn.classList.toggle('has-active-filter', fState.sort !== 'date' || fState.nature !== 'ALL' || !!targetPerson);
+  }
+
+  // Filtrage par personne (si actif), par nature, par recherche locale (nom/date/document) + tri (Date, Nom, Type)
+  const normSearch = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const queryTokens = normSearch(fState.query || '').split(/\s+/).filter(Boolean);
+  const peopleById = new Map();
+  if (db && Array.isArray(db.people)) {
+    db.people.forEach(p => { if (p && p.id) peopleById.set(p.id, `${p.firstName || ''} ${p.lastName || ''}`.trim()); });
+  }
+  let filtered = items.filter(it => {
+    if (fState.nature !== 'ALL' && it.status !== fState.nature) return false;
+    if (targetPerson) {
+      if (!(it.personIds.has(targetPerson.id) || (relatedKeys && relatedKeys.has(it.normKey)))) return false;
+    }
+    if (queryTokens.length > 0) {
+      const pNames = Array.from(it.personIds).map(pid => peopleById.get(pid) || '').join(' ');
+      const dFormatted = it.dateSort ? new Date(it.dateSort).toLocaleDateString('fr-FR') : '';
+      const haystack = normSearch(`${it.name} ${it.dateText || ''} ${dFormatted} ${it.ext} ${it.previewText} ${pNames}`);
+      if (!queryTokens.every(tok => haystack.includes(tok))) return false;
+    }
+    return true;
+  });
   if (fState.sort === 'name') {
     filtered.sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base' }));
   } else if (fState.sort === 'type') {
@@ -7250,11 +7794,13 @@ function _renderSourcesGridItems(grid, extraMediaFiles) {
   }
 
   if (!filtered.length) {
-    grid.innerHTML = `<div class="sources-empty-state">Aucun document correspondant.</div>`;
+    grid.innerHTML = targetPerson
+      ? `<div class="sources-empty-state">Aucun document trouvé pour cette personne.</div>`
+      : `<div class="sources-empty-state">Aucun document correspondant.</div>`;
     return;
   }
 
-  grid.innerHTML = filtered.map(it => {
+  const renderThumbCard = (it) => {
     const previewHtml = buildRealFileThumbnailHtml(it.url, it.mime, it.name, it.previewText, false);
     const escUrl = it.url.replace(/'/g, "\\'");
     const escMime = it.mime.replace(/'/g, "\\'");
@@ -7264,6 +7810,35 @@ function _renderSourcesGridItems(grid, extraMediaFiles) {
         <div class="source-thumb-preview">${previewHtml}</div>
         <span class="source-thumb-name">${escapeHtml(it.name)}</span>
       </button>
+    `;
+  };
+
+  const finderGroups = [
+    { key: '3', label: '3 — Preuve directe et fiable' },
+    { key: '2', label: '2 — Preuve primaire' },
+    { key: '1', label: '1 — Preuve secondaire' },
+    { key: '0', label: '0 — Preuve tertiaire (piste à vérifier)' }
+  ].filter(g => fState.nature === 'ALL' || fState.nature === g.key);
+
+  grid.innerHTML = finderGroups.map(g => {
+    const groupItems = filtered.filter(it => _normalizeDocProofBucket(it.status) === g.key);
+    const isOpen = groupItems.length > 0 && !!sourcesFinderGroupsOpen[g.key];
+    const bodyHtml = groupItems.length > 0
+      ? `<div class="sources-thumb-grid">${groupItems.map(renderThumbCard).join('')}</div>`
+      : `<div class="sources-finder-empty">Aucun document dans cette catégorie.</div>`;
+    return `
+      <div class="fiche-finder-section" data-finder-group="${g.key}">
+        <button type="button" onclick="toggleSourcesFinderGroup('${g.key}')" class="fiche-finder-header cursor-pointer" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <span class="fiche-finder-arrow ${isOpen ? 'is-open' : ''}">
+            <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </span>
+          <span class="fiche-finder-title">${g.label}</span>
+          <span class="fiche-finder-count">${groupItems.length}</span>
+        </button>
+        <div class="fiche-finder-body ${isOpen ? 'is-open' : ''}">
+          <div class="fiche-finder-body-inner">${bodyHtml}</div>
+        </div>
+      </div>
     `;
   }).join('');
 }
@@ -8150,11 +8725,31 @@ async function handleJsonImportText(rawText) {
     } catch (_) {}
   }
 
+  ensureDbProvenanceIntegrity(true);
   try { await StorageAPI.setRootPerson(db.rootPersonId); } catch (_) {}
   await syncDataToBackend(true);
+  refreshSettingsImportSummary();
   renderAll();
   recenterOnRoot();
   showToast(`${normalized.detectedFormat} restauré (${db.people.length} fiches)`);
+}
+
+function refreshSettingsImportSummary() {
+  const el = document.getElementById('settings-last-import-info');
+  if (!el) return;
+  try {
+    const metaKey = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_last_import_meta') : 'lignee_last_import_meta';
+    const raw = localStorage.getItem(metaKey);
+    if (!raw) {
+      el.textContent = 'Aucun fichier importé';
+      return;
+    }
+    const meta = JSON.parse(raw);
+    const dt = meta.importedAt ? new Date(meta.importedAt).toLocaleDateString('fr-FR') : '';
+    el.textContent = [meta.fileName, meta.type, dt].filter(Boolean).join(' · ') || 'Import enregistré';
+  } catch (_) {
+    el.textContent = 'Aucun fichier importé';
+  }
 }
 
 function handleGedcomFileSelect(e) {
@@ -8184,12 +8779,17 @@ function handleGedcomFileSelect(e) {
         }
         db.rootPersonId = imported.rootPersonId;
         db.selectedPersonId = imported.rootPersonId;
+        ensureDbProvenanceIntegrity(true);
         rebuildGenealogicalEdgesFromPeople();
         syncDataToBackend(true);
+        refreshSettingsImportSummary();
         renderAll();
         recenterOnRoot();
         if (typeof showToast === 'function') {
           showToast(`GEDCOM ${imported.detectedVersion || ''} importé (${imported.people.length} fiches)`.replace(/\s+/g, ' '));
+        }
+        if (typeof openRootPersonModal === 'function') {
+          openRootPersonModal();
         }
       } else if (typeof showToast === 'function') {
         showToast('Aucune fiche trouvée dans ce fichier GEDCOM');
@@ -8409,6 +9009,10 @@ let _spotlightActiveIndex = 0;
 let _spotlightMatches = [];
 
 function openSpotlight() {
+  if (currentView === 'sources') {
+    expandToolbarSearch();
+    return;
+  }
   const overlay = document.getElementById('spotlight-overlay');
   if (!overlay) return;
   overlay.classList.remove('hidden');
@@ -8752,10 +9356,9 @@ window.addEventListener('keydown', (e) => {
     const digit = /^[1-7]$/.test(e.key) ? e.key : (e.code || '').replace('Digit', '');
     const viewMap = {
       '1': () => { closeOverlaysFromSidebar(); switchView('dashboard'); },
-      '2': () => { closeOverlaysFromSidebar(); switchView('search'); },
       '3': () => { closeOverlaysFromSidebar(); switchView('tree'); },
       '4': () => { if (typeof openActivePersonFiche === 'function') openActivePersonFiche(); },
-      '5': () => { closeOverlaysFromSidebar(); switchView('sources'); },
+      '5': () => { closeOverlaysFromSidebar(); clearSourcesPersonFilter(false); switchView('sources'); },
       '6': () => { closeOverlaysFromSidebar(); switchView('tools'); },
       '7': () => { closeOverlaysFromSidebar(); switchView('analysis'); }
     };
@@ -8770,6 +9373,8 @@ window.addEventListener('keydown', (e) => {
 // 14. INITIALISATION COMPLÈTE
 // =============================================================================
 function renderAll() {
+  if (typeof ensureDbProvenanceIntegrity === 'function') ensureDbProvenanceIntegrity(false);
+  if (typeof refreshSettingsImportSummary === 'function') refreshSettingsImportSummary();
   WrightEngine.recalculateSosa(db.rootPersonId, db.people, db.genealogicalEdges || [], db.eventRoles || []);
   updateTreeDepthSelect();
   if (currentView === 'tree') {
@@ -10557,15 +11162,25 @@ function openEnqueteFromCockpit(personId, actKey) {
     window._enqueteHideTimer = null;
   }
   window._enqueteReturnToFichePersonId = null;
-  window._enqueteReturnPrevView = 'dashboard';
-  switchView('search', false);
+  window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView && currentView !== 'search') ? currentView : 'dashboard';
+  if (document.documentElement) document.documentElement.classList.remove('enquete-split-fiche');
+  window._enqueteOpening = true;
+  try {
+    switchView('search', false);
+  } finally {
+    window._enqueteOpening = false;
+  }
   if (document.documentElement) {
     document.documentElement.classList.remove('desktop-at-root');
   }
   if (typeof selectPersonForSearch === 'function') {
     selectPersonForSearch(personId);
-    if (actKey && typeof handleEnquetePillClick === 'function') {
-      setTimeout(() => handleEnquetePillClick(actKey), 140);
+    if (actKey && typeof toggleEnquetePill === 'function') {
+      setTimeout(() => {
+        if (typeof activeEnquetePill === 'undefined' || activeEnquetePill !== actKey) {
+          toggleEnquetePill(actKey);
+        }
+      }, 140);
     }
   }
 }
@@ -10668,7 +11283,9 @@ function openSosaFromCarousel(sosaNum) {
     if (typeof saveDB === 'function') saveDB();
     if (typeof renderAll === 'function') renderAll();
   }
-  openEnqueteFromCockpit(target.id, null);
+  if (typeof openPersonFiche === 'function') {
+    openPersonFiche(target.id);
+  }
 }
 
 function computeSosaCardStatus(p) {
@@ -11846,7 +12463,7 @@ function renderDashboardView() {
 
     if (candidates.length === 0) {
       brickwallsCard.innerHTML = `
-        <button type="button" onclick="switchView('search')" class="cockpit-row cursor-pointer">
+        <button type="button" onclick="switchView('tree')" class="cockpit-row cursor-pointer">
           <div class="cockpit-row-icon cockpit-icon-green">
             <i data-lucide="check-circle"></i>
           </div>
@@ -12010,14 +12627,24 @@ function computePersonFicheProgress(p) {
         })()
       : false);
     const isLivingDeathOk = (def.key === 'death' && !!p.is_living);
-    const hasDocument = hasDocOnEvent || hasDocOnDraft || isLivingDeathOk;
+    const isSingleMarriageOk = (def.key === 'marriage' && !!p.is_single);
+    const hasDocument = hasDocOnEvent || hasDocOnDraft || isLivingDeathOk || isSingleMarriageOk;
     const statusText = isLivingDeathOk
       ? 'Vivant'
-      : (hasDocument ? 'Vérifié' : (hasDraftOrInfo ? 'En cours' : 'À faire'));
+      : isSingleMarriageOk
+        ? 'Célibataire'
+        : (hasDocument ? 'Vérifié' : (hasDraftOrInfo ? 'En cours' : 'À faire'));
     return { ...def, done: hasDocument, inProgress: !hasDocument && hasDraftOrInfo, statusText };
   });
-  const score = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
-  const pct = Math.round((score / actStatuses.length) * 100);
+  const isSelfProfile = !!(p && p.isSelfInTree);
+  const birthStatus = actStatuses.find(st => st.key === 'birth');
+  let pct;
+  if (isSelfProfile) {
+    pct = (birthStatus && birthStatus.done) ? 100 : (birthStatus && birthStatus.inProgress ? 50 : 0);
+  } else {
+    const score = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
+    pct = Math.round((score / actStatuses.length) * 100);
+  }
   const color = pct >= 75 ? 'var(--apple-green)' : (pct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)');
   const tier = pct >= 100 ? 'Complet' : (pct >= 75 ? 'Avancé' : (pct >= 25 ? 'En cours' : 'À explorer'));
   return { actStatuses, pct, color, tier };
@@ -12030,6 +12657,8 @@ function toggleFichePersonFlag(flagName) {
     p.is_dead_end = !p.is_dead_end;
   } else if (flagName === 'living') {
     p.is_living = !p.is_living;
+  } else if (flagName === 'single') {
+    p.is_single = !p.is_single;
   }
   if (typeof saveDB === 'function') saveDB();
   if (typeof renderDashboardView === 'function') { try { renderDashboardView(); } catch (_) {} }
@@ -12038,6 +12667,17 @@ function toggleFichePersonFlag(flagName) {
 
 function toggleFicheFanGroup(groupKey) {
   ficheFanGroupsOpen[groupKey] = !ficheFanGroupsOpen[groupKey];
+  const isOpen = !!ficheFanGroupsOpen[groupKey];
+  const section = document.querySelector(`.fiche-finder-section[data-finder-group="${groupKey}"]`);
+  if (section) {
+    const header = section.querySelector('.fiche-finder-header');
+    const arrow = section.querySelector('.fiche-finder-arrow');
+    const body = section.querySelector('.fiche-finder-body');
+    if (header) header.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    if (arrow) arrow.classList.toggle('is-open', isOpen);
+    if (body) body.classList.toggle('is-open', isOpen);
+    return;
+  }
   renderPersonFiche();
 }
 
@@ -12094,6 +12734,1291 @@ function toggleFicheProgressSheet(forceState) {
   ov.classList.add('is-open');
 }
 
+// ============================================================================
+// AUDIT INTRA-FICHE (COHÉRENCE MULTI-ACTES D'UNE PERSONNE)
+// ============================================================================
+let ficheAuditSheetOpen = false;
+
+function _auditNormStr(v) {
+  return String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-'’]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function _auditParseDate(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  let m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (m) {
+    const day = parseInt(m[1], 10), month = parseInt(m[2], 10), year = parseInt(m[3], 10);
+    if (year >= 1200 && year <= 2100) return { year, month, day, raw: s, sortKey: year * 10000 + month * 100 + day };
+  }
+  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) {
+    const year = parseInt(m[1], 10), month = parseInt(m[2], 10), day = parseInt(m[3], 10);
+    if (year >= 1200 && year <= 2100) return { year, month, day, raw: s, sortKey: year * 10000 + month * 100 + day };
+  }
+  m = s.match(/\b(1[3-9]\d{2}|20\d{2})\b/);
+  if (m) {
+    const year = parseInt(m[1], 10);
+    return { year, month: null, day: null, raw: s, sortKey: year * 10000 };
+  }
+  return null;
+}
+
+function _auditParseAge(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const m = s.match(/(\d{1,3})\s*(?:ans?|a\b)?/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  if (Number.isNaN(n) || n < 0 || n > 125) return null;
+  if (/\bmois\b|\bjours?\b|\bsemaines?\b/i.test(s) && !/\ban/i.test(s)) return 0;
+  return n;
+}
+
+function _auditCompareNames(aLast, aFirst, bLast, bFirst) {
+  const al = _auditNormStr(aLast), bl = _auditNormStr(bLast);
+  const af = _auditNormStr(aFirst), bf = _auditNormStr(bFirst);
+  let lastLevel = 'skip', lastSim = 1;
+  if (al && bl) {
+    lastSim = al === bl ? 1 : (typeof stringSimilarity === 'function' ? stringSimilarity(al, bl) : (al === bl ? 1 : 0));
+    lastLevel = lastSim >= 0.99 ? 'exact' : (lastSim >= 0.78 ? 'tolerated' : (lastSim >= 0.64 ? 'warn' : 'error'));
+  }
+  let firstLevel = 'skip', firstSim = 1;
+  if (af && bf) {
+    const tA = af.split(' ').filter(Boolean);
+    const tB = bf.split(' ').filter(Boolean);
+    const shared = tA.some(x => tB.some(y => x === y || (typeof stringSimilarity === 'function' && stringSimilarity(x, y) >= 0.8)));
+    firstSim = af === bf ? 1 : (typeof stringSimilarity === 'function' ? stringSimilarity(af, bf) : 0);
+    if (af === bf) firstLevel = 'exact';
+    else if (firstSim >= 0.78 || shared) firstLevel = 'tolerated';
+    else if (firstSim >= 0.62) firstLevel = 'warn';
+    else firstLevel = 'error';
+  }
+  const rank = { skip: 0, exact: 1, tolerated: 2, warn: 3, error: 4 };
+  const worst = rank[lastLevel] >= rank[firstLevel] ? lastLevel : firstLevel;
+  return { level: worst, lastLevel, firstLevel, lastSim, firstSim };
+}
+
+function _auditAgeTolerance(year) {
+  if (!year || year < 1800) return 3;
+  if (year < 1870) return 2;
+  return 1;
+}
+
+function runPersonIntraFicheAudit(p) {
+  if (!p) return { status: 'idle', score: 0, docCount: 0, checks: [], summaryText: '' };
+
+  const checks = [];
+  const addCheck = (level, category, title, detail) => {
+    checks.push({ level, category, title, detail });
+  };
+
+  // 1. Collecte de tous les actes (vérifiés GPS ou en quarantaine)
+  const actDefs = [
+    { key: 'birth', label: 'Naissance', orderRank: 1 },
+    { key: 'marriage', label: 'Mariage', orderRank: 2 },
+    { key: 'other', label: 'Autres actes', orderRank: 2 },
+    { key: 'death', label: 'Décès', orderRank: 3 }
+  ];
+
+  const docs = [];
+  actDefs.forEach(def => {
+    const dKey = typeof getEnqueteDraftKey === 'function' ? getEnqueteDraftKey(p.id, def.key) : `${p.id}::${def.key}`;
+    const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
+    const verifiedEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+      ? (() => { const ev = findEnqueteEvent(p, def.key); return isEnqueteEventVerified(ev) ? ev : null; })()
+      : null;
+    const ev = draft || verifiedEv;
+    if (!ev) return;
+
+    const ext = (ev.extraction && typeof ev.extraction === 'object') ? ev.extraction : {};
+    const hasContent = !!(ev.date || ev.place || ev.sources || (ev.sourceFiles && ev.sourceFiles.length) || Object.keys(ext).some(k => ext[k]));
+    if (!hasContent) return;
+
+    const actDate = _auditParseDate(ext.actDate || ev.date);
+    let subjLast = ext.subjectLastName || '';
+    let subjFirst = ext.subjectFirstName || '';
+    let subjAge = _auditParseAge(ext.subjectAge || (def.key === 'death' ? ext.ageAtDeath : ''));
+    let subjBirth = _auditParseDate(ext.subjectBirthDate || (def.key === 'death' ? ext.deceasedBirthDate : '') || (def.key === 'birth' ? (ext.actDate || ev.date) : ''));
+
+    let fLast = ext.fatherLastName || '', fFirst = ext.fatherFirstName || '';
+    let fAge = _auditParseAge(ext.fatherAge), fBirth = _auditParseDate(ext.fatherBirthDate), fDeath = _auditParseDate(ext.fatherDeathDate);
+    let fAlive = ext.fatherAliveChoice || '';
+
+    let mLast = ext.motherLastName || '', mFirst = ext.motherFirstName || '';
+    let mAge = _auditParseAge(ext.motherAge), mBirth = _auditParseDate(ext.motherBirthDate), mDeath = _auditParseDate(ext.motherDeathDate);
+    let mAlive = ext.motherAliveChoice || '';
+
+    // Cas spécifique Mariage : choisir l'époux/épouse correspondant au sujet (par sexe ou similarité)
+    if (def.key === 'marriage' && (!subjLast && !subjFirst)) {
+      const gScore = _auditCompareNames(p.lastName, p.firstName, ext.groomLastName, ext.groomFirstName);
+      const bScore = _auditCompareNames(p.lastName, p.firstName, ext.brideLastName, ext.brideFirstName);
+      const useBride = (p.gender === 'F') || (p.gender !== 'M' && bScore.level !== 'skip' && bScore.lastSim > gScore.lastSim);
+      const side = useBride ? 'bride' : 'groom';
+      subjLast = ext[`${side}LastName`] || '';
+      subjFirst = ext[`${side}FirstName`] || '';
+      subjAge = subjAge ?? _auditParseAge(ext[`${side}Age`]);
+      subjBirth = subjBirth || _auditParseDate(ext[`${side}BirthDate`]);
+      if (!fLast && !fFirst) {
+        fLast = ext[`${side}FatherLastName`] || '';
+        fFirst = ext[`${side}FatherFirstName`] || '';
+        fAge = fAge ?? _auditParseAge(ext[`${side}FatherAge`]);
+        fBirth = fBirth || _auditParseDate(ext[`${side}FatherBirthDate`]);
+        fDeath = fDeath || _auditParseDate(ext[`${side}FatherDeathDate`]);
+        fAlive = fAlive || ext[`${side}FatherAliveChoice`] || '';
+      }
+      if (!mLast && !mFirst) {
+        mLast = ext[`${side}MotherLastName`] || '';
+        mFirst = ext[`${side}MotherFirstName`] || '';
+        mAge = mAge ?? _auditParseAge(ext[`${side}MotherAge`]);
+        mBirth = mBirth || _auditParseDate(ext[`${side}MotherBirthDate`]);
+        mDeath = mDeath || _auditParseDate(ext[`${side}MotherDeathDate`]);
+        mAlive = mAlive || ext[`${side}MotherAliveChoice`] || '';
+      }
+    }
+
+    docs.push({
+      key: def.key,
+      label: def.label,
+      orderRank: def.orderRank,
+      stateLabel: draft ? 'En quarantaine' : 'Vérifié GPS',
+      actDate,
+      subjLast,
+      subjFirst,
+      subjAge,
+      subjBirth,
+      father: { last: fLast, first: fFirst, age: fAge, birth: fBirth, death: fDeath, alive: fAlive },
+      mother: { last: mLast, first: mFirst, age: mAge, birth: mBirth, death: mDeath, alive: mAlive },
+      uncertainFields: Array.isArray(ext.aiUncertainFields) ? ext.aiUncertainFields : [],
+      hasSource: !!((ev.sourceFiles && ev.sourceFiles.length) || (ev.sources && ev.sources.trim()))
+    });
+  });
+
+  if (docs.length === 0) {
+    return {
+      status: 'idle',
+      score: 0,
+      docCount: 0,
+      checks: [{ level: 'info', category: 'Démarrage', title: 'Aucun acte extrait pour le moment', detail: 'Importez ou saisissez au moins deux actes (ex. Naissance et Mariage/Décès) pour lancer la confrontation automatique.' }],
+      summaryText: 'En attente d’actes à confronter sur cette fiche.'
+    };
+  }
+
+  // 2. Identité du sujet (entre documents et vs fiche)
+  const namedDocs = docs.filter(d => d.subjLast || d.subjFirst);
+  let nameChecksDone = 0;
+  for (let i = 0; i < namedDocs.length; i++) {
+    const d = namedDocs[i];
+    if (p.lastName || p.firstName) {
+      const cmp = _auditCompareNames(p.lastName, p.firstName, d.subjLast, d.subjFirst);
+      if (cmp.level === 'error') {
+        addCheck('error', 'Identité', `${d.label} : nom/prénom incompatible`, `L'acte indique « ${d.subjFirst} ${d.subjLast} » alors que la fiche porte « ${p.firstName || ''} ${p.lastName || ''} ». Risque d'homonyme.`);
+      } else if (cmp.level === 'warn') {
+        addCheck('warning', 'Identité', `${d.label} : orthographe éloignée`, `« ${d.subjFirst} ${d.subjLast} » diffère sensiblement de « ${p.firstName || ''} ${p.lastName || ''} ». Vérifiez qu'il s'agit bien de la même personne.`);
+      } else if (cmp.level === 'tolerated') {
+        addCheck('info', 'Identité', `${d.label} : variante orthographique tolérée`, `« ${d.subjFirst} ${d.subjLast} » est compatible avec « ${p.firstName || ''} ${p.lastName || ''} ».`);
+      }
+      nameChecksDone++;
+    }
+    for (let j = i + 1; j < namedDocs.length; j++) {
+      const d2 = namedDocs[j];
+      const cmp = _auditCompareNames(d.subjLast, d.subjFirst, d2.subjLast, d2.subjFirst);
+      if (cmp.level === 'error') {
+        addCheck('error', 'Identité', `Discordance entre ${d.label} et ${d2.label}`, `« ${d.subjFirst} ${d.subjLast} » (${d.label}) ne correspond pas à « ${d2.subjFirst} ${d2.subjLast} » (${d2.label}).`);
+      } else if (cmp.level === 'warn') {
+        addCheck('warning', 'Identité', `Orthographe à vérifier (${d.label} ↔ ${d2.label})`, `« ${d.subjFirst} ${d.subjLast} » vs « ${d2.subjFirst} ${d2.subjLast} ».`);
+      }
+      nameChecksDone++;
+    }
+  }
+  if (nameChecksDone > 0 && !checks.some(c => c.category === 'Identité' && (c.level === 'error' || c.level === 'warning'))) {
+    addCheck('pass', 'Identité', 'Nom et prénom cohérents', `Identité concordante sur ${namedDocs.length} document(s) (variantes orthographiques tolérées).`);
+  }
+
+  // 3. Chronologie : Naissance -> Mariage / Autres -> Décès
+  const birthDoc = docs.find(d => d.key === 'birth');
+  const marriageDoc = docs.find(d => d.key === 'marriage');
+  const deathDoc = docs.find(d => d.key === 'death');
+  const otherDoc = docs.find(d => d.key === 'other');
+
+  if (birthDoc && birthDoc.actDate && marriageDoc && marriageDoc.actDate) {
+    const ageAtMar = marriageDoc.actDate.year - birthDoc.actDate.year;
+    if (marriageDoc.actDate.sortKey < birthDoc.actDate.sortKey) {
+      addCheck('error', 'Chronologie', 'Mariage antérieur à la naissance', `Mariage (${marriageDoc.actDate.raw}) avant la naissance (${birthDoc.actDate.raw}).`);
+    } else if (ageAtMar < 14) {
+      addCheck('error', 'Chronologie', 'Âge au mariage invraisemblable', `${ageAtMar} ans au mariage (${marriageDoc.actDate.raw}) par rapport à la naissance (${birthDoc.actDate.raw}).`);
+    } else if (ageAtMar < 16) {
+      addCheck('warning', 'Chronologie', 'Mariage très jeune', `${ageAtMar} ans au mariage : vérifiez les dispenses ou les dates.`);
+    }
+  }
+  if (birthDoc && birthDoc.actDate && deathDoc && deathDoc.actDate) {
+    const lifespan = deathDoc.actDate.year - birthDoc.actDate.year;
+    if (deathDoc.actDate.sortKey < birthDoc.actDate.sortKey) {
+      addCheck('error', 'Chronologie', 'Décès antérieur à la naissance', `Décès (${deathDoc.actDate.raw}) avant la naissance (${birthDoc.actDate.raw}).`);
+    } else if (lifespan > 115) {
+      addCheck('error', 'Chronologie', 'Durée de vie impossible', `${lifespan} ans entre naissance (${birthDoc.actDate.raw}) et décès (${deathDoc.actDate.raw}).`);
+    } else if (lifespan > 102) {
+      addCheck('warning', 'Chronologie', 'Longévité exceptionnelle à vérifier', `${lifespan} ans entre naissance et décès.`);
+    }
+  }
+  if (marriageDoc && marriageDoc.actDate && deathDoc && deathDoc.actDate) {
+    if (marriageDoc.actDate.sortKey > deathDoc.actDate.sortKey) {
+      addCheck('error', 'Chronologie', 'Mariage postérieur au décès', `Mariage (${marriageDoc.actDate.raw}) après le décès (${deathDoc.actDate.raw}).`);
+    }
+  }
+  if (otherDoc && otherDoc.actDate) {
+    if (birthDoc && birthDoc.actDate && otherDoc.actDate.sortKey < birthDoc.actDate.sortKey) {
+      addCheck('error', 'Chronologie', 'Acte annexe antérieur à la naissance', `« Autres actes » (${otherDoc.actDate.raw}) précède la naissance (${birthDoc.actDate.raw}).`);
+    } else if (deathDoc && deathDoc.actDate && otherDoc.actDate.year - deathDoc.actDate.year > 1) {
+      addCheck('warning', 'Chronologie', 'Acte posthume détecté', `« Autres actes » (${otherDoc.actDate.raw}) est postérieur au décès (${deathDoc.actDate.raw}) : succession ou transcription ?`);
+    }
+  }
+  if (!checks.some(c => c.category === 'Chronologie') && docs.filter(d => d.actDate).length >= 2) {
+    addCheck('pass', 'Chronologie', 'Ordre des actes valide', 'La séquence Naissance → Mariage / Autres → Décès est chronologiquement cohérente.');
+  }
+
+  // 4. Date de naissance & Âge déclaré dans chaque acte
+  const refBirthDate = (birthDoc && birthDoc.actDate)
+    || docs.map(d => d.subjBirth).find(Boolean)
+    || _auditParseDate(p.birthDate);
+  let ageChecksDone = 0;
+
+  docs.forEach(d => {
+    if (refBirthDate && d.subjBirth && d.key !== 'birth') {
+      const yrDiff = Math.abs(d.subjBirth.year - refBirthDate.year);
+      if (yrDiff > 2) {
+        addCheck('error', 'Âge & Naissance', `${d.label} : date de naissance contradictoire`, `Indique ${d.subjBirth.raw} alors que la naissance de référence est ${refBirthDate.raw}.`);
+      } else if (yrDiff > 0) {
+        addCheck('info', 'Âge & Naissance', `${d.label} : léger écart de naissance toléré`, `${d.subjBirth.raw} vs ${refBirthDate.raw} (±${yrDiff} an).`);
+      }
+      ageChecksDone++;
+    }
+    if (refBirthDate && d.actDate && d.subjAge !== null && d.key !== 'birth') {
+      const expected = d.actDate.year - refBirthDate.year;
+      const diff = Math.abs(d.subjAge - expected);
+      const tol = _auditAgeTolerance(d.actDate.year);
+      if (diff > tol + 3) {
+        addCheck('error', 'Âge & Naissance', `${d.label} : âge incompatible (${d.subjAge} ans)`, `Âge déclaré ${d.subjAge} ans en ${d.actDate.year}, attendu ~${expected} ans (écart de ${diff} ans).`);
+      } else if (diff > tol) {
+        addCheck('warning', 'Âge & Naissance', `${d.label} : écart d'âge notable`, `Âge déclaré ${d.subjAge} ans en ${d.actDate.year} (attendu ~${expected} ans).`);
+      } else if (diff > 0) {
+        addCheck('info', 'Âge & Naissance', `${d.label} : approximation d'âge tolérée`, `${d.subjAge} ans déclarés vs ~${expected} ans attendus (±${diff} an).`);
+      }
+      ageChecksDone++;
+    }
+  });
+  if (ageChecksDone > 0 && !checks.some(c => c.category === 'Âge & Naissance' && (c.level === 'error' || c.level === 'warning'))) {
+    addCheck('pass', 'Âge & Naissance', 'Âges et naissance concordants', 'Les âges déclarés concordent avec la date de naissance (tolérance légère incluse).');
+  }
+
+  // 5. Parents (Nom, Prénom, Âge, Statut Vivant/Décédé)
+  const auditParent = (roleKey, roleLabel) => {
+    const pDocs = docs.filter(d => d[roleKey] && (d[roleKey].last || d[roleKey].first || d[roleKey].age !== null || d[roleKey].alive));
+    if (pDocs.length === 0) return;
+
+    const namedP = pDocs.filter(d => d[roleKey].last || d[roleKey].first);
+    for (let i = 0; i < namedP.length; i++) {
+      for (let j = i + 1; j < namedP.length; j++) {
+        const a = namedP[i], b = namedP[j];
+        const cmp = _auditCompareNames(a[roleKey].last, a[roleKey].first, b[roleKey].last, b[roleKey].first);
+        if (cmp.level === 'error') {
+          addCheck('error', 'Parents', `${roleLabel} différent(e) entre ${a.label} et ${b.label}`, `« ${a[roleKey].first} ${a[roleKey].last} » (${a.label}) vs « ${b[roleKey].first} ${b[roleKey].last} » (${b.label}).`);
+        } else if (cmp.level === 'warn') {
+          addCheck('warning', 'Parents', `${roleLabel} : orthographe à vérifier`, `« ${a[roleKey].first} ${a[roleKey].last} » (${a.label}) vs « ${b[roleKey].first} ${b[roleKey].last} » (${b.label}).`);
+        } else if (cmp.level === 'tolerated') {
+          addCheck('info', 'Parents', `${roleLabel} : variante orthographique tolérée`, `${a.label} ↔ ${b.label} : légère différence acceptée.`);
+        }
+      }
+    }
+
+    // Âge des parents entre actes & à la naissance du sujet
+    const impliedBirths = [];
+    pDocs.forEach(d => {
+      const pr = d[roleKey];
+      if (pr.birth) impliedBirths.push({ label: d.label, year: pr.birth.year });
+      else if (pr.age !== null && d.actDate) impliedBirths.push({ label: d.label, year: d.actDate.year - pr.age });
+    });
+    for (let i = 0; i < impliedBirths.length; i++) {
+      for (let j = i + 1; j < impliedBirths.length; j++) {
+        const diff = Math.abs(impliedBirths[i].year - impliedBirths[j].year);
+        if (diff > 5) {
+          addCheck('error', 'Parents', `${roleLabel} : âge incohérent (${impliedBirths[i].label} ↔ ${impliedBirths[j].label})`, `Année de naissance estimée ~${impliedBirths[i].year} vs ~${impliedBirths[j].year} (écart ${diff} ans).`);
+        } else if (diff > 2) {
+          addCheck('warning', 'Parents', `${roleLabel} : écart d'âge de ${diff} ans`, `Entre ${impliedBirths[i].label} (~${impliedBirths[i].year}) et ${impliedBirths[j].label} (~${impliedBirths[j].year}).`);
+        }
+      }
+    }
+    if (refBirthDate && impliedBirths.length > 0) {
+      const pBirthY = impliedBirths[0].year;
+      const ageAtSubjBirth = refBirthDate.year - pBirthY;
+      const maxAge = roleKey === 'mother' ? 55 : 75;
+      if (ageAtSubjBirth < 13 || ageAtSubjBirth > maxAge) {
+        addCheck('warning', 'Parents', `${roleLabel} : âge inhabituel à la naissance`, `Parent âgé d'environ ${ageAtSubjBirth} ans à la naissance du sujet.`);
+      }
+    }
+
+    // Cohérence Vivant / Décédé dans le temps
+    const datedP = pDocs.filter(d => d.actDate && (d[roleKey].alive || d[roleKey].death)).sort((a, b) => a.actDate.sortKey - b.actDate.sortKey);
+    let earliestDeathSort = null;
+    let earliestDeathLabel = '';
+    datedP.forEach(d => {
+      const pr = d[roleKey];
+      if (pr.death && (!earliestDeathSort || pr.death.sortKey < earliestDeathSort)) {
+        earliestDeathSort = pr.death.sortKey;
+        earliestDeathLabel = `${d.label} (${pr.death.raw})`;
+      } else if (pr.alive === 'deceased' && !earliestDeathSort) {
+        earliestDeathSort = d.actDate.sortKey;
+        earliestDeathLabel = `${d.label} (${d.actDate.raw})`;
+      }
+      if (pr.alive === 'alive' && earliestDeathSort && d.actDate.sortKey > earliestDeathSort) {
+        addCheck('error', 'Parents', `${roleLabel} déclaré(e) vivant(e) après décès`, `Déclaré(e) vivant(e) sur ${d.label} (${d.actDate.raw}) alors que déjà décédé(e) selon ${earliestDeathLabel}.`);
+      }
+    });
+  };
+  auditParent('father', 'Père');
+  auditParent('mother', 'Mère');
+  if (docs.some(d => d.father.last || d.father.first || d.mother.last || d.mother.first)
+      && !checks.some(c => c.category === 'Parents' && (c.level === 'error' || c.level === 'warning'))) {
+    addCheck('pass', 'Parents', 'Filiation parentale cohérente', 'Noms, prénoms, âges et statuts des parents concordent sur les actes.');
+  }
+
+  // 6. Qualité des scans / incertitudes IA
+  docs.forEach(d => {
+    if (d.uncertainFields.length > 0) {
+      addCheck('warning', 'Qualité scan', `${d.label} : ${d.uncertainFields.length} champ(s) incertain(s)`, `Lecture IA incertaine sur : ${d.uncertainFields.slice(0, 4).join(', ')}${d.uncertainFields.length > 4 ? '…' : ''}.`);
+    }
+    if (!d.hasSource) {
+      addCheck('warning', 'Qualité scan', `${d.label} : document source manquant`, `Aucun scan ni cote archivistique n'est encore rattaché.`);
+    }
+  });
+
+  const errors = checks.filter(c => c.level === 'error').length;
+  const warnings = checks.filter(c => c.level === 'warning').length;
+  let status = 'pass';
+  if (errors > 0) status = 'error';
+  else if (warnings > 0) status = 'warning';
+  else if (docs.length < 2) status = 'idle';
+
+  const score = Math.max(0, Math.min(100, 100 - errors * 28 - warnings * 10));
+  const summaryText = status === 'error'
+    ? `${errors} anomalie(s) majeure(s) détectée(s) entre les ${docs.length} acte(s) de cette fiche.`
+    : status === 'warning'
+      ? `${warnings} point(s) à vérifier sur ${docs.length} acte(s) (aucune contradiction critique).`
+      : docs.length >= 2
+        ? `Identité, chronologie, âges et parents concordent sur ${docs.length} actes.`
+        : `1 acte analysé — ajoutez un second acte pour la confrontation croisée complète.`;
+
+  return { status, score, docCount: docs.length, checks, summaryText };
+}
+
+function closeFicheAuditModal() {
+  ficheAuditSheetOpen = false;
+  const ov = document.getElementById('fiche-audit-modal-overlay');
+  if (ov) {
+    ov.classList.remove('is-open');
+    setTimeout(() => { if (!ficheAuditSheetOpen) ov.remove(); }, 320);
+  }
+}
+
+function toggleFicheAuditSheet(forceState) {
+  ficheAuditSheetOpen = typeof forceState === 'boolean' ? forceState : !ficheAuditSheetOpen;
+  if (!ficheAuditSheetOpen) {
+    closeFicheAuditModal();
+    return;
+  }
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const audit = runPersonIntraFicheAudit(p);
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  const statusMap = {
+    pass: { label: 'Identité & actes cohérents', color: 'var(--apple-green)', icon: 'shield-check' },
+    warning: { label: 'Vérification recommandée', color: 'var(--apple-orange)', icon: 'shield-alert' },
+    error: { label: 'Incohérence détectée', color: 'var(--apple-red)', icon: 'shield-alert' },
+    idle: { label: 'Audit en attente', color: 'var(--apple-gray)', icon: 'shield' }
+  };
+  const meta = statusMap[audit.status] || statusMap.idle;
+
+  const existing = document.getElementById('fiche-audit-modal-overlay');
+  if (existing) existing.remove();
+  const ov = document.createElement('div');
+  ov.id = 'fiche-audit-modal-overlay';
+  ov.className = 'fiche-progress-modal-overlay no-print';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', 'Audit intra-fiche');
+  ov.onclick = (e) => { if (e.target === ov) closeFicheAuditModal(); };
+
+  const tickGlyph = (state) => {
+    if (state === 'pass') {
+      return '<span class="enquete-sec-status-ico is-done" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg></span>';
+    }
+    if (state === 'warning' || state === 'error') {
+      const col = state === 'error' ? 'var(--apple-red)' : 'var(--apple-orange)';
+      return `<span class="enquete-sec-status-ico" style="color:${col};" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 11.25a.9.9 0 0 1-.9-.9V7.6a.9.9 0 1 1 1.8 0v4.75a.9.9 0 0 1-.9.9zm0 3.5a1.05 1.05 0 1 1 0-2.1 1.05 1.05 0 0 1 0 2.1z"/></svg></span>`;
+    }
+    return '<span class="enquete-sec-status-ico is-pending" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg></span>';
+  };
+
+  const categories = [
+    { key: 'Identité', label: 'Identité (Nom & Prénom)' },
+    { key: 'Chronologie', label: 'Chronologie des actes' },
+    { key: 'Âge & Naissance', label: 'Âge & Date de naissance' },
+    { key: 'Parents', label: 'Filiation & Parents' },
+    { key: 'Qualité scan', label: 'Qualité des scans & Sources' }
+  ];
+  const checklistRows = categories.map(cat => {
+    const related = audit.checks.filter(c => c.category === cat.key);
+    const hasErr = related.find(c => c.level === 'error');
+    const hasWarn = related.find(c => c.level === 'warning');
+    const hasPass = related.find(c => c.level === 'pass' || c.level === 'info');
+    const state = hasErr ? 'error' : (hasWarn ? 'warning' : (hasPass ? 'pass' : 'pending'));
+    const subText = hasErr ? hasErr.detail : (hasWarn ? hasWarn.detail : (hasPass ? hasPass.title : 'À vérifier'));
+    return { label: cat.label, state, subText };
+  });
+
+  ov.innerHTML = `
+    <div class="fiche-progress-sheet fiche-audit-sheet" onclick="event.stopPropagation()">
+      <div class="fiche-progress-grabber" aria-hidden="true"></div>
+      <div class="fiche-progress-modal-head">
+        <span class="fiche-progress-modal-title">Audit intra-fiche</span>
+        <button type="button" onclick="closeFicheAuditModal()" class="fiche-progress-close-btn" aria-label="Fermer">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
+        </button>
+      </div>
+      <div class="fiche-audit-hero is-compact">
+        <div class="fiche-audit-shield" style="color:${meta.color};">
+          <i data-lucide="${meta.icon}" class="w-7 h-7 stroke-[1.9]"></i>
+        </div>
+        <div class="fiche-progress-tier" style="color:${meta.color};">${esc(meta.label)}</div>
+      </div>
+      <div class="fiche-audit-list">
+        ${checklistRows.map(r => `
+          <div class="fiche-audit-row">
+            ${tickGlyph(r.state)}
+            <div class="fiche-audit-row-body">
+              <div class="fiche-audit-row-title">${esc(r.label)}</div>
+              <div class="fiche-audit-row-detail">${esc(r.subText)}</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+  document.body.appendChild(ov);
+  if (window.lucide) { try { lucide.createIcons({ root: ov }); } catch (_) {} }
+  void ov.offsetWidth;
+  ov.classList.add('is-open');
+}
+
+// ============================================================================
+// VÉRIFICATION DE LIGNÉE PAR MAILLON (JUSQU'AU SOSA 1)
+// ============================================================================
+let ficheLineageSheetOpen = false;
+
+function runPersonLineageChainAudit(p) {
+  if (!p || typeof db === 'undefined' || !Array.isArray(db.people) || db.people.length === 0) {
+    return { status: 'none', relationPhrase: '', links: [], summaryText: 'Base indisponible.' };
+  }
+  const sosa1 = db.people.find(x => x.sosa === 1 || x.id === db.rootPersonId) || db.people[0];
+  if (!sosa1) return { status: 'none', relationPhrase: '', links: [], summaryText: 'Aucun Sosa 1 défini.' };
+
+  if (p.id === sosa1.id) {
+    return {
+      status: 'verified',
+      relationPhrase: 'Sujet racine (Sosa 1)',
+      links: [],
+      summaryText: 'Cette fiche est le point de départ (Sosa 1) de votre lignée.'
+    };
+  }
+
+  const peopleMap = new Map(db.people.map(x => [x.id, x]));
+  const pathIds = typeof findLineagePathToSosa1 === 'function'
+    ? findLineagePathToSosa1(p.id, sosa1.id, peopleMap)
+    : [];
+
+  if (!pathIds || pathIds.length < 2) {
+    return {
+      status: 'none',
+      relationPhrase: 'Hors lignée directe Sosa 1',
+      links: [],
+      summaryText: 'Aucun lien direct vers le Sosa 1 n’est encore établi pour cette personne.'
+    };
+  }
+
+  const getPersonBirthYear = (person) => {
+    const bDraft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function')
+      ? enqueteDrafts[getEnqueteDraftKey(person.id, 'birth')] : null;
+    const bVer = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+      ? (() => { const ev = findEnqueteEvent(person, 'birth'); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
+    const ev = bVer || bDraft;
+    const d = ev ? _auditParseDate((ev.extraction && ev.extraction.actDate) || ev.date) : null;
+    if (d) return d.year;
+    const fb = _auditParseDate(person.birthDate);
+    return fb ? fb.year : null;
+  };
+
+  const getPersonDeathYear = (person) => {
+    const dDraft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function')
+      ? enqueteDrafts[getEnqueteDraftKey(person.id, 'death')] : null;
+    const dVer = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+      ? (() => { const ev = findEnqueteEvent(person, 'death'); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
+    const ev = dVer || dDraft;
+    const d = ev ? _auditParseDate((ev.extraction && ev.extraction.actDate) || ev.date) : null;
+    if (d) return d.year;
+    const fb = _auditParseDate(person.deathDate);
+    return fb ? fb.year : null;
+  };
+
+  const roleParts = [];
+  const links = [];
+
+  for (let i = 0; i < pathIds.length - 1; i++) {
+    const parent = peopleMap.get(pathIds[i]);
+    const child = peopleMap.get(pathIds[i + 1]);
+    if (!parent || !child) continue;
+
+    const isFather = child.fatherId === parent.id;
+    const roleWord = isFather ? 'père' : 'mère';
+    roleParts.push(i === 0 ? (isFather ? 'Père' : 'Mère') : (isFather ? 'du père' : 'de la mère'));
+
+    // Chercher les actes de filiation de l'enfant (Naissance d'abord, puis Mariage / Décès)
+    const rolePrefix = isFather ? 'father' : 'mother';
+    let bestAct = null;
+    ['birth', 'marriage', 'death', 'other'].forEach(actKey => {
+      if (bestAct && bestAct.isVerified) return;
+      const dKey = typeof getEnqueteDraftKey === 'function' ? getEnqueteDraftKey(child.id, actKey) : `${child.id}::${actKey}`;
+      const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
+      const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+        ? (() => { const ev = findEnqueteEvent(child, actKey); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
+      const ev = verEv || draft;
+      if (!ev || !ev.extraction) return;
+      const ext = ev.extraction;
+      let pLast = ext[`${rolePrefix}LastName`] || '';
+      let pFirst = ext[`${rolePrefix}FirstName`] || '';
+      if (actKey === 'marriage' && !pLast && !pFirst) {
+        const side = child.gender === 'F' ? 'bride' : 'groom';
+        pLast = ext[`${side}${isFather ? 'Father' : 'Mother'}LastName`] || '';
+        pFirst = ext[`${side}${isFather ? 'Father' : 'Mother'}FirstName`] || '';
+      }
+      if (pLast || pFirst) {
+        bestAct = {
+          actKey,
+          actLabel: (typeof ENQUETE_PILL_META !== 'undefined' && ENQUETE_PILL_META[actKey]) ? ENQUETE_PILL_META[actKey].label : actKey,
+          isVerified: !!verEv,
+          pLast,
+          pFirst
+        };
+      }
+    });
+
+    const issues = [];
+    let linkStatus = 'unverified';
+
+    if (bestAct) {
+      const cmp = _auditCompareNames(parent.lastName, parent.firstName, bestAct.pLast, bestAct.pFirst);
+      if (cmp.level === 'error') {
+        issues.push(`L'acte (${bestAct.actLabel}) cite « ${bestAct.pFirst} ${bestAct.pLast} » au lieu de « ${parent.firstName || ''} ${parent.lastName || ''} ».`);
+        linkStatus = 'broken';
+      } else {
+        linkStatus = bestAct.isVerified ? 'verified' : 'draft';
+        if (cmp.level === 'warn') issues.push(`Variante orthographique notable sur ${bestAct.actLabel} (« ${bestAct.pFirst} ${bestAct.pLast} »).`);
+      }
+    }
+
+    // Cohérence biologique / chronologique
+    const pBirthY = getPersonBirthYear(parent);
+    const cBirthY = getPersonBirthYear(child);
+    const pDeathY = getPersonDeathYear(parent);
+    if (pBirthY && cBirthY) {
+      const ageAtChild = cBirthY - pBirthY;
+      const maxAge = isFather ? 75 : 55;
+      if (ageAtChild < 13 || ageAtChild > maxAge) {
+        issues.push(`Âge biologique improbable du ${roleWord} (~${ageAtChild} ans à la naissance de l'enfant).`);
+        linkStatus = 'broken';
+      }
+    }
+    if (pDeathY && cBirthY && pDeathY < cBirthY - 1) {
+      issues.push(`${isFather ? 'Père' : 'Mère'} décédé(e) en ${pDeathY}, avant la naissance de l'enfant (${cBirthY}).`);
+      linkStatus = 'broken';
+    }
+
+    const parentName = `${parent.lastName || ''} ${parent.firstName || ''}`.trim() || 'Inconnu';
+    const childName = `${child.lastName || ''} ${child.firstName || ''}`.trim() || 'Inconnu';
+    let detailText = issues.length > 0
+      ? issues.join(' ')
+      : bestAct
+        ? `${bestAct.isVerified ? 'Prouvé GPS' : 'En quarantaine'} via ${bestAct.actLabel} de ${childName}.`
+        : `Lien issu uniquement du GEDCOM/arbre (aucun acte de filiation extrait sur ${childName}).`;
+
+    links.push({
+      parentId: parent.id,
+      childId: child.id,
+      parentName,
+      childName,
+      roleWord,
+      status: linkStatus,
+      detail: detailText
+    });
+  }
+
+  const relationPhrase = `${roleParts.join(' ')} de ${sosa1.firstName || ''} ${sosa1.lastName || ''}`.trim();
+  const brokenCount = links.filter(l => l.status === 'broken').length;
+  const verifiedCount = links.filter(l => l.status === 'verified').length;
+  const draftCount = links.filter(l => l.status === 'draft').length;
+
+  let status = 'unverified';
+  if (brokenCount > 0) status = 'broken';
+  else if (verifiedCount === links.length) status = 'verified';
+  else if (verifiedCount > 0 || draftCount > 0) status = 'partial';
+
+  const summaryText = status === 'broken'
+    ? `${brokenCount} rupture(s) ou contradiction(s) détectée(s) sur ${links.length} maillon(s).`
+    : status === 'verified'
+      ? `Tous les ${links.length} maillon(s) jusqu'au Sosa 1 sont prouvés GPS.`
+      : `${verifiedCount}/${links.length} maillon(s) prouvé(s) GPS (${draftCount} en quarantaine).`;
+
+  return { status, relationPhrase, links, summaryText };
+}
+
+function closeFicheLineageModal() {
+  ficheLineageSheetOpen = false;
+  const ov = document.getElementById('fiche-lineage-modal-overlay');
+  if (ov) {
+    ov.classList.remove('is-open');
+    setTimeout(() => { if (!ficheLineageSheetOpen) ov.remove(); }, 320);
+  }
+}
+
+function toggleFicheLineageSheet(forceState) {
+  ficheLineageSheetOpen = typeof forceState === 'boolean' ? forceState : !ficheLineageSheetOpen;
+  if (!ficheLineageSheetOpen) {
+    closeFicheLineageModal();
+    return;
+  }
+  const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
+  if (!p) return;
+  const res = runPersonLineageChainAudit(p);
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  const statusMap = {
+    verified: { label: 'Lignée prouvée GPS', color: 'var(--apple-green)' },
+    partial: { label: 'Lignée partiellement prouvée', color: 'var(--apple-orange)' },
+    broken: { label: 'Rupture de lignée détectée', color: 'var(--apple-red)' },
+    unverified: { label: 'Piste GEDCOM non prouvée', color: 'var(--apple-gray)' },
+    none: { label: 'Hors lignée directe', color: 'var(--apple-gray)' }
+  };
+  const meta = statusMap[res.status] || statusMap.none;
+
+  const badgeForLink = (st) => {
+    if (st === 'verified') return '<span class="fiche-lineage-badge is-verified">Prouvé</span>';
+    if (st === 'draft') return '<span class="fiche-lineage-badge is-draft">Quarantaine</span>';
+    if (st === 'broken') return '<span class="fiche-lineage-badge is-broken">Contradiction</span>';
+    return '<span class="fiche-lineage-badge is-unverified">GEDCOM</span>';
+  };
+
+  const existing = document.getElementById('fiche-lineage-modal-overlay');
+  if (existing) existing.remove();
+  const ov = document.createElement('div');
+  ov.id = 'fiche-lineage-modal-overlay';
+  ov.className = 'fiche-progress-modal-overlay no-print';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', 'Vérification par maillon');
+  ov.onclick = (e) => { if (e.target === ov) closeFicheLineageModal(); };
+
+  ov.innerHTML = `
+    <div class="fiche-progress-sheet fiche-audit-sheet" onclick="event.stopPropagation()">
+      <div class="fiche-progress-grabber" aria-hidden="true"></div>
+      <div class="fiche-progress-modal-head">
+        <span class="fiche-progress-modal-title">Vérification de lignée</span>
+        <button type="button" onclick="closeFicheLineageModal()" class="fiche-progress-close-btn" aria-label="Fermer">
+          <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
+        </button>
+      </div>
+      <div class="fiche-audit-hero">
+        <div class="fiche-audit-shield" style="color:${meta.color};">
+          <i data-lucide="git-branch" class="w-8 h-8 stroke-[1.9]"></i>
+        </div>
+        <div class="fiche-progress-tier" style="color:${meta.color};">${esc(meta.label)}</div>
+        <p class="fiche-progress-sub font-medium">${esc(res.relationPhrase)}</p>
+        <p class="fiche-audit-explain">${esc(res.summaryText)}</p>
+      </div>
+      <div class="fiche-audit-list">
+        ${res.links.length > 0 ? res.links.map((lk, idx) => `
+          <div class="fiche-audit-row">
+            <span class="fiche-lineage-step-num">${idx + 1}</span>
+            <div class="fiche-audit-row-body">
+              <div class="fiche-audit-row-top">
+                <button type="button" onclick="closeFicheLineageModal(); openPersonFiche('${esc(lk.parentId)}', true)" class="fiche-audit-row-title hover:underline text-left cursor-pointer">${esc(lk.parentName)}</button>
+                <span class="text-[#86868B] text-[12px]">(${esc(lk.roleWord)} de)</span>
+                <button type="button" onclick="closeFicheLineageModal(); openPersonFiche('${esc(lk.childId)}', true)" class="fiche-audit-row-title hover:underline text-left cursor-pointer">${esc(lk.childName)}</button>
+                ${badgeForLink(lk.status)}
+              </div>
+              <div class="fiche-audit-row-detail">${esc(lk.detail)}</div>
+            </div>
+          </div>
+        `).join('') : `<div class="fiche-audit-row"><div class="fiche-audit-row-detail">${esc(res.summaryText)}</div></div>`}
+      </div>
+    </div>
+  `;
+  document.body.appendChild(ov);
+  if (window.lucide) { try { lucide.createIcons({ root: ov }); } catch (_) {} }
+  void ov.offsetWidth;
+  ov.classList.add('is-open');
+}
+
+// ============================================================================
+// DÉPÔT DE LOT (SCANS + JSON IA -> APPARIEMENT AUTO OU FICHE TEMPORAIRE)
+// ============================================================================
+let batchImportState = { scans: [], jsons: [], items: [] };
+
+function closeBatchImportModal() {
+  const ov = document.getElementById('batch-import-modal-overlay');
+  if (ov) {
+    ov.classList.remove('is-open');
+    setTimeout(() => ov.remove(), 260);
+  }
+}
+
+function _batchMapActKey(rawType) {
+  const s = _auditNormStr(rawType);
+  if (/naiss|baptem|birth/.test(s)) return 'birth';
+  if (/mariag|union|contract|ban|marriage/.test(s)) return 'marriage';
+  if (/dec|sepult|inhum|death|burial/.test(s)) return 'death';
+  return 'other';
+}
+
+function _batchFindBestPerson(ext) {
+  if (!ext || typeof db === 'undefined' || !Array.isArray(db.people)) return { person: null, score: 0 };
+  const sLast = ext.subjectLastName || ext.groomLastName || ext.brideLastName || '';
+  const sFirst = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '';
+  if (!sLast && !sFirst) return { person: null, score: 0 };
+
+  const actDate = _auditParseDate(ext.actDate || ext.subjectBirthDate || ext.deceasedBirthDate);
+  let best = null;
+  let bestScore = 0;
+
+  db.people.forEach(cand => {
+    const cmp = _auditCompareNames(cand.lastName, cand.firstName, sLast, sFirst);
+    if (cmp.level === 'error' || cmp.level === 'skip') return;
+    let score = (cmp.lastSim * 0.55) + (cmp.firstSim * 0.45);
+    if (cmp.lastLevel === 'exact') score += 0.12;
+    if (cmp.firstLevel === 'exact' || cmp.firstLevel === 'tolerated') score += 0.08;
+
+    // Bonus/malus date si disponible
+    const candBirth = _auditParseDate(cand.birthDate);
+    if (candBirth && actDate && _batchMapActKey(ext.documentNature || ext.actType) === 'birth') {
+      const diff = Math.abs(candBirth.year - actDate.year);
+      if (diff <= 1) score += 0.25;
+      else if (diff > 5) score -= 0.35;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
+    }
+  });
+
+  return bestScore >= 0.72 ? { person: best, score: Math.min(1, bestScore) } : { person: null, score: bestScore };
+}
+
+function _batchReadFileAsDataUrl(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, type: file.type || 'application/octet-stream', size: file.size || 0, dataUrl: reader.result });
+    reader.onerror = () => resolve({ name: file.name, type: file.type || '', size: file.size || 0, dataUrl: '' });
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleBatchFilesInput(inputEl, kind) {
+  const files = Array.from((inputEl && inputEl.files) || []);
+  if (kind === 'scans') {
+    batchImportState.scans = await Promise.all(files.map(_batchReadFileAsDataUrl));
+    const lbl = document.getElementById('batch-scans-count');
+    if (lbl) {
+      lbl.textContent = batchImportState.scans.length > 0 ? `${batchImportState.scans.length} sélectionné(s)` : '';
+      lbl.classList.toggle('hidden', batchImportState.scans.length === 0);
+    }
+  } else if (kind === 'jsons') {
+    const parsed = [];
+    for (const f of files) {
+      try {
+        const txt = await f.text();
+        parsed.push({ name: f.name, raw: txt });
+      } catch (_) {}
+    }
+    batchImportState.jsons = parsed;
+    const lbl = document.getElementById('batch-jsons-count');
+    if (lbl) {
+      lbl.textContent = batchImportState.jsons.length > 0 ? `${batchImportState.jsons.length} sélectionné(s)` : '';
+      lbl.classList.toggle('hidden', batchImportState.jsons.length === 0);
+    }
+  }
+  analyzeBatchImportItems();
+}
+
+function analyzeBatchImportItems() {
+  const pasteArea = document.getElementById('batch-json-paste');
+  const pastedRaw = pasteArea ? pasteArea.value.trim() : '';
+  const extractedList = [];
+
+  const pushJsonPayload = (rawText, fileNameHint = '') => {
+    if (!rawText) return;
+    let obj = null;
+    try {
+      const cleaned = rawText.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      obj = JSON.parse(cleaned);
+    } catch (_) {
+      if (typeof parseEnqueteAiJsonRaw === 'function') {
+        try { obj = parseEnqueteAiJsonRaw(rawText); } catch (_) {}
+      }
+    }
+    if (!obj) return;
+    const arr = Array.isArray(obj) ? obj : (Array.isArray(obj.acts) ? obj.acts : [obj]);
+    arr.forEach(item => {
+      if (item && typeof item === 'object') {
+        extractedList.push({ ext: item.extraction && typeof item.extraction === 'object' ? item.extraction : item, rawText, fileNameHint });
+      }
+    });
+  };
+
+  batchImportState.jsons.forEach(jf => pushJsonPayload(jf.raw, jf.name));
+  if (pastedRaw) pushJsonPayload(pastedRaw, 'pasted.json');
+
+  // Appairage scans <-> JSON par nom de fichier (sans extension) ou par index
+  const items = [];
+  const usedScanIdx = new Set();
+  const stem = (n) => String(n || '').replace(/\.[^.]+$/, '').toLowerCase();
+
+  extractedList.forEach((entry, idx) => {
+    let scan = null;
+    if (entry.fileNameHint) {
+      const targetStem = stem(entry.fileNameHint);
+      const foundIdx = batchImportState.scans.findIndex((s, si) => !usedScanIdx.has(si) && stem(s.name) === targetStem);
+      if (foundIdx >= 0) {
+        usedScanIdx.add(foundIdx);
+        scan = batchImportState.scans[foundIdx];
+      }
+    }
+    if (!scan && batchImportState.scans.length === 1) {
+      scan = batchImportState.scans[0];
+    } else if (!scan && batchImportState.scans[idx] && !usedScanIdx.has(idx)) {
+      usedScanIdx.add(idx);
+      scan = batchImportState.scans[idx];
+    }
+    const actKey = _batchMapActKey(entry.ext.documentNature || entry.ext.actType || entry.ext.type);
+    const match = _batchFindBestPerson(entry.ext);
+    items.push({
+      id: `bi-${idx}`,
+      selected: true,
+      roleSide: 'subject',
+      ext: entry.ext,
+      scan,
+      actKey,
+      targetPersonId: match.person ? match.person.id : '__TEMP__',
+      confidence: Math.round((match.score || 0) * 100)
+    });
+  });
+
+  // Scans restants sans JSON associé
+  if (extractedList.length === 0) {
+    batchImportState.scans.forEach((s, si) => {
+      items.push({
+        id: `bi-scan-${si}`,
+        selected: true,
+        roleSide: 'subject',
+        ext: { documentNature: 'Autre', transcription: `Scan importé : ${s.name}` },
+        scan: s,
+        actKey: 'other',
+        targetPersonId: '__TEMP__',
+        confidence: 0
+      });
+    });
+  }
+
+  batchImportState.items = items;
+  renderBatchImportPreview();
+}
+
+function toggleBatchItemSelected(idx, checked) {
+  if (batchImportState.items[idx]) {
+    batchImportState.items[idx].selected = !!checked;
+    const commitBtn = document.getElementById('batch-import-commit-btn');
+    if (commitBtn) commitBtn.disabled = !batchImportState.items.some(x => x.selected !== false);
+  }
+}
+
+function updateBatchItemRoleSide(idx, side) {
+  const it = batchImportState.items[idx];
+  if (!it) return;
+  it.roleSide = side;
+  const ext = it.ext || {};
+  let probeLast = ext.subjectLastName || '';
+  let probeFirst = ext.subjectFirstName || '';
+  if (side === 'groom') { probeLast = ext.groomLastName || ''; probeFirst = ext.groomFirstName || ''; }
+  else if (side === 'bride') { probeLast = ext.brideLastName || ''; probeFirst = ext.brideFirstName || ''; }
+  else if (side === 'father') { probeLast = ext.fatherLastName || ''; probeFirst = ext.fatherFirstName || ''; }
+  else if (side === 'mother') { probeLast = ext.motherLastName || ''; probeFirst = ext.motherFirstName || ''; }
+  if (probeLast || probeFirst) {
+    const match = _batchFindBestPerson({ ...ext, subjectLastName: probeLast, subjectFirstName: probeFirst });
+    it.targetPersonId = match.person ? match.person.id : '__TEMP__';
+    it.confidence = Math.round((match.score || 0) * 100);
+  }
+  renderBatchImportPreview();
+}
+
+function updateBatchItemTarget(idx, val) {
+  if (batchImportState.items[idx]) batchImportState.items[idx].targetPersonId = val;
+}
+
+function updateBatchItemActKey(idx, val) {
+  if (batchImportState.items[idx]) batchImportState.items[idx].actKey = val;
+}
+
+function scrollBatchStep(stepNum) {
+  const target = document.getElementById(`batch-step-${stepNum}`);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function handleBatchSheetScroll(scrollEl) {
+  const fab = document.getElementById('batch-next-fab');
+  if (!scrollEl || !fab) return;
+  const step3 = document.getElementById('batch-step-3');
+  const atBottom = step3 ? (scrollEl.scrollTop + scrollEl.clientHeight * 0.6 >= step3.offsetTop) : false;
+  fab.classList.toggle('hidden', atBottom);
+  const step2 = document.getElementById('batch-step-2');
+  const inStep2 = step2 && scrollEl.scrollTop + 80 >= step2.offsetTop;
+  fab.setAttribute('data-next-step', inStep2 ? '3' : '2');
+}
+
+function advanceBatchStepFab() {
+  const fab = document.getElementById('batch-next-fab');
+  const nextStep = fab ? (fab.getAttribute('data-next-step') || '2') : '2';
+  scrollBatchStep(nextStep);
+}
+
+function selectBatchWheelPerson(itemIdx, optIdx, smooth = true) {
+  const scrollEl = document.getElementById(`batch-wheel-scroll-${itemIdx}`);
+  const listEl = document.getElementById(`batch-wheel-list-${itemIdx}`);
+  if (!scrollEl || !listEl || !batchImportState.items[itemIdx]) return;
+  const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+  if (!items.length) return;
+  const clamped = Math.max(0, Math.min(items.length - 1, optIdx));
+  scrollEl.scrollTo({ top: clamped * 36, behavior: smooth ? 'smooth' : 'auto' });
+  items.forEach((el, i) => {
+    const active = i === clamped;
+    el.classList.toggle('is-selected', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  batchImportState.items[itemIdx].targetPersonId = items[clamped].dataset.personId || '__TEMP__';
+}
+
+const _batchWheelTimers = {};
+function handleBatchWheelScroll(scrollEl, itemIdx) {
+  if (!scrollEl || !batchImportState.items[itemIdx]) return;
+  const listEl = document.getElementById(`batch-wheel-list-${itemIdx}`);
+  if (!listEl) return;
+  const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+  if (!items.length) return;
+  const idx = Math.max(0, Math.min(items.length - 1, Math.round(scrollEl.scrollTop / 36)));
+  items.forEach((el, i) => {
+    const active = i === idx;
+    el.classList.toggle('is-selected', active);
+    el.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  batchImportState.items[itemIdx].targetPersonId = items[idx].dataset.personId || '__TEMP__';
+  clearTimeout(_batchWheelTimers[itemIdx]);
+  _batchWheelTimers[itemIdx] = setTimeout(() => {
+    const targetTop = idx * 36;
+    if (Math.abs(scrollEl.scrollTop - targetTop) > 1) {
+      scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+    }
+  }, 90);
+}
+
+function renderBatchImportPreview() {
+  const wrap = document.getElementById('batch-import-preview-list');
+  const commitBtn = document.getElementById('batch-import-commit-btn');
+  if (!wrap) return;
+  const items = batchImportState.items || [];
+  if (commitBtn) commitBtn.disabled = !items.some(x => x.selected !== false);
+
+  if (items.length === 0) {
+    wrap.innerHTML = `<p class="text-[13px] text-[#86868B] text-center py-8">En attente de scans ou de JSON.</p>`;
+    return;
+  }
+
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  const sortedPeople = (typeof db !== 'undefined' && Array.isArray(db.people))
+    ? db.people.slice().sort((a, b) => `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`))
+    : [];
+
+  wrap.innerHTML = items.map((it, idx) => {
+    const ext = it.ext || {};
+    const subj = `${ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || ''} ${ext.subjectLastName || ext.groomLastName || ext.brideLastName || ''}`.trim() || (it.scan ? it.scan.name : `Acte #${idx + 1}`);
+    const dateStr = ext.actDate || ext.subjectBirthDate || '';
+    const isTemp = it.targetPersonId === '__TEMP__';
+    const roleOptions = [
+      (ext.subjectLastName || ext.subjectFirstName) ? { val: 'subject', label: `Sujet : ${ext.subjectFirstName || ''} ${ext.subjectLastName || ''}`.trim() } : null,
+      (ext.groomLastName || ext.groomFirstName) ? { val: 'groom', label: `Époux : ${ext.groomFirstName || ''} ${ext.groomLastName || ''}`.trim() } : null,
+      (ext.brideLastName || ext.brideFirstName) ? { val: 'bride', label: `Épouse : ${ext.brideFirstName || ''} ${ext.brideLastName || ''}`.trim() } : null,
+      (ext.fatherLastName || ext.fatherFirstName) ? { val: 'father', label: `Père : ${ext.fatherFirstName || ''} ${ext.fatherLastName || ''}`.trim() } : null,
+      (ext.motherLastName || ext.motherFirstName) ? { val: 'mother', label: `Mère : ${ext.motherFirstName || ''} ${ext.motherLastName || ''}`.trim() } : null
+    ].filter(Boolean);
+
+    const wheelChoices = [
+      { id: '__TEMP__', label: '+ Créer une fiche temporaire' },
+      ...sortedPeople.map(p => ({
+        id: p.id,
+        label: `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}${p.birthDate ? ` (${p.birthDate})` : ''}`.trim()
+      }))
+    ];
+    const selectedOptIdx = Math.max(0, wheelChoices.findIndex(c => c.id === it.targetPersonId));
+
+    return `
+      <div class="batch-step3-card ${it.selected === false ? 'opacity-50' : ''}">
+        <div class="flex items-center justify-between gap-2 mb-3">
+          <label class="flex items-center gap-2 min-w-0 cursor-pointer">
+            <input type="checkbox" ${it.selected !== false ? 'checked' : ''} onchange="toggleBatchItemSelected(${idx}, this.checked)" class="w-4 h-4 accent-[#0088FF] shrink-0" />
+            <span class="text-[14px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] truncate">Acte ${idx + 1} · ${esc(subj)}${dateStr ? ` · ${esc(dateStr)}` : ''}</span>
+          </label>
+          <span class="fiche-lineage-badge ${isTemp ? 'is-draft' : 'is-verified'}">${isTemp ? 'Temporaire' : `Match ${it.confidence}%`}</span>
+        </div>
+
+        <div class="ios27-wheel-picker batch-wheel-picker" role="listbox" aria-label="Choisir la personne">
+          <div class="ios27-wheel-highlight" aria-hidden="true"></div>
+          <div id="batch-wheel-scroll-${idx}" class="ios27-wheel-scroll" onscroll="handleBatchWheelScroll(this, ${idx})">
+            <div id="batch-wheel-list-${idx}" class="ios27-wheel-list">
+              ${wheelChoices.map((c, ci) => `
+                <button type="button" role="option" data-person-id="${esc(c.id)}" onclick="selectBatchWheelPerson(${idx}, ${ci}, true)" class="ios27-wheel-item ${ci === selectedOptIdx ? 'is-selected' : ''}" aria-selected="${ci === selectedOptIdx ? 'true' : 'false'}">${esc(c.label)}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+          ${roleOptions.length > 1 ? `
+          <select onchange="updateBatchItemRoleSide(${idx}, this.value)" class="batch-select" title="Personne de l'acte à cibler">
+            ${roleOptions.map(ro => `<option value="${ro.val}" ${it.roleSide === ro.val ? 'selected' : ''}>${esc(ro.label)}</option>`).join('')}
+          </select>` : ''}
+          <select onchange="updateBatchItemActKey(${idx}, this.value)" class="batch-select ${roleOptions.length <= 1 ? 'sm:col-span-2' : ''}" title="Onglet de l'acte">
+            <option value="birth" ${it.actKey === 'birth' ? 'selected' : ''}>Acte de Naissance</option>
+            <option value="marriage" ${it.actKey === 'marriage' ? 'selected' : ''}>Acte de Mariage</option>
+            <option value="death" ${it.actKey === 'death' ? 'selected' : ''}>Acte de Décès</option>
+            <option value="other" ${it.actKey === 'other' ? 'selected' : ''}>Autres actes</option>
+          </select>
+        </div>
+        ${it.scan ? `<div class="text-[11.5px] text-[#86868B] mt-2">Scan : ${esc(it.scan.name)}</div>` : ''}
+      </div>
+    `;
+  }).join('');
+
+  requestAnimationFrame(() => {
+    items.forEach((it, idx) => {
+      const selectedOptIdx = Math.max(0, [
+        { id: '__TEMP__' },
+        ...sortedPeople
+      ].findIndex(c => c.id === it.targetPersonId));
+      selectBatchWheelPerson(idx, selectedOptIdx, false);
+    });
+  });
+}
+
+function commitBatchImportItems() {
+  const items = (batchImportState.items || []).filter(x => x.selected !== false);
+  if (items.length === 0 || typeof db === 'undefined') return;
+
+  let tempCreated = 0;
+  let attached = 0;
+
+  items.forEach((it, idx) => {
+    let person = null;
+    if (it.targetPersonId === '__TEMP__') {
+      const sLast = (it.ext.subjectLastName || it.ext.groomLastName || it.ext.brideLastName || 'INCONNU').toUpperCase();
+      const sFirst = it.ext.subjectFirstName || it.ext.groomFirstName || it.ext.brideFirstName || 'À identifier';
+      const newId = `temp-${Date.now()}-${idx}`;
+      person = {
+        id: newId,
+        lastName: sLast,
+        firstName: sFirst,
+        gender: it.ext.subjectGender === 'F' ? 'F' : (it.ext.subjectGender === 'M' ? 'M' : ''),
+        birthDate: it.actKey === 'birth' ? (it.ext.actDate || '') : (it.ext.subjectBirthDate || ''),
+        birthPlace: it.actKey === 'birth' ? (it.ext.communeArrondissement || it.ext.exactAddress || '') : '',
+        deathDate: it.actKey === 'death' ? (it.ext.actDate || '') : '',
+        isTemporary: true,
+        quarantined: true,
+        dataSource: 'QUARANTINE_TEMP',
+        provenance: 'QUARANTINE',
+        events: {}
+      };
+      db.people.push(person);
+      tempCreated++;
+    } else {
+      person = db.people.find(x => x.id === it.targetPersonId);
+    }
+    if (!person) return;
+
+    const draft = ensureEnqueteDraft(person, it.actKey);
+    if (!draft) return;
+    if (it.ext.actDate) draft.date = it.ext.actDate;
+    if (it.ext.communeArrondissement || it.ext.exactAddress) {
+      draft.place = it.ext.communeArrondissement || it.ext.exactAddress;
+    }
+    if (it.ext.cote || it.ext.supportType) {
+      draft.sources = [it.ext.supportType, it.ext.cote].filter(Boolean).join(' · ');
+    }
+    draft.extraction = Object.assign({}, draft.extraction || {}, it.ext);
+    if (it.scan) {
+      draft.sourceFiles = Array.isArray(draft.sourceFiles) ? draft.sourceFiles : [];
+      draft.sourceFiles.push({
+        id: `sf-${Date.now()}-${idx}`,
+        name: it.scan.name,
+        type: it.scan.type,
+        size: it.scan.size,
+        dataUrl: it.scan.dataUrl
+      });
+    }
+    attached++;
+  });
+
+  if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+  if (typeof syncDataToBackend === 'function') syncDataToBackend();
+  if (typeof renderSourcesView === 'function') renderSourcesView();
+  if (typeof renderPersonFiche === 'function' && activeFichePersonId) renderPersonFiche();
+  closeBatchImportModal();
+  if (typeof showToast === 'function') {
+    showToast(`${attached} acte(s) importé(s) en quarantaine${tempCreated ? ` · ${tempCreated} fiche(s) temporaire(s) créée(s)` : ''}`);
+  }
+}
+
+function buildBatchGenericAiPrompt() {
+  return `Tu es un paléographe et généalogiste expert. Analyse le(s) scan(s) d'acte(s) fourni(s) et retourne UNIQUEMENT un tableau JSON valide (sans texte autour) avec un objet par acte :
+[
+  {
+    "documentNature": "Naissance | Mariage | Décès | Autre",
+    "actDate": "JJ/MM/AAAA",
+    "subjectLastName": "NOM EN MAJUSCULES",
+    "subjectFirstName": "Prénoms dans l'ordre de l'acte",
+    "subjectGender": "M | F",
+    "subjectAge": "",
+    "subjectBirthDate": "JJ/MM/AAAA",
+    "communeArrondissement": "Commune, arrondissement, département",
+    "exactAddress": "Adresse ou lieu-dit",
+    "supportType": "Registre d'état civil | Paroissial | Notaire | Autre",
+    "cote": "Cote archivistique si visible",
+    "fatherLastName": "NOM EN MAJUSCULES",
+    "fatherFirstName": "",
+    "fatherAge": "",
+    "motherLastName": "NOM EN MAJUSCULES",
+    "motherFirstName": "",
+    "motherAge": "",
+    "groomLastName": "",
+    "groomFirstName": "",
+    "brideLastName": "",
+    "brideFirstName": "",
+    "transcription": "Transcription fidèle de l'acte"
+  }
+]`;
+}
+
+async function copyBatchAiPrompt(openGoogle = false) {
+  const promptText = buildBatchGenericAiPrompt();
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(promptText);
+    }
+  } catch (_) {}
+  if (openGoogle) {
+    window.open('https://www.google.com/search?udm=50', '_blank', 'noopener');
+    if (typeof showToast === 'function') showToast('Prompt copié · Collez (Ctrl+V) et glissez vos scans dans Google IA');
+  } else if (typeof showToast === 'function') {
+    showToast('Prompt multi-actes copié');
+  }
+}
+
+function openBatchImportModal() {
+  batchImportState = { scans: [], jsons: [], items: [] };
+  const existing = document.getElementById('batch-import-modal-overlay');
+  if (existing) existing.remove();
+  const ov = document.createElement('div');
+  ov.id = 'batch-import-modal-overlay';
+  ov.className = 'fiche-progress-modal-overlay batch-fullscreen-overlay no-print';
+  ov.setAttribute('role', 'dialog');
+  ov.setAttribute('aria-modal', 'true');
+  ov.setAttribute('aria-label', 'Dépôt de document');
+  ov.innerHTML = `
+    <div class="fiche-progress-sheet batch-fullscreen-sheet" onclick="event.stopPropagation()">
+      <div class="batch-fullscreen-header">
+        <span class="batch-header-spacer" aria-hidden="true"></span>
+        <span class="fiche-progress-modal-title">Dépôt de document</span>
+        <button type="button" id="batch-import-commit-btn" onclick="commitBatchImportItems()" disabled class="ios27-modal-btn-confirm batch-header-import-btn disabled:opacity-45 disabled:cursor-not-allowed">Importer</button>
+      </div>
+
+      <div id="batch-import-scroll" class="batch-fullscreen-scroll" onscroll="handleBatchSheetScroll(this)">
+        <!-- ÉTAPE 1 : IMPORTER DES SCANS | IMPORTER DES JSON -->
+        <section id="batch-step-1" class="batch-step-section">
+          <div class="batch-step-center">
+            <div class="enquete-choice-split" style="border-top:none;">
+              <label class="enquete-choice-split-btn">
+                <input type="file" multiple accept="image/*,.pdf" class="hidden" onchange="handleBatchFilesInput(this, 'scans')" />
+                <i data-lucide="file-up" class="w-6 h-6 stroke-[1.85] text-[#0088FF]"></i>
+                <span class="text-[14px] font-medium">Importer des scans</span>
+                <span id="batch-scans-count" class="hidden text-[11.5px] text-[#86868B]"></span>
+              </label>
+              <span class="enquete-choice-split-divider" aria-hidden="true"></span>
+              <label class="enquete-choice-split-btn">
+                <input type="file" multiple accept=".json,application/json" class="hidden" onchange="handleBatchFilesInput(this, 'jsons')" />
+                <i data-lucide="file-text" class="w-6 h-6 stroke-[1.85] text-[#0088FF]"></i>
+                <span class="text-[14px] font-medium">Importer des JSON</span>
+                <span id="batch-jsons-count" class="hidden text-[11.5px] text-[#86868B]"></span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- ÉTAPE 2 : COPIER PROMPT + GOOGLE IA + COLLER JSON -->
+        <section id="batch-step-2" class="batch-step-section">
+          <div class="batch-step-center space-y-4">
+            <div class="flex items-center justify-center gap-3">
+              <button type="button" onclick="copyBatchAiPrompt(false)" class="batch-prompt-pill cursor-pointer">
+                <span>Copier le prompt</span>
+              </button>
+              <button type="button" onclick="copyBatchAiPrompt(true)" class="enquete-google-ai-btn cursor-pointer" style="height:36px;padding:0 16px;">
+                <span>Google IA</span>
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>
+              </button>
+            </div>
+            <textarea id="batch-json-paste" rows="7" oninput="analyzeBatchImportItems()" placeholder="Coller le JSON ici…" class="w-full px-4 py-3 rounded-[16px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] text-[13.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none"></textarea>
+          </div>
+        </section>
+
+        <!-- ÉTAPE 3 : PICKER PERSONNE PAR ACTE -->
+        <section id="batch-step-3" class="batch-step-section">
+          <div id="batch-import-preview-list" class="batch-step-center space-y-4">
+            <p class="text-[13px] text-[#86868B] text-center py-8">En attente de scans ou de JSON.</p>
+          </div>
+        </section>
+      </div>
+
+      <button type="button" onclick="closeBatchImportModal()" class="ios27-modal-btn-cancel batch-bottom-cancel-btn">Annuler</button>
+      <button type="button" id="batch-next-fab" data-next-step="2" onclick="advanceBatchStepFab()" class="batch-next-fab" title="Étape suivante" aria-label="Descendre à l'étape suivante">
+        <i data-lucide="chevron-down" class="w-5 h-5 stroke-[2.2]"></i>
+      </button>
+    </div>
+  `;
+  document.body.appendChild(ov);
+  if (window.lucide) { try { lucide.createIcons({ root: ov }); } catch (_) {} }
+  void ov.offsetWidth;
+  ov.classList.add('is-open');
+}
+
 function syncFicheHeaderButtons() {
   const sheet = document.getElementById('person-fiche-sheet');
   const titleEl = document.getElementById('fiche-subpage-header-title');
@@ -12134,15 +14059,74 @@ function syncFicheHeaderButtons() {
   }
 }
 
+function closeFicheRightSplitPanels(opts = {}) {
+  const htmlEl = document.documentElement;
+  if (htmlEl) {
+    if (!opts.keepTree) {
+      if (htmlEl.classList.contains('fiche-split-tree')) {
+        htmlEl.classList.remove('fiche-split-tree');
+        if (typeof currentView !== 'undefined' && currentView !== 'tree') {
+          const vt = document.getElementById('view-tree');
+          if (vt) vt.classList.add('hidden');
+        }
+      }
+    }
+    if (!opts.keepSources) {
+      if (htmlEl.classList.contains('fiche-split-sources')) {
+        htmlEl.classList.remove('fiche-split-sources');
+        if (lgFilterState && lgFilterState.sources) lgFilterState.sources.personId = null;
+        if (typeof currentView !== 'undefined' && currentView !== 'sources') {
+          const vs = document.getElementById('view-sources');
+          if (vs) vs.classList.add('hidden');
+        }
+      }
+    }
+  }
+  if (!opts.keepDetailPane) {
+    const dp = document.getElementById('fiche-desktop-detail-pane');
+    const sheet = document.getElementById('person-fiche-sheet');
+    if (dp) {
+      dp.classList.add('hidden');
+      dp.setAttribute('aria-hidden', 'true');
+      dp.innerHTML = '';
+    }
+    if (sheet) sheet.classList.remove('has-desktop-detail');
+  }
+  if (!opts.keepTree && !opts.keepSources && !opts.keepDetailPane && !opts.keepActiveTarget) {
+    syncFicheActiveItemState(null);
+  }
+}
+
+function syncFicheActiveItemState(targetKey) {
+  window._activeFicheRightTarget = targetKey || null;
+  const root = document.getElementById('person-fiche-scroll');
+  if (!root) return;
+  root.querySelectorAll('.is-fiche-active').forEach(el => el.classList.remove('is-fiche-active'));
+  if (!targetKey) return;
+  const match = root.querySelector(`[data-fiche-target="${targetKey}"]`);
+  if (match) match.classList.add('is-fiche-active');
+}
+
 function openFicheSubpage(subKey) {
+  if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels({ keepDetailPane: true, keepActiveTarget: true });
+  if (document.documentElement && document.documentElement.classList.contains('enquete-split-fiche') && typeof returnToSearchHome === 'function') {
+    returnToSearchHome();
+  }
   activeFicheSubpage = subKey || null;
   ficheAddLeadOpen = false;
   ficheGedcomInfoOpen = false;
   closeFicheGlobalSearch();
   syncFicheHeaderButtons();
   renderPersonFiche();
-  const scroll = document.getElementById('person-fiche-scroll');
-  if (scroll) scroll.scrollTop = 0;
+  syncFicheActiveItemState(subKey ? `sub:${subKey}` : null);
+  const dp = document.getElementById('fiche-desktop-detail-pane');
+  const isDesktop = document.documentElement && document.documentElement.classList.contains('platform-desktop');
+  if (isDesktop && dp && !dp.classList.contains('hidden')) {
+    dp.scrollTop = 0;
+  } else {
+    const scroll = document.getElementById('person-fiche-scroll');
+    if (scroll) scroll.scrollTop = 0;
+  }
 }
 
 function toggleFicheGedcomInfo(forceState) {
@@ -12210,13 +14194,16 @@ function saveFicheQuickEdit() {
   if (fn) p.firstName = fn;
   p.gender = gender;
   p.occupation = occ;
+  if (!isPersonEnqueteVerified(p)) {
+    p.dataOrigin = 'USER_UNVERIFIED';
+  }
 
   if (!Array.isArray(p.events)) p.events = [];
   const upsertEv = (type, dateStr, placeStr) => {
     let ev = p.events.find(e => e.type === type);
     if (!dateStr && !placeStr) return;
     if (!ev) {
-      ev = { id: `ev-${Date.now()}-${Math.floor(Math.random() * 1000)}`, type, date: '', year: null, place: '' };
+      ev = { id: `ev-${Date.now()}-${Math.floor(Math.random() * 1000)}`, type, date: '', year: null, place: '', origin: 'USER', verificationLevel: 'USER_UNVERIFIED' };
       p.events.push(ev);
     }
     const normDate = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(dateStr) : dateStr;
@@ -12224,6 +14211,9 @@ function saveFicheQuickEdit() {
     const ym = String(normDate || '').match(/\d{4}/);
     ev.year = ym ? parseInt(ym[0], 10) : null;
     ev.place = placeStr;
+    if (!isEventGpsVerified(ev)) {
+      ev.verificationLevel = 'USER_UNVERIFIED';
+    }
   };
   upsertEv('Naissance', bDate, bPlace);
   upsertEv('Décès', dDate, dPlace);
@@ -12300,10 +14290,22 @@ function openPersonFiche(personId, pushToStack = true) {
 }
 
 function handleFicheBack() {
+  if (document.documentElement && document.documentElement.classList.contains('enquete-split-fiche')) {
+    const enqSheet = document.getElementById('search-person-page-next');
+    if (enqSheet && enqSheet.classList.contains('is-open') && typeof handleEnqueteSheetBack === 'function') {
+      handleEnqueteSheetBack();
+      return;
+    }
+  }
+  if (document.documentElement && (document.documentElement.classList.contains('fiche-split-tree') || document.documentElement.classList.contains('fiche-split-sources'))) {
+    closeFicheRightSplitPanels();
+    return;
+  }
   if (activeFicheSubpage) {
     activeFicheSubpage = null;
     ficheAddLeadOpen = false;
     ficheGedcomInfoOpen = false;
+    closeFicheRightSplitPanels();
     syncFicheHeaderButtons();
     renderPersonFiche();
     const scroll = document.getElementById('person-fiche-scroll');
@@ -12320,6 +14322,7 @@ function handleFicheBack() {
 
 function closePersonFiche() {
   closeFicheGlobalSearch();
+  closeFicheRightSplitPanels();
   const sheet = document.getElementById('person-fiche-sheet');
   if (sheet) {
     sheet.classList.remove('is-open');
@@ -12402,6 +14405,11 @@ function handleFicheGlobalSearchInput(rawQuery) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
   const qn = norm(q);
+  const tokens = qn.split(/\s+/).filter(Boolean);
+  const matches = (hay) => {
+    const nh = norm(hay);
+    return tokens.length > 0 && tokens.every(t => nh.includes(t));
+  };
   const esc = (str) => String(str || '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -12410,68 +14418,192 @@ function handleFicheGlobalSearchInput(rawQuery) {
   const chevronSvg = `<span class="cockpit-chevron" aria-hidden="true"><svg width="8" height="13" viewBox="0 0 8 13" fill="none"><path d="M1.5 1.5L6.5 6.5L1.5 11.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
   const people = (db && Array.isArray(db.people)) ? db.people : [];
+  const peopleById = new Map();
+  people.forEach(p => { if (p && p.id) peopleById.set(p.id, p); });
+  const getPName = (pid) => {
+    const p = peopleById.get(pid);
+    return p ? (`${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Individu') : '';
+  };
   const sources = (db && Array.isArray(db.sources)) ? db.sources : [];
+  const families = (db && Array.isArray(db.families)) ? db.families : [];
   const sosaMap = typeof calculateAllSosaNumbers === 'function' ? calculateAllSosaNumbers() : new Map();
 
   const matchedPeople = [];
+  const matchedRelations = [];
   const matchedEvents = [];
   const matchedDocs = [];
   const matchedLeads = [];
   const matchedFan = [];
+  const seenDocs = new Set();
+  const seenFan = new Set();
+  const seenRelations = new Set();
+
+  const pushDocMatch = (doc) => {
+    const key = `${norm(doc.title)}|${doc.url || ''}|${doc.personId || ''}`;
+    if (seenDocs.has(key)) return;
+    seenDocs.add(key);
+    matchedDocs.push(doc);
+  };
+  const pushFanMatch = (fan) => {
+    const key = `${norm(fan.name)}|${fan.personId || ''}`;
+    if (seenFan.has(key)) return;
+    seenFan.add(key);
+    matchedFan.push(fan);
+  };
 
   people.forEach(p => {
     const fullName = `${p.firstName || ''} ${p.lastName || ''}`.trim() || 'Individu';
     const sosa = sosaMap.get(p.id) || p.sosa;
-    const personHay = norm([fullName, p.nickname, p.surnom, p.occupation, p.notes, sosa ? `sosa ${sosa}` : ''].join(' '));
-    if (personHay.includes(qn)) {
+    const personHay = [
+      fullName, p.firstName, p.lastName, p.nickname, p.surnom, p.occupation, p.notes,
+      p.birthDate, p.birthPlace, p.deathDate, p.deathPlace, p.sex, p.id, p.gedcomId,
+      sosa ? `sosa ${sosa}` : ''
+    ].join(' ');
+    if (matches(personHay)) {
       matchedPeople.push({ p, fullName, sosa });
     }
 
+    // Relations directes sur la fiche (parents, conjoints, enfants)
+    (Array.isArray(p.parents) ? p.parents : []).forEach(pid => {
+      const pName = getPName(pid);
+      if (pName && matches(`parent père mère ${pName} ${fullName}`)) {
+        const rk = `par|${p.id}|${pid}`;
+        if (!seenRelations.has(rk)) {
+          seenRelations.add(rk);
+          matchedRelations.push({ title: `${pName} → ${fullName}`, meta: 'Parent · Enfant', personId: p.id });
+        }
+      }
+    });
+    (Array.isArray(p.spouses) ? p.spouses : []).forEach(sid => {
+      const sName = getPName(sid);
+      if (sName && matches(`époux épouse conjoint mariage ${sName} ${fullName}`)) {
+        const rk = ['sp', p.id, sid].sort().join('|');
+        if (!seenRelations.has(rk)) {
+          seenRelations.add(rk);
+          matchedRelations.push({ title: `${fullName} ↔ ${sName}`, meta: 'Conjoint(e) · Union', personId: p.id });
+        }
+      }
+    });
+
     (Array.isArray(p.events) ? p.events : []).forEach(ev => {
-      const evHay = norm([ev.type, ev.date, ev.year, ev.place, ev.sources, ev.source, ev.gpsVerdict, ev.notes].join(' '));
-      if (evHay.includes(qn)) {
+      const evHay = [fullName, ev.type, ev.date, ev.year, ev.place, ev.sources, ev.source, ev.cote, ev.gpsVerdict, ev.notes, ev.transcription].join(' ');
+      if (matches(evHay)) {
         matchedEvents.push({ p, fullName, ev });
       }
       (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
-        const fName = typeof f === 'string' ? f : (f.name || '');
-        if (norm(fName).includes(qn)) {
-          matchedDocs.push({ title: fName, meta: `${ev.type || 'Acte'} · ${fullName}`, url: typeof f === 'string' ? f : (f.url || ''), personId: p.id });
+        const fName = typeof f === 'string' ? f : (f.name || f.title || '');
+        const fUrl = typeof f === 'string' ? f : (f.url || f.dataUrl || f.fileUrl || '');
+        if (matches(`${fName} ${ev.type || ''} ${ev.date || ''} ${ev.place || ''} ${ev.cote || ''} ${fullName}`)) {
+          pushDocMatch({ title: fName || 'Document', meta: `${ev.type || 'Acte'}${ev.date ? ' · ' + ev.date : ''} · ${fullName}`, url: fUrl, personId: p.id });
         }
       });
-      (Array.isArray(ev.fanMembers) ? ev.fanMembers : []).forEach(fm => {
+      if (ev.mediaUrl && matches(`${ev.type || 'Acte'} ${ev.date || ''} ${ev.place || ''} ${fullName}`)) {
+        pushDocMatch({ title: `${ev.type || 'Acte'} · ${fullName}`, meta: [ev.date, ev.place].filter(Boolean).join(' · ') || 'Acte', url: ev.mediaUrl, personId: p.id });
+      }
+      const evFans = [
+        ...(Array.isArray(ev.fanMembers) ? ev.fanMembers : []),
+        ...(Array.isArray(ev.witnesses) ? ev.witnesses : []),
+        ...(Array.isArray(ev.godparents) ? ev.godparents : [])
+      ];
+      evFans.forEach(fm => {
         const fmName = typeof fm === 'string' ? fm : (fm.name || `${fm.firstName || ''} ${fm.lastName || ''}`.trim());
-        const fmRole = typeof fm === 'string' ? '' : (fm.role || '');
-        if (norm(`${fmName} ${fmRole}`).includes(qn)) {
-          matchedFan.push({ name: fmName, meta: `${fmRole || 'Témoin'} · ${fullName}`, personId: p.id });
+        const fmRole = typeof fm === 'string' ? '' : (fm.role || fm.relation || '');
+        const fmExtra = typeof fm === 'string' ? '' : [fm.date, fm.place, fm.notes].filter(Boolean).join(' ');
+        if (fmName && matches(`${fmName} ${fmRole} ${fmExtra} ${ev.date || ''} ${fullName} fan cercle témoin`)) {
+          pushFanMatch({ name: fmName, meta: `${fmRole || 'Cercle FAN'} · ${fullName}${ev.date ? ' (' + ev.date + ')' : ''}`, personId: p.id });
         }
       });
     });
 
     (Array.isArray(p.documents) ? p.documents : []).forEach(doc => {
-      if (norm([doc.title, doc.category, doc.cote, doc.notes].join(' ')).includes(qn)) {
-        matchedDocs.push({ title: doc.title || 'Document', meta: `${doc.category || 'Document'} · ${fullName}`, url: doc.url || '', personId: p.id });
+      if (matches([doc.title, doc.fileName, doc.name, doc.category, doc.cote, doc.date, doc.createdAt, doc.notes, fullName].join(' '))) {
+        pushDocMatch({ title: doc.title || doc.fileName || doc.name || 'Document', meta: [doc.category || 'Document', doc.date, fullName].filter(Boolean).join(' · '), url: doc.fileUrl || doc.url || doc.imageUrl || '', personId: p.id });
       }
     });
 
     (Array.isArray(p.falseLeads) ? p.falseLeads : []).forEach(lead => {
-      if (norm([lead.title, lead.reason, lead.sourceRef].join(' ')).includes(qn)) {
+      if (matches([lead.title, lead.reason, lead.sourceRef, fullName].join(' '))) {
         matchedLeads.push({ title: lead.title, meta: `${fullName}${lead.reason ? ' · ' + lead.reason : ''}`, personId: p.id });
       }
     });
 
-    (Array.isArray(p.witnesses) ? p.witnesses : []).forEach(w => {
-      if (norm(w).includes(qn)) {
-        matchedFan.push({ name: String(w), meta: `Témoin · ${fullName}`, personId: p.id });
+    [...(Array.isArray(p.witnesses) ? p.witnesses : []), ...(Array.isArray(p.fanMembers) ? p.fanMembers : [])].forEach(w => {
+      const wName = typeof w === 'string' ? w : (w.name || `${w.firstName || ''} ${w.lastName || ''}`.trim());
+      const wRole = typeof w === 'string' ? 'Témoin' : (w.role || w.relation || 'Cercle FAN');
+      if (wName && matches(`${wName} ${wRole} ${fullName} fan cercle`)) {
+        pushFanMatch({ name: wName, meta: `${wRole} · ${fullName}`, personId: p.id });
       }
     });
   });
 
-  sources.forEach(s => {
-    if (norm([s.title, s.cote, s.date, s.transcription].join(' ')).includes(qn)) {
-      const firstPid = Array.isArray(s.personIds) && s.personIds.length > 0 ? s.personIds[0] : null;
-      matchedDocs.push({ title: s.title || s.cote || 'Source', meta: [s.cote, s.date].filter(Boolean).join(' · ') || 'Source', url: s.imageUrl || s.imageDataUrl || '', personId: firstPid });
+  // Familles (mariages, dates, lieux, enfants)
+  families.forEach(fam => {
+    const hName = getPName(fam.husbandId);
+    const wName = getPName(fam.wifeId);
+    const cNames = (Array.isArray(fam.children) ? fam.children : []).map(getPName).filter(Boolean).join(' ');
+    const famHay = `${hName} ${wName} ${cNames} ${fam.marriageDate || ''} ${fam.marriagePlace || ''} ${fam.type || ''} mariage union famille relation`;
+    if (matches(famHay)) {
+      const targetPid = fam.husbandId || fam.wifeId || (Array.isArray(fam.children) && fam.children[0]) || null;
+      const rk = ['fam', fam.husbandId || '', fam.wifeId || '', fam.marriageDate || ''].join('|');
+      if (targetPid && !seenRelations.has(rk)) {
+        seenRelations.add(rk);
+        matchedRelations.push({
+          title: [hName, wName].filter(Boolean).join(' ↔ ') || 'Famille',
+          meta: [fam.type || 'Union', fam.marriageDate, fam.marriagePlace].filter(Boolean).join(' · ') || 'Relation familiale',
+          personId: targetPid
+        });
+      }
     }
   });
+
+  // Brouillons d'enquête (événements, fichiers, cercle FAN)
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof enqueteDrafts === 'object') {
+    Object.keys(enqueteDrafts).forEach(dk => {
+      const ev = enqueteDrafts[dk];
+      if (!ev) return;
+      const pid = dk.split('::')[0];
+      const owner = peopleById.get(pid);
+      const ownerName = owner ? (`${owner.firstName || ''} ${owner.lastName || ''}`.trim() || 'Individu') : '';
+      (Array.isArray(ev.sourceFiles) ? ev.sourceFiles : []).forEach(f => {
+        if (!f) return;
+        const fName = typeof f === 'string' ? f : (f.name || f.title || '');
+        const fUrl = typeof f === 'string' ? f : (f.url || f.dataUrl || f.fileUrl || '');
+        if (matches(`${fName} ${ev.type || ''} ${ev.date || ''} ${ev.place || ''} ${ev.cote || ''} ${ownerName}`)) {
+          pushDocMatch({ title: fName || 'Document', meta: `${ev.type || 'Brouillon'}${ev.date ? ' · ' + ev.date : ''}${ownerName ? ' · ' + ownerName : ''}`, url: fUrl, personId: pid });
+        }
+      });
+      const draftFans = [
+        ...(Array.isArray(ev.fanMembers) ? ev.fanMembers : []),
+        ...(Array.isArray(ev.witnesses) ? ev.witnesses : []),
+        ...(Array.isArray(ev.godparents) ? ev.godparents : [])
+      ];
+      draftFans.forEach(fm => {
+        const fmName = typeof fm === 'string' ? fm : (fm.name || `${fm.firstName || ''} ${fm.lastName || ''}`.trim());
+        const fmRole = typeof fm === 'string' ? '' : (fm.role || fm.relation || '');
+        if (fmName && matches(`${fmName} ${fmRole} ${ownerName} ${ev.date || ''} fan cercle témoin`)) {
+          pushFanMatch({ name: fmName, meta: `${fmRole || 'Cercle FAN'}${ownerName ? ' · ' + ownerName : ''}`, personId: pid });
+        }
+      });
+    });
+  }
+
+  sources.forEach(s => {
+    const linkedNames = (Array.isArray(s.personIds) ? s.personIds : []).map(getPName).filter(Boolean).join(' ');
+    if (matches([s.title, s.cote, s.date, s.place, s.type, s.transcription, linkedNames].join(' '))) {
+      const firstPid = Array.isArray(s.personIds) && s.personIds.length > 0 ? s.personIds[0] : null;
+      pushDocMatch({ title: s.title || s.cote || 'Source', meta: [s.cote, s.date, s.place].filter(Boolean).join(' · ') || 'Source', url: s.imageUrl || s.imageDataUrl || '', personId: firstPid });
+    }
+  });
+
+  // Fichiers physiques du dossier media/
+  if (typeof _cachedMediaFiles !== 'undefined' && Array.isArray(_cachedMediaFiles)) {
+    _cachedMediaFiles.forEach(mf => {
+      const mDate = mf.mtime ? new Date(mf.mtime).toLocaleDateString('fr-FR') : '';
+      if (matches([mf.name, mf.ext, mDate, mf.previewText].join(' '))) {
+        pushDocMatch({ title: mf.name || 'Fichier média', meta: [mf.ext || 'Média', mDate].filter(Boolean).join(' · '), url: mf.url || '', personId: null });
+      }
+    });
+  }
 
   const sections = [];
 
@@ -12484,7 +14616,20 @@ function handleFicheGlobalSearchInput(rawQuery) {
             <span class="cockpit-row-title truncate">${esc(fullName)}</span>
             ${sosa ? `<span class="cockpit-pill-sosa">Sosa ${sosa}</span>` : ''}
           </div>
-          <div class="cockpit-row-subtitle truncate">${esc(p.occupation || p.notes || 'Ouvrir la Fiche')}</div>
+          <div class="cockpit-row-subtitle truncate">${esc(p.occupation || [p.birthDate, p.deathDate].filter(Boolean).join(' – ') || p.notes || 'Ouvrir la Fiche')}</div>
+        </div>
+        ${chevronSvg}
+      </button>
+    `).join(''));
+  }
+
+  if (matchedRelations.length > 0) {
+    sections.push(`<div class="fiche-search-cat">Relations &amp; Familles (${matchedRelations.length})</div>` + matchedRelations.slice(0, 5).map(r => `
+      <button type="button" onclick="closeFicheGlobalSearch(); openPersonFiche('${esc(r.personId)}');" class="fiche-row cursor-pointer">
+        <div class="fiche-row-icon cockpit-icon-indigo"><i data-lucide="heart"></i></div>
+        <div class="flex-1 min-w-0">
+          <div class="cockpit-row-title truncate">${esc(r.title)}</div>
+          <div class="cockpit-row-subtitle truncate">${esc(r.meta)}</div>
         </div>
         ${chevronSvg}
       </button>
@@ -12738,10 +14883,29 @@ function openEnqueteFromFiche(personId, actKey) {
   if (!personId) return;
   const keyAlias = { naissance: 'birth', mariage: 'marriage', deces: 'death', autre: 'other' };
   const normKey = keyAlias[actKey] || actKey || '';
+  if (normKey === 'marriage' && typeof db !== 'undefined' && Array.isArray(db.people)) {
+    const person = db.people.find(x => x.id === personId);
+    if (person && person.is_single) {
+      if (typeof showToast === 'function') showToast('Personne marquée célibataire : aucun acte de mariage requis.');
+      return;
+    }
+  }
+  if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels();
+  if (activeFicheSubpage) {
+    activeFicheSubpage = null;
+    if (typeof syncFicheHeaderButtons === 'function') syncFicheHeaderButtons();
+  }
   window._enqueteReturnToFichePersonId = personId;
-  window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView) ? currentView : 'dashboard';
+  window._enqueteReturnPrevView = (typeof currentView !== 'undefined' && currentView && currentView !== 'search') ? currentView : 'dashboard';
   closeFicheGlobalSearch();
-  switchView('search', false);
+  window._enqueteOpening = true;
+  try {
+    switchView('search', false);
+  } finally {
+    window._enqueteOpening = false;
+  }
+  if (document.documentElement) document.documentElement.classList.add('enquete-split-fiche');
+  syncFicheActiveItemState(actKey ? `enquete:${actKey}` : (normKey ? `enquete:${normKey}` : null));
   if (typeof selectPersonForSearch === 'function') {
     selectPersonForSearch(personId);
     if (normKey && typeof toggleEnquetePill === 'function') {
@@ -12755,6 +14919,29 @@ function openEnqueteFromFiche(personId, actKey) {
 }
 
 function openTreeFromFiche(personId) {
+  const ficheSheet = document.getElementById('person-fiche-sheet');
+  const isDesktopSplit = document.documentElement && document.documentElement.classList.contains('platform-desktop') && ficheSheet && ficheSheet.classList.contains('is-open');
+  if (isDesktopSplit) {
+    if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels({ keepTree: true });
+    if (typeof returnToSearchHome === 'function') returnToSearchHome();
+    activeFicheSubpage = null;
+    if (typeof syncFicheHeaderButtons === 'function') syncFicheHeaderButtons();
+    if (typeof renderPersonFiche === 'function') renderPersonFiche();
+    if (personId && typeof db !== 'undefined') db.selectedPersonId = personId;
+    document.documentElement.classList.add('fiche-split-tree');
+    syncFicheActiveItemState('tree');
+    const vt = document.getElementById('view-tree');
+    if (vt) vt.classList.remove('hidden');
+    if (typeof renderTreeView === 'function') renderTreeView();
+    setTimeout(() => {
+      if (personId && typeof centerTreeOnPerson === 'function' && treeNodePositions.has(personId)) {
+        centerTreeOnPerson(personId, true);
+      } else if (typeof recenterOnRoot === 'function') {
+        recenterOnRoot();
+      }
+    }, 90);
+    return;
+  }
   closePersonFiche();
   if (personId && typeof db !== 'undefined') {
     db.selectedPersonId = personId;
@@ -13184,21 +15371,45 @@ function renderPersonFiche() {
     const d = ev.date ? ((typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(ev.date) : ev.date) : '';
     return d || (ev.year ? String(ev.year) : '');
   };
-  const bDateDisp = fmtDate(bEv);
-  const dDateDisp = fmtDate(dEv);
-  const datesRange = (bDateDisp && dDateDisp)
-    ? `${bDateDisp} – ${dDateDisp}`
-    : (bDateDisp || dDateDisp || '');
-  const birthCity = bEv && bEv.place ? String(bEv.place).split(/[,(]/)[0].trim() : '';
-  const line3Text = [datesRange, birthCity].filter(Boolean).join(' · ');
-
-  const marriageEvents = events.filter(e => {
+  if (typeof ensureDbProvenanceIntegrity === 'function') ensureDbProvenanceIntegrity(false);
+  const gedRef = p.gedcomOrigin || (p.dataOrigin !== 'USER_UNVERIFIED' ? p : null);
+  const gedEvents = gedRef && Array.isArray(gedRef.events) ? gedRef.events : [];
+  const gedBirthEv = gedEvents.find(e => String(e.type || '').toLowerCase().includes('naiss') || String(e.type || '').toLowerCase().includes('bapt'));
+  const gedDeathEv = gedEvents.find(e => String(e.type || '').toLowerCase().includes('déc') || String(e.type || '').toLowerCase().includes('dec') || String(e.type || '').toLowerCase().includes('inhum'));
+  const gedMarriageEvents = gedEvents.filter(e => {
     const t = String(e.type || '').toLowerCase();
     return t.includes('mari') || t.includes('union');
   });
-  const bPlaceDisp = bEv && bEv.place ? String(bEv.place).trim() : '';
-  const dPlaceDisp = dEv && dEv.place ? String(dEv.place).trim() : '';
-  const genderDisp = p.gender === 'M' ? 'Masculin' : (p.gender === 'F' ? 'Féminin' : 'Non précisé');
+
+  const verifiedEvents = events.filter(isEventGpsVerified);
+  const vBirthEv = verifiedEvents.find(e => String(e.type || '').toLowerCase().includes('naiss') || String(e.type || '').toLowerCase().includes('bapt'));
+  const vDeathEv = verifiedEvents.find(e => String(e.type || '').toLowerCase().includes('déc') || String(e.type || '').toLowerCase().includes('dec') || String(e.type || '').toLowerCase().includes('inhum'));
+  const vMarriageEvents = verifiedEvents.filter(e => {
+    const t = String(e.type || '').toLowerCase();
+    return t.includes('mari') || t.includes('union');
+  });
+  const personIsGpsVerified = typeof isPersonEnqueteVerified === 'function' ? isPersonEnqueteVerified(p) : false;
+  const provenanceBadge = typeof getPersonProvenanceBadge === 'function' ? getPersonProvenanceBadge(p) : { level: 'IMPORTED', label: 'Non vérifié', cssClass: 'is-imported' };
+
+  const bDateDisp = fmtDate(vBirthEv);
+  const dDateDisp = fmtDate(vDeathEv);
+  const gedBDateDisp = fmtDate(gedBirthEv);
+  const gedDDateDisp = fmtDate(gedDeathEv);
+  const dispBirthForHero = bDateDisp || fmtDate(bEv);
+  const dispDeathForHero = dDateDisp || fmtDate(dEv);
+  const datesRange = (dispBirthForHero && dispDeathForHero)
+    ? `${dispBirthForHero} – ${dispDeathForHero}`
+    : (dispBirthForHero || dispDeathForHero || '');
+  const birthCity = (vBirthEv && vBirthEv.place ? vBirthEv.place : (bEv && bEv.place ? bEv.place : '')).split(/[,(]/)[0].trim();
+  const line3Text = [datesRange, birthCity].filter(Boolean).join(' · ');
+
+  const bPlaceDisp = vBirthEv && vBirthEv.place ? String(vBirthEv.place).trim() : '';
+  const dPlaceDisp = vDeathEv && vDeathEv.place ? String(vDeathEv.place).trim() : '';
+  const gedBPlaceDisp = gedBirthEv && gedBirthEv.place ? String(gedBirthEv.place).trim() : '';
+  const gedDPlaceDisp = gedDeathEv && gedDeathEv.place ? String(gedDeathEv.place).trim() : '';
+  const fmtGender = (g) => g === 'M' ? 'Masculin' : (g === 'F' ? 'Féminin' : 'Non précisé');
+  const genderDisp = personIsGpsVerified ? fmtGender(p.gender) : '';
+  const gedGenderDisp = gedRef ? fmtGender(gedRef.gender) : '';
 
   const cityOnly = (rawPlace) => {
     const s = String(rawPlace || '').trim();
@@ -13211,23 +15422,34 @@ function renderPersonFiche() {
     if (idx === 2) return 'troisième';
     return `${idx + 1}e`;
   };
+  const vExtB = (vBirthEv && vBirthEv.extraction) ? vBirthEv.extraction : {};
+  const vExtM = (vMarriageEvents[0] && vMarriageEvents[0].extraction) ? vMarriageEvents[0].extraction : {};
+  const vExtD = (vDeathEv && vDeathEv.extraction) ? vDeathEv.extraction : {};
+  const verifiedFirstName = vExtB.subjectFirstName || vExtD.subjectFirstName || (personIsGpsVerified ? (p.firstName || '') : '');
+  const verifiedLastName = (vExtB.subjectLastName || vExtD.subjectLastName || (personIsGpsVerified ? (p.lastName || '') : '')).toUpperCase();
+
   const detailFields = [
-    { label: 'Prénom', value: p.firstName || '', gedcom: p.firstName || '' },
-    { label: 'Nom', value: (p.lastName || '').toUpperCase(), gedcom: (p.lastName || '').toUpperCase() },
-    { label: 'Date de naissance', value: bDateDisp, gedcom: bDateDisp },
-    { label: 'Lieu de naissance', value: bPlaceDisp, gedcom: cityOnly(bPlaceDisp) },
-    { label: 'Sexe', value: genderDisp, gedcom: genderDisp }
+    { label: 'Prénom', value: verifiedFirstName, gedcom: gedRef ? (gedRef.firstName || '') : '' },
+    { label: 'Nom', value: verifiedLastName, gedcom: gedRef ? (gedRef.lastName || '').toUpperCase() : '' },
+    { label: 'Date de naissance', value: bDateDisp, gedcom: gedBDateDisp },
+    { label: 'Lieu de naissance', value: bPlaceDisp, gedcom: cityOnly(gedBPlaceDisp) },
+    { label: 'Sexe', value: genderDisp, gedcom: gedGenderDisp }
   ];
-  marriageEvents.forEach((mev, idx) => {
-    const mDate = fmtDate(mev);
-    const mPlace = mev && mev.place ? String(mev.place).trim() : '';
-    const dateLbl = marriageEvents.length > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
-    const placeLbl = marriageEvents.length > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
-    if (mDate) detailFields.push({ label: dateLbl, value: mDate, gedcom: mDate });
-    if (mPlace) detailFields.push({ label: placeLbl, value: mPlace, gedcom: cityOnly(mPlace) });
-  });
-  if (dDateDisp) detailFields.push({ label: 'Date de décès', value: dDateDisp, gedcom: dDateDisp });
-  if (dPlaceDisp) detailFields.push({ label: 'Lieu de décès', value: dPlaceDisp, gedcom: cityOnly(dPlaceDisp) });
+  const maxMarriages = Math.max(vMarriageEvents.length, gedMarriageEvents.length);
+  for (let idx = 0; idx < maxMarriages; idx++) {
+    const vmev = vMarriageEvents[idx];
+    const gmev = gedMarriageEvents[idx];
+    const mDate = fmtDate(vmev);
+    const mPlace = vmev && vmev.place ? String(vmev.place).trim() : '';
+    const gmDate = fmtDate(gmev);
+    const gmPlace = gmev && gmev.place ? String(gmev.place).trim() : '';
+    const dateLbl = maxMarriages > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
+    const placeLbl = maxMarriages > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
+    if (mDate || gmDate) detailFields.push({ label: dateLbl, value: mDate, gedcom: gmDate });
+    if (mPlace || gmPlace) detailFields.push({ label: placeLbl, value: mPlace, gedcom: cityOnly(gmPlace) });
+  }
+  if (dDateDisp || gedDDateDisp) detailFields.push({ label: 'Date de décès', value: dDateDisp, gedcom: gedDDateDisp });
+  if (dPlaceDisp || gedDPlaceDisp) detailFields.push({ label: 'Lieu de décès', value: dPlaceDisp, gedcom: cityOnly(gedDPlaceDisp) });
 
   const directFanEntries = fanEntries;
   const normCmp = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -13287,42 +15509,80 @@ function renderPersonFiche() {
   const extM = (wMarriage && wMarriage.extraction) ? wMarriage.extraction : {};
   const extD = (wDeath && wDeath.extraction) ? wDeath.extraction : ((dEv && dEv.extraction) ? dEv.extraction : {});
 
+  const shortLbl = (full) => {
+    const s = String(full || '').trim();
+    const map = {
+      'Prénom': 'Prén.',
+      'Nom': 'Nom',
+      'Date de naissance': 'Né le',
+      'Lieu de naissance': 'Né à',
+      'Sexe': 'Sexe',
+      'Date du baptême': 'Bapt.',
+      'Profession': 'Prof.',
+      'Adresse / Domicile': 'Adr.',
+      'Date de mariage': 'Mar.',
+      'Lieu de mariage': 'Mar à',
+      'Date de décès': 'Déc.',
+      'Lieu de décès': 'Déc à',
+      "Date d'inhumation": 'Inhu.',
+      "Lieu d'inhumation": 'Inh à',
+      'Âge au décès': 'Âge',
+      'Identifiant GEDCOM': 'ID'
+    };
+    if (map[s]) return map[s];
+    const mDate = s.match(/^Date du (\d+|premier|deuxième|troisième)/i);
+    if (mDate) {
+      const n = mDate[1] === 'premier' ? '1' : (mDate[1] === 'deuxième' ? '2' : (mDate[1] === 'troisième' ? '3' : mDate[1].replace(/\D/g, '')));
+      return `Mar ${n}`.slice(0, 5);
+    }
+    const mPlace = s.match(/^Lieu du (\d+|premier|deuxième|troisième)/i);
+    if (mPlace) {
+      const n = mPlace[1] === 'premier' ? '1' : (mPlace[1] === 'deuxième' ? '2' : (mPlace[1] === 'troisième' ? '3' : mPlace[1].replace(/\D/g, '')));
+      return `M${n} à`.slice(0, 5);
+    }
+    return s.length <= 5 ? s : `${s.slice(0, 4)}.`;
+  };
+
   const fullCompareRows = [
-    { label: 'Prénom', appVal: extB.subjectFirstName || extD.subjectFirstName || p.firstName || '', gedcomVal: p.firstName || '' },
-    { label: 'Nom', appVal: (extB.subjectLastName || extD.subjectLastName || p.lastName || '').toUpperCase(), gedcomVal: (p.lastName || '').toUpperCase() },
-    { label: 'Date de naissance', appVal: (wBirth && wBirth.date ? fmtDate(wBirth) : '') || bDateDisp, gedcomVal: bDateDisp },
-    { label: 'Lieu de naissance', appVal: (wBirth && wBirth.place) || bPlaceDisp, gedcomVal: cityOnly(bPlaceDisp) },
-    { label: 'Sexe', appVal: extB.subjectGender || genderDisp, gedcomVal: genderDisp }
+    { label: 'Prénom', appVal: verifiedFirstName, gedcomVal: gedRef ? (gedRef.firstName || '') : '' },
+    { label: 'Nom', appVal: verifiedLastName, gedcomVal: gedRef ? (gedRef.lastName || '').toUpperCase() : '' },
+    { label: 'Date de naissance', appVal: bDateDisp, gedcomVal: gedBDateDisp },
+    { label: 'Lieu de naissance', appVal: bPlaceDisp, gedcomVal: cityOnly(gedBPlaceDisp) },
+    { label: 'Sexe', appVal: genderDisp, gedcomVal: gedGenderDisp }
   ];
-  if (extB.baptismDate) fullCompareRows.push({ label: 'Date du baptême', appVal: extB.baptismDate, gedcomVal: '' });
-  if (p.occupation || extD.deceasedOccupation || extM.groomOccupation || extM.brideOccupation) {
-    fullCompareRows.push({ label: 'Profession', appVal: extD.deceasedOccupation || extM.groomOccupation || extM.brideOccupation || p.occupation || '', gedcomVal: p.occupation || '' });
+  if (vExtB.baptismDate) fullCompareRows.push({ label: 'Date du baptême', appVal: vExtB.baptismDate, gedcomVal: '' });
+  const verifiedOcc = vExtD.deceasedOccupation || vExtM.groomOccupation || vExtM.brideOccupation || (personIsGpsVerified ? (p.occupation || '') : '');
+  const gedOcc = gedRef ? (gedRef.occupation || '') : '';
+  if (verifiedOcc || gedOcc) {
+    fullCompareRows.push({ label: 'Profession', appVal: verifiedOcc, gedcomVal: gedOcc });
   }
-  if (extB.exactAddress || extD.deceasedResidence || extM.groomResidence) {
-    fullCompareRows.push({ label: 'Adresse / Domicile', appVal: extD.deceasedResidence || extM.groomResidence || extB.exactAddress || '', gedcomVal: '' });
+  if (vExtB.exactAddress || vExtD.deceasedResidence || vExtM.groomResidence) {
+    fullCompareRows.push({ label: 'Adresse / Domicile', appVal: vExtD.deceasedResidence || vExtM.groomResidence || vExtB.exactAddress || '', gedcomVal: '' });
   }
-  marriageEvents.forEach((mev, idx) => {
-    const mDate = fmtDate(mev);
-    const mPlace = mev && mev.place ? String(mev.place).trim() : '';
-    const dateLbl = marriageEvents.length > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
-    const placeLbl = marriageEvents.length > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
-    if (mDate || (idx === 0 && wMarriage && wMarriage.date)) {
-      fullCompareRows.push({ label: dateLbl, appVal: (idx === 0 && wMarriage && wMarriage.date ? fmtDate(wMarriage) : '') || mDate, gedcomVal: mDate });
-    }
-    if (mPlace || (idx === 0 && wMarriage && wMarriage.place)) {
-      fullCompareRows.push({ label: placeLbl, appVal: (idx === 0 && wMarriage && wMarriage.place) || mPlace, gedcomVal: cityOnly(mPlace) });
-    }
-  });
-  if (dDateDisp || (wDeath && wDeath.date)) {
-    fullCompareRows.push({ label: 'Date de décès', appVal: (wDeath && wDeath.date ? fmtDate(wDeath) : '') || dDateDisp, gedcomVal: dDateDisp });
+  for (let idx = 0; idx < maxMarriages; idx++) {
+    const vmev = vMarriageEvents[idx];
+    const gmev = gedMarriageEvents[idx];
+    const mDate = fmtDate(vmev);
+    const mPlace = vmev && vmev.place ? String(vmev.place).trim() : '';
+    const gmDate = fmtDate(gmev);
+    const gmPlace = gmev && gmev.place ? String(gmev.place).trim() : '';
+    const dateLbl = maxMarriages > 1 ? `Date du ${ordinalFr(idx)} mariage` : 'Date de mariage';
+    const placeLbl = maxMarriages > 1 ? `Lieu du ${ordinalFr(idx)} mariage` : 'Lieu de mariage';
+    if (mDate || gmDate) fullCompareRows.push({ label: dateLbl, appVal: mDate, gedcomVal: gmDate });
+    if (mPlace || gmPlace) fullCompareRows.push({ label: placeLbl, value: mPlace, appVal: mPlace, gedcomVal: cityOnly(gmPlace) });
   }
-  if (dPlaceDisp || (wDeath && wDeath.place)) {
-    fullCompareRows.push({ label: 'Lieu de décès', appVal: (wDeath && wDeath.place) || dPlaceDisp, gedcomVal: cityOnly(dPlaceDisp) });
+  if (dDateDisp || gedDDateDisp) {
+    fullCompareRows.push({ label: 'Date de décès', appVal: dDateDisp, gedcomVal: gedDDateDisp });
   }
-  if (extD.burialDate) fullCompareRows.push({ label: "Date d'inhumation", appVal: extD.burialDate, gedcomVal: '' });
-  if (extD.burialPlace) fullCompareRows.push({ label: "Lieu d'inhumation", appVal: extD.burialPlace, gedcomVal: '' });
-  if (extD.ageAtDeath) fullCompareRows.push({ label: 'Âge au décès', appVal: extD.ageAtDeath, gedcomVal: '' });
-  if (p.id) fullCompareRows.push({ label: 'Identifiant GEDCOM', appVal: p.id, gedcomVal: p.id });
+  if (dPlaceDisp || gedDPlaceDisp) {
+    fullCompareRows.push({ label: 'Lieu de décès', appVal: dPlaceDisp, gedcomVal: cityOnly(gedDPlaceDisp) });
+  }
+  if (vExtD.burialDate) fullCompareRows.push({ label: "Date d'inhumation", appVal: vExtD.burialDate, gedcomVal: '' });
+  if (vExtD.burialPlace) fullCompareRows.push({ label: "Lieu d'inhumation", appVal: vExtD.burialPlace, gedcomVal: '' });
+  if (vExtD.ageAtDeath) fullCompareRows.push({ label: 'Âge au décès', appVal: vExtD.ageAtDeath, gedcomVal: '' });
+  if (p.id || p.verifiedId) fullCompareRows.push({ label: 'ID', appVal: personIsGpsVerified ? (p.verifiedId || assignVerifiedPersonIdIfMissing(p)) : '', gedcomVal: p.id || '' });
+
+  const rightSourceTitle = (db && db.sourceFormat === 'JSON') ? 'JSON' : 'GEDCOM';
 
   // Si on est sur une sous-page dédiée (Détails, Famille, Cercle FAN, Fausses pistes)
   syncFicheHeaderButtons();
@@ -13330,20 +15590,29 @@ function renderPersonFiche() {
     const subBodyHtml = activeFicheSubpage === 'details'
       ? `
         <div class="fiche-details-split-page">
-          <div class="fiche-health-details-card">
-            ${fullCompareRows.map(r => `
-              <div class="fiche-health-row">
-                <span class="fiche-health-row-label">${esc(r.label)}</span>
-                <span class="fiche-health-row-val ${r.appVal ? '' : 'is-unset'}">${esc(r.appVal || '—')}</span>
-              </div>
-            `).join('')}
+          <div class="fiche-details-col">
+            <div class="fiche-details-col-title">Vérifié</div>
+            <div class="fiche-health-details-card">
+              ${fullCompareRows.map(r => `
+                <div class="fiche-health-row">
+                  <span class="fiche-health-row-label">
+                    <span class="fiche-health-label-full">${esc(r.label)}</span>
+                    <span class="fiche-health-label-short">${esc(shortLbl(r.label))}</span>
+                  </span>
+                  <span class="fiche-health-row-val ${r.appVal ? '' : 'is-unset'}">${esc(r.appVal || 'Non vérifié')}</span>
+                </div>
+              `).join('')}
+            </div>
           </div>
-          <div class="fiche-health-details-card is-gedcom">
-            ${fullCompareRows.map(r => `
-              <div class="fiche-health-row is-gedcom-only">
-                <span class="fiche-health-row-val">${esc(r.gedcomVal || '—')}</span>
-              </div>
-            `).join('')}
+          <div class="fiche-details-col">
+            <div class="fiche-details-col-title">${esc(rightSourceTitle)}</div>
+            <div class="fiche-health-details-card is-gedcom">
+              ${fullCompareRows.map(r => `
+                <div class="fiche-health-row is-gedcom-only">
+                  <span class="fiche-health-row-val">${esc(r.gedcomVal || '—')}</span>
+                </div>
+              `).join('')}
+            </div>
           </div>
         </div>
       `
@@ -13367,7 +15636,7 @@ function renderPersonFiche() {
             </div>
           </div>
 
-          <div class="fiche-finder-section">
+          <div class="fiche-finder-section" data-finder-group="direct">
             <button type="button" onclick="toggleFicheFanGroup('direct')" class="fiche-finder-header cursor-pointer" aria-expanded="${ficheFanGroupsOpen.direct ? 'true' : 'false'}">
               <span class="fiche-finder-arrow ${ficheFanGroupsOpen.direct ? 'is-open' : ''}">
                 <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -13375,10 +15644,12 @@ function renderPersonFiche() {
               <span class="fiche-finder-title">Direct</span>
               <span class="fiche-finder-count">${directFanEntries.length}</span>
             </button>
-            ${ficheFanGroupsOpen.direct ? `<div class="fiche-finder-plain-list">${fanHtml}</div>` : ''}
+            <div class="fiche-finder-body ${ficheFanGroupsOpen.direct ? 'is-open' : ''}">
+              <div class="fiche-finder-body-inner"><div class="fiche-finder-plain-list">${fanHtml}</div></div>
+            </div>
           </div>
 
-          <div class="fiche-finder-section">
+          <div class="fiche-finder-section" data-finder-group="indirect">
             <button type="button" onclick="toggleFicheFanGroup('indirect')" class="fiche-finder-header cursor-pointer" aria-expanded="${ficheFanGroupsOpen.indirect ? 'true' : 'false'}">
               <span class="fiche-finder-arrow ${ficheFanGroupsOpen.indirect ? 'is-open' : ''}">
                 <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -13386,7 +15657,9 @@ function renderPersonFiche() {
               <span class="fiche-finder-title">Indirect</span>
               <span class="fiche-finder-count">${indirectFanEntries.length}</span>
             </button>
-            ${ficheFanGroupsOpen.indirect ? `<div class="fiche-finder-plain-list">${indirectFanHtml}</div>` : ''}
+            <div class="fiche-finder-body ${ficheFanGroupsOpen.indirect ? 'is-open' : ''}">
+              <div class="fiche-finder-body-inner"><div class="fiche-finder-plain-list">${indirectFanHtml}</div></div>
+            </div>
           </div>
         `
         : `
@@ -13396,23 +15669,45 @@ function renderPersonFiche() {
           </div>
         `));
 
-    container.innerHTML = `<div class="fiche-v2-shell fiche-subpage-shell">${subBodyHtml}</div>`;
-    if (window.lucide) {
-      try { lucide.createIcons({ root: container }); } catch (e) {}
+    const detailPane = document.getElementById('fiche-desktop-detail-pane');
+    const ficheSheet = document.getElementById('person-fiche-sheet');
+    const isDesktop = document.documentElement && document.documentElement.classList.contains('platform-desktop');
+    if (isDesktop && detailPane && ficheSheet) {
+      detailPane.innerHTML = `<div class="fiche-v2-shell fiche-subpage-shell">${subBodyHtml}</div>`;
+      detailPane.classList.remove('hidden');
+      detailPane.setAttribute('aria-hidden', 'false');
+      ficheSheet.classList.add('has-desktop-detail');
+      if (window.lucide) {
+        try { lucide.createIcons({ root: detailPane }); } catch (e) {}
+      }
+    } else {
+      container.innerHTML = `<div class="fiche-v2-shell fiche-subpage-shell">${subBodyHtml}</div>`;
+      if (window.lucide) {
+        try { lucide.createIcons({ root: container }); } catch (e) {}
+      }
+      return;
     }
-    return;
+  } else {
+    const detailPane = document.getElementById('fiche-desktop-detail-pane');
+    const ficheSheet = document.getElementById('person-fiche-sheet');
+    if (detailPane) {
+      detailPane.classList.add('hidden');
+      detailPane.setAttribute('aria-hidden', 'true');
+      detailPane.innerHTML = '';
+    }
+    if (ficheSheet) ficheSheet.classList.remove('has-desktop-detail');
   }
 
   const appleHealthChevron = `<span class="fiche-apple-chevron" aria-hidden="true"><svg width="7" height="12" viewBox="0 0 7 12" fill="none"><path d="M1.1 1.1L5.9 6L1.1 10.9" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
 
   const gedcomInfoPanelHtml = `
-    <div class="fiche-settings-group">
+    <div class="fiche-settings-group" data-fiche-target="sub:details">
       ${detailFields.map(f => `
         <div class="fiche-settings-item-wrap">
           <button type="button" onclick="openFicheSubpage('details')" class="fiche-settings-row cursor-pointer">
             <span class="fiche-settings-row-title">${esc(f.label)}</span>
             <span class="fiche-settings-row-right">
-              <span class="fiche-health-row-val ${f.value ? '' : 'is-unset'}">${esc(f.value || 'Non défini')}</span>
+              <span class="fiche-health-row-val ${f.value ? '' : 'is-unset'}">${esc(f.value || 'Non vérifié')}</span>
               ${appleHealthChevron}
             </span>
           </button>
@@ -13488,6 +15783,31 @@ function renderPersonFiche() {
   ` : '';
 
   const miniProgressSvg = buildDayriseRadialTicksSvg(progressPct, 17, 10, 1.9, progressColor);
+  const relatedDocsCount = collectPersonRelatedDocKeys(p).size;
+  const intraAudit = typeof runPersonIntraFicheAudit === 'function' ? runPersonIntraFicheAudit(p) : { status: 'idle', summaryText: '' };
+  const auditIconName = intraAudit.status === 'pass' ? 'shield-check' : (intraAudit.status === 'idle' ? 'shield' : 'shield-alert');
+  const auditIconColor = intraAudit.status === 'pass'
+    ? 'var(--apple-green)'
+    : intraAudit.status === 'warning'
+      ? 'var(--apple-orange)'
+      : intraAudit.status === 'error'
+        ? 'var(--apple-red)'
+        : 'var(--apple-gray)';
+
+  const lineageAudit = typeof runPersonLineageChainAudit === 'function' ? runPersonLineageChainAudit(p) : { status: 'none', summaryText: '' };
+  const lineageColor = lineageAudit.status === 'verified'
+    ? 'var(--apple-green)'
+    : lineageAudit.status === 'partial'
+      ? 'var(--apple-orange)'
+      : lineageAudit.status === 'broken'
+        ? 'var(--apple-red)'
+        : 'var(--apple-gray)';
+
+  const ficheTypeBadge = (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE')
+    ? { label: 'Fiche temporaire · Quarantaine', cssClass: 'is-temp' }
+    : (provenanceBadge && provenanceBadge.cssClass && provenanceBadge.cssClass.includes('verified'))
+      ? { label: 'Fiche officielle', cssClass: 'is-official' }
+      : { label: 'Fiche standard', cssClass: 'is-standard' };
 
   // ── ASSEMBLAGE FICHE V2.2 (APPLE HEALTH DETAILS + DAYRISE MODAL SHEET) ─────
   container.innerHTML = `
@@ -13502,10 +15822,20 @@ function renderPersonFiche() {
             <span class="fiche-dayrise-pct">${progressPct}%</span>
             <span class="fiche-dayrise-lbl">progrès</span>
           </button>
+          <button type="button" onclick="toggleFicheAuditSheet(true)" class="fiche-audit-trigger-btn cursor-pointer" style="color:${auditIconColor};" title="${esc(intraAudit.summaryText || 'Audit intra-fiche')}" aria-label="Ouvrir l'audit intra-fiche">
+            <i data-lucide="${auditIconName}" class="w-4 h-4 stroke-[2]"></i>
+          </button>
           <span class="fiche-v2-sep" aria-hidden="true">·</span>
           <span class="fiche-v2-gensosa">${esc(genSosaText)}</span>
+          <button type="button" onclick="toggleFicheLineageSheet(true)" class="fiche-audit-trigger-btn cursor-pointer" style="color:${lineageColor};" title="${esc(lineageAudit.summaryText || 'Vérification de lignée')}" aria-label="Vérifier la lignée par maillon">
+            <i data-lucide="git-branch" class="w-3.5 h-3.5 stroke-[2]"></i>
+          </button>
         </div>
         <h1 class="fiche-v2-name">${esc(displayFullName)}</h1>
+        <div class="fiche-provenance-row">
+          <span class="fiche-provenance-pill ${provenanceBadge.cssClass}">${esc(provenanceBadge.label)}</span>
+          <span class="fiche-type-pill ${ficheTypeBadge.cssClass}">${esc(ficheTypeBadge.label)}</span>
+        </div>
         ${line3Text ? `<div class="fiche-v2-line3">${esc(line3Text)}</div>` : ''}
         <div class="fiche-hero-flags">
           <button type="button" onclick="toggleFichePersonFlag('dead_end')" class="fiche-hero-flag-btn ${p.is_dead_end ? 'is-deadend' : ''}">
@@ -13513,6 +15843,9 @@ function renderPersonFiche() {
           </button>
           <button type="button" onclick="toggleFichePersonFlag('living')" class="fiche-hero-flag-btn ${p.is_living ? 'is-living' : ''}">
             <span>Vivant</span>
+          </button>
+          <button type="button" onclick="toggleFichePersonFlag('single')" class="fiche-hero-flag-btn ${p.is_single ? 'is-single' : ''}">
+            <span>Célibataire</span>
           </button>
         </div>
       </div>
@@ -13523,7 +15856,7 @@ function renderPersonFiche() {
       <div class="fiche-settings-group">
         ${actStatuses.map(st => `
           <div class="fiche-settings-item-wrap">
-            <button type="button" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-settings-row cursor-pointer">
+            <button type="button" data-fiche-target="enquete:${st.key}" onclick="openEnqueteFromFiche('${esc(p.id)}', '${st.key}')" class="fiche-settings-row cursor-pointer">
               <span class="fiche-settings-row-title">${st.key === 'marriage' ? 'Mariage' : st.label}</span>
               <span class="fiche-settings-row-right">
                 <span class="fiche-act-status-mono">${esc(st.statusText)}</span>
@@ -13538,7 +15871,7 @@ function renderPersonFiche() {
       ${gedcomInfoPanelHtml}
 
       <!-- LIGNE 5 : Widget Arbre très simplifié — PLEINE LARGEUR -->
-      <div class="fiche-widget-card fiche-widget-tree">
+      <div class="fiche-widget-card fiche-widget-tree" data-fiche-target="tree">
         <div class="fiche-widget-head">
           <span class="fiche-widget-title">Arbre</span>
           <button type="button" onclick="openTreeFromFiche('${esc(p.id)}')" class="fiche-widget-link">Ouvrir ›</button>
@@ -13565,7 +15898,7 @@ function renderPersonFiche() {
       <!-- LIGNE 6 : Famille, Cercle FAN, Fausses pistes — Tableau façon Apple Health -->
       <div class="fiche-settings-group">
         <div class="fiche-settings-item-wrap">
-          <button type="button" onclick="openFicheSubpage('family')" class="fiche-settings-row cursor-pointer">
+          <button type="button" data-fiche-target="sub:family" onclick="openFicheSubpage('family')" class="fiche-settings-row cursor-pointer">
             <span class="fiche-settings-row-title">Famille</span>
             <span class="fiche-settings-row-right">
               <span class="fiche-settings-row-count">${familyRows.length}</span>
@@ -13575,7 +15908,7 @@ function renderPersonFiche() {
         </div>
 
         <div class="fiche-settings-item-wrap">
-          <button type="button" onclick="openFicheSubpage('fan')" class="fiche-settings-row cursor-pointer">
+          <button type="button" data-fiche-target="sub:fan" onclick="openFicheSubpage('fan')" class="fiche-settings-row cursor-pointer">
             <span class="fiche-settings-row-title">Cercle FAN</span>
             <span class="fiche-settings-row-right">
               <span class="fiche-settings-row-count">${totalFanCount}</span>
@@ -13585,10 +15918,23 @@ function renderPersonFiche() {
         </div>
 
         <div class="fiche-settings-item-wrap">
-          <button type="button" onclick="openFicheSubpage('leads')" class="fiche-settings-row cursor-pointer">
+          <button type="button" data-fiche-target="sub:leads" onclick="openFicheSubpage('leads')" class="fiche-settings-row cursor-pointer">
             <span class="fiche-settings-row-title">Fausses pistes</span>
             <span class="fiche-settings-row-right">
               <span class="fiche-settings-row-count">${leadRows.length}</span>
+              ${appleHealthChevron}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- LIGNE 7 : Documents où la personne apparaît (ouvre Sources filtré sur cette personne) -->
+      <div class="fiche-settings-group">
+        <div class="fiche-settings-item-wrap">
+          <button type="button" data-fiche-target="sources" onclick="openSourcesForPerson('${esc(p.id)}')" class="fiche-settings-row cursor-pointer">
+            <span class="fiche-settings-row-title">Documents</span>
+            <span class="fiche-settings-row-right">
+              <span class="fiche-settings-row-count">${relatedDocsCount}</span>
               ${appleHealthChevron}
             </span>
           </button>
@@ -13607,6 +15953,9 @@ function renderPersonFiche() {
 
   if (window.lucide) {
     try { lucide.createIcons({ root: container }); } catch (e) {}
+  }
+  if (window._activeFicheRightTarget && typeof syncFicheActiveItemState === 'function') {
+    syncFicheActiveItemState(window._activeFicheRightTarget);
   }
 }
 
@@ -15163,9 +17512,6 @@ function renderEnqueteBody(person, key) {
             <span>Google IA</span>
             <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>
           </button>
-          <button type="button" id="enquete-pill-local-ai-btn-${key}" onclick="runLocalAiEnqueteExtraction(event, '${key}')" class="enquete-primary-cta bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer">
-            <span>Extraction par IA</span>
-          </button>
         </div>
         <div id="enquete-local-ai-progress-${key}" class="enquete-ai-progress-box hidden">
           <div class="enquete-ai-progress-top">
@@ -15188,19 +17534,21 @@ function renderEnqueteBody(person, key) {
   if (!locked && !hasDocument && !hasManualChoice) {
     bodyEl.innerHTML = `
       ${renderEnqueteStepTrail(1)}
-      <div class="grid grid-cols-2 gap-3">
+      <div class="enquete-choice-split">
         <input type="file" multiple id="enquete-first-doc-${key}" class="hidden" onclick="event.stopPropagation()" onchange="handleEnqueteFirstDocUpload(event, '${key}')" />
-        <button type="button" onclick="event.stopPropagation(); document.getElementById('enquete-first-doc-${key}').click()" title="Insérer un ou plusieurs actes pour extraire des informations" class="enquete-choice-tile">
-          <i data-lucide="file-up" class="w-5 h-5 stroke-[1.85] shrink-0 text-[#007AFF] dark:text-[#0A84FF]"></i>
+        <button type="button" onclick="event.stopPropagation(); document.getElementById('enquete-first-doc-${key}').click()" title="Insérer un ou plusieurs actes pour extraire des informations" class="enquete-choice-split-btn">
+          <i data-lucide="file-up" class="w-5 h-5 stroke-[1.85] shrink-0 text-[#0088FF] dark:text-[#0091FF]"></i>
           <span class="text-[13px] font-medium tracking-tight text-center leading-tight">Importer des actes</span>
         </button>
-        <button type="button" onclick="chooseEnqueteManualMode(event, '${key}')" title="Renseigner les informations manuellement" class="enquete-choice-tile">
+        <span class="enquete-choice-split-divider" aria-hidden="true"></span>
+        <button type="button" onclick="chooseEnqueteManualMode(event, '${key}')" title="Renseigner les informations manuellement" class="enquete-choice-split-btn">
           <i data-lucide="pen-line" class="w-5 h-5 stroke-[1.85] shrink-0 text-[#86868B] dark:text-[#A1A1A6]"></i>
           <span class="text-[13px] font-medium tracking-tight text-center leading-tight">Saisie manuelle</span>
         </button>
       </div>
     `;
     updateEnqueteHeaderSwitchBtn(person, key, 'hidden', 'hidden');
+    if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
     renderEnqueteDotPopover(person, key);
     if (window.lucide) lucide.createIcons();
     return;
@@ -15374,6 +17722,18 @@ function renderEnqueteBody(person, key) {
   const isMotherOpen = !!enqueteInlineAccordions[`${dKey}::mother`];
   const isFanOpen = !!enqueteInlineAccordions[`${dKey}::fan`];
 
+  const renderStatusGlyph = (isDone, idSuffix = '') => {
+    const idAttr = idSuffix ? ` id="enquete-status-glyph-${key}-${idSuffix}"` : '';
+    return isDone
+      ? `<span${idAttr} class="enquete-sec-status-ico is-done" aria-hidden="true" title="Renseigné"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg></span>`
+      : `<span${idAttr} class="enquete-sec-status-ico is-pending" aria-hidden="true" title="À faire"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg></span>`;
+  };
+  const fatherDone = !!((fLastName || '').trim() && (fFirstName || '').trim());
+  const motherDone = !!((mLastName || '').trim() && (mFirstName || '').trim());
+  const fanDone = !!fanVerified;
+  const detailsDone = !!(fatherDone && motherDone && fanDone);
+  const conclusionDone = !!(gpsVerdict && String(gpsVerdict).trim().length >= 20);
+
   const renderReadOnlyMeta = (label, val, isTabular = false) => `
     <div class="enquete-readonly-meta">
       <div class="enquete-readonly-meta-label">${label}</div>
@@ -15382,176 +17742,176 @@ function renderEnqueteBody(person, key) {
   `;
 
   bodyEl.innerHTML = `
-    <div class="space-y-4">
-      <!-- 1. APERÇU RÉEL DU DOCUMENT (GAUCHE) + DÉTAILS EN LECTURE SEULE (DATE, LIEU, SOURCE) -->
-      <div class="enquete-top-summary-grid">
-        ${docPreviewHtml}
-        <div class="flex-1 min-w-0 flex flex-col justify-between gap-2.5">
-          <div class="space-y-2.5">
-            ${renderReadOnlyMeta('Date du document', dateDisplay, true)}
-            ${renderReadOnlyMeta('Lieu', placeVal)}
-            ${renderReadOnlyMeta('Source', sourcesVal)}
-          </div>
-          <div class="flex justify-end pt-1">
-            <button type="button" onclick="event.stopPropagation(); openEnquetePhotoIndicationsPage('${person.id}', true, '${key}')" class="text-[12.5px] font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline cursor-pointer select-none">
-              Ouvrir la fiche complète ›
-            </button>
-          </div>
+    <div class="enquete-body-unified">
+      <!-- CARTE 1 : DOCUMENT + DATE + LIEU + SOURCE -->
+      <div class="enquete-unified-card">
+        <div class="enquete-top-summary-grid is-full-doc">
+          ${docPreviewHtml}
+        </div>
+        <div class="enquete-readonly-meta-list">
+          ${renderReadOnlyMeta('Date du document', dateDisplay, true)}
+          ${renderReadOnlyMeta('Lieu', placeVal)}
+          ${renderReadOnlyMeta('Source', sourcesVal)}
         </div>
       </div>
 
-      <!-- 2. BARRE DÉPLIABLE : DÉTAILS À VÉRIFIER (Père, Mère, Cercle FAN chacun avec sa flèche) -->
-      <div class="enquete-accordion-group">
-        <div id="enq-acc-row-${key}-details" class="enquete-accordion-row ${isDetailsOpen ? 'is-open' : ''}">
-          <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'details')" class="enquete-accordion-header">
-            <span class="text-[13.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">Détails à vérifier</span>
+      <!-- CARTE 2 : OUVRIR LA FICHE COMPLÈTE TOUT SEUL -->
+      <div class="enquete-unified-card">
+        <div class="enquete-readonly-meta enquete-readonly-meta-solo">
+          <button type="button" onclick="event.stopPropagation(); openEnquetePhotoIndicationsPage('${person.id}', true, '${key}')" class="w-full flex items-center justify-between text-[13px] font-medium text-[#0088FF] dark:text-[#0091FF] cursor-pointer select-none">
+            <span>Ouvrir la fiche complète</span>
             ${chevronSvg}
           </button>
-          <div id="enq-acc-body-${key}-details" class="enquete-smooth-bar ${isDetailsOpen ? 'is-open' : ''}">
-            <div class="enquete-smooth-bar-inner">
-              <div class="px-3.5 pb-3 pt-0.5 space-y-0.5">
+        </div>
+      </div>
 
-                <!-- SOUS-BARRE : PÈRE -->
-                <div id="enq-acc-row-${key}-father" class="enquete-photo-sub-row ${isFatherOpen ? 'is-open' : ''}">
-                  <div class="enquete-photo-sub-header-wrap">
-                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'father')" class="enquete-photo-sub-header">
-                      <span class="enquete-photo-sub-title">Père</span>
-                      ${chevronSvg}
-                    </button>
-                  </div>
-                  <div id="enq-acc-body-${key}-father" class="enquete-smooth-bar ${isFatherOpen ? 'is-open' : ''}">
-                    <div class="enquete-smooth-bar-inner">
-                      <div class="enquete-photo-sub-content space-y-2">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(fLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(fFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(fBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(fAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(fBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(fResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
-                          <button type="button" role="switch" aria-checked="${fAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'father', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-                            <span>Décédé</span>
-                            <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-                              <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-                            </span>
-                          </button>
-                          <input type="text" value="${escapeEnqueteAttr(fDeathDate)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(fDeathPlace)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+      <!-- CARTE 3 : DÉTAILS À VÉRIFIER + CONCLUSION + SUPPRIMER (À GAUCHE) -->
+      <div class="enquete-unified-card">
+        <div class="enquete-accordion-group">
+          <div id="enq-acc-row-${key}-details" class="enquete-accordion-row ${isDetailsOpen ? 'is-open' : ''}">
+            <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'details')" class="enquete-accordion-header">
+              <span class="flex items-center gap-2 text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">${renderStatusGlyph(detailsDone, 'details')}<span>Détails à vérifier</span></span>
+              ${chevronSvg}
+            </button>
+            <div id="enq-acc-body-${key}-details" class="enquete-smooth-bar ${isDetailsOpen ? 'is-open' : ''}">
+              <div class="enquete-smooth-bar-inner">
+                <div class="px-3.5 pb-3 pt-0.5 space-y-0.5">
 
-                <!-- SOUS-BARRE : MÈRE -->
-                <div id="enq-acc-row-${key}-mother" class="enquete-photo-sub-row ${isMotherOpen ? 'is-open' : ''}">
-                  <div class="enquete-photo-sub-header-wrap">
-                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'mother')" class="enquete-photo-sub-header">
-                      <span class="enquete-photo-sub-title">Mère</span>
-                      ${chevronSvg}
-                    </button>
-                  </div>
-                  <div id="enq-acc-body-${key}-mother" class="enquete-smooth-bar ${isMotherOpen ? 'is-open' : ''}">
-                    <div class="enquete-smooth-bar-inner">
-                      <div class="enquete-photo-sub-content space-y-2">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(mLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(mFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(mBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(mAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                          <input type="text" value="${escapeEnqueteAttr(mBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(mResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
-                          <button type="button" role="switch" aria-checked="${mAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'mother', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
-                            <span>Décédée</span>
-                            <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${mAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-                              <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${mAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-                            </span>
-                          </button>
-                          <input type="text" value="${escapeEnqueteAttr(mDeathDate)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
-                          <input type="text" value="${escapeEnqueteAttr(mDeathPlace)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- SOUS-BARRE : CERCLE FAN (+ masqué tant que fermé, placé à gauche de la flèche une fois ouvert) -->
-                <div id="enq-acc-row-${key}-fan" class="enquete-photo-sub-row ${isFanOpen ? 'is-open' : ''}">
-                  <div class="enquete-photo-sub-header-wrap">
-                    <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'fan')" class="enquete-photo-sub-header">
-                      <span class="enquete-photo-sub-title">Cercle FAN${fanMembers.length > 0 ? ` (${fanMembers.length})` : ''}</span>
-                      <span class="inline-flex items-center gap-1.5 shrink-0">
-                        ${locked ? '' : `
-                        <span role="button" tabindex="0" onclick="event.stopPropagation(); enqueteInlineAccordions['${dKey}::details']=true; enqueteInlineAccordions['${dKey}::fan']=true; addEnqueteFanMember(event, '${key}')" title="Ajouter une personne au Cercle FAN" aria-label="Ajouter au Cercle FAN" class="enquete-liquid-plus-btn enquete-fan-plus-only-open shrink-0">
-                          <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
-                        </span>`}
+                  <!-- SOUS-BARRE : PÈRE -->
+                  <div id="enq-acc-row-${key}-father" class="enquete-photo-sub-row ${isFatherOpen ? 'is-open' : ''}">
+                    <div class="enquete-photo-sub-header-wrap">
+                      <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'father')" class="enquete-photo-sub-header">
+                        <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(fatherDone, 'father')}<span>Père</span></span>
                         ${chevronSvg}
-                      </span>
-                    </button>
-                  </div>
-                  <div id="enq-acc-body-${key}-fan" class="enquete-smooth-bar ${isFanOpen ? 'is-open' : ''}">
-                    <div class="enquete-smooth-bar-inner">
-                      <div class="enquete-photo-sub-content space-y-2">
-                        ${fanRowsHtml ? `<div class="space-y-1.5">${fanRowsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune personne ajoutée au Cercle FAN.</p>`}
-                        <button type="button" role="switch" aria-checked="${fanVerified ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleEnqueteCheckbox('${key}', 'fanVerified', ${!fanVerified})" class="w-full flex items-center justify-between gap-3 pt-1 text-left text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] select-none transition-opacity ${locked ? 'pointer-events-none opacity-55' : 'cursor-pointer'}">
-                          <span>Cercle FAN & filiation vérifiés</span>
-                          <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fanVerified ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-                            <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fanVerified ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-                          </span>
-                        </button>
+                      </button>
+                    </div>
+                    <div id="enq-acc-body-${key}-father" class="enquete-smooth-bar ${isFatherOpen ? 'is-open' : ''}">
+                      <div class="enquete-smooth-bar-inner">
+                        <div class="enquete-photo-sub-content space-y-2">
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(fLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(fFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(fBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(fAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(fBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(fResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
+                            <button type="button" role="switch" aria-checked="${fAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'father', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
+                              <span>Décédé</span>
+                              <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                                <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                              </span>
+                            </button>
+                            <input type="text" value="${escapeEnqueteAttr(fDeathDate)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(fDeathPlace)}" ${fDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'fatherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${fDeathLockCls}" />
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
-                </div>
 
+                  <!-- SOUS-BARRE : MÈRE -->
+                  <div id="enq-acc-row-${key}-mother" class="enquete-photo-sub-row ${isMotherOpen ? 'is-open' : ''}">
+                    <div class="enquete-photo-sub-header-wrap">
+                      <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'mother')" class="enquete-photo-sub-header">
+                        <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(motherDone, 'mother')}<span>Mère</span></span>
+                        ${chevronSvg}
+                      </button>
+                    </div>
+                    <div id="enq-acc-body-${key}-mother" class="enquete-smooth-bar ${isMotherOpen ? 'is-open' : ''}">
+                      <div class="enquete-smooth-bar-inner">
+                        <div class="enquete-photo-sub-content space-y-2">
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(mLastName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherLastName', this.value)" placeholder="Nom" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(mFirstName)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherFirstName', this.value)" placeholder="Prénoms" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(mBirthDate)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthDate', this.value)" placeholder="Date de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(mAge)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherAge', this.value)" placeholder="Âge" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <input type="text" value="${escapeEnqueteAttr(mBirthPlace)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherBirthPlace', this.value)" placeholder="Lieu de naissance" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(mResidence)}" ${inputLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherResidence', this.value)" placeholder="Domicile" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${inputLockCls}" />
+                          </div>
+                          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 items-center">
+                            <button type="button" role="switch" aria-checked="${mAliveChoice === 'deceased' ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleParentDeceased(event, '${key}', 'mother', true)" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors select-none ${btnLockCls}">
+                              <span>Décédée</span>
+                              <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${mAliveChoice === 'deceased' ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                                <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${mAliveChoice === 'deceased' ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                              </span>
+                            </button>
+                            <input type="text" value="${escapeEnqueteAttr(mDeathDate)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathDate', this.value)" placeholder="Date du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
+                            <input type="text" value="${escapeEnqueteAttr(mDeathPlace)}" ${mDeathLockAttrs} oninput="updateEnqueteExtractionField('${key}', 'motherDeathPlace', this.value)" placeholder="Lieu du décès" class="w-full px-2.5 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none ${mDeathLockCls}" />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- SOUS-BARRE : CERCLE FAN (+ masqué tant que fermé, placé à gauche de la flèche une fois ouvert) -->
+                  <div id="enq-acc-row-${key}-fan" class="enquete-photo-sub-row ${isFanOpen ? 'is-open' : ''}">
+                    <div class="enquete-photo-sub-header-wrap">
+                      <button type="button" onclick="toggleEnqueteInlineAccordion(event, '${key}', 'fan')" class="enquete-photo-sub-header">
+                        <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(fanDone, 'fan')}<span>Cercle FAN${fanMembers.length > 0 ? ` (${fanMembers.length})` : ''}</span></span>
+                        <span class="inline-flex items-center gap-1.5 shrink-0">
+                          ${locked ? '' : `
+                          <span role="button" tabindex="0" onclick="event.stopPropagation(); enqueteInlineAccordions['${dKey}::details']=true; enqueteInlineAccordions['${dKey}::fan']=true; addEnqueteFanMember(event, '${key}')" title="Ajouter une personne au Cercle FAN" aria-label="Ajouter au Cercle FAN" class="enquete-liquid-plus-btn enquete-fan-plus-only-open shrink-0">
+                            <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+                          </span>`}
+                          ${chevronSvg}
+                        </span>
+                      </button>
+                    </div>
+                    <div id="enq-acc-body-${key}-fan" class="enquete-smooth-bar ${isFanOpen ? 'is-open' : ''}">
+                      <div class="enquete-smooth-bar-inner">
+                        <div class="enquete-photo-sub-content space-y-2">
+                          ${fanRowsHtml ? `<div class="space-y-1.5">${fanRowsHtml}</div>` : `<p class="text-[12px] text-[#86868B] dark:text-[#98989D]">Aucune personne ajoutée au Cercle FAN.</p>`}
+                          <button type="button" role="switch" aria-checked="${fanVerified ? 'true' : 'false'}" ${btnLockAttrs} onclick="toggleEnqueteCheckbox('${key}', 'fanVerified', ${!fanVerified})" class="w-full flex items-center justify-between gap-3 pt-1 text-left text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] select-none transition-opacity ${locked ? 'pointer-events-none opacity-55' : 'cursor-pointer'}">
+                            <span>Cercle FAN & filiation vérifiés</span>
+                            <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${fanVerified ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+                              <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${fanVerified ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 3. BLOC CONCLUSION (VERDICT GPS) -->
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <label for="enquete-gps-text-${key}" class="text-[12px] font-medium text-[#86868B] dark:text-[#98989D]">Conclusion</label>
-          ${locked ? '' : `
-          <button type="button" onclick="generateEnqueteGpsDraft(event, '${key}')" class="text-[12px] font-medium text-[#007AFF] dark:text-[#0A84FF] hover:underline cursor-pointer select-none">
-            Générer
-          </button>`}
+        <div class="enquete-conclusion-block">
+          <div class="enquete-conclusion-header-row">
+            <label for="enquete-gps-text-${key}" class="flex items-center gap-2 text-[13px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] mb-0">${renderStatusGlyph(conclusionDone, 'conclusion')}<span>Conclusion</span></label>
+            ${locked ? '' : `
+            <button type="button" onclick="generateEnqueteGpsDraft(event, '${key}')" class="text-[12.5px] font-medium text-[#0088FF] dark:text-[#0091FF] hover:underline cursor-pointer select-none">
+              Générer
+            </button>`}
+          </div>
+          <div class="enquete-conclusion-body">
+            <textarea id="enquete-gps-text-${key}" rows="2" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" placeholder="Conclusion de preuve GPS..." class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] leading-relaxed focus:outline-none ${inputLockCls}">${escapeEnqueteAttr(gpsVerdict)}</textarea>
+          </div>
         </div>
-        <textarea id="enquete-gps-text-${key}" rows="3" ${inputLockAttrs} oninput="updateEnqueteField('${key}', 'gpsVerdict', this.value)" placeholder="Conclusion de preuve GPS..." class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[13px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] leading-relaxed focus:outline-none ${inputLockCls}">${escapeEnqueteAttr(gpsVerdict)}</textarea>
       </div>
 
-      <!-- 4. BARRE D'ACTIONS : SUPPRIMER (ROUGE À GAUCHE) · ENREGISTRER (BLEU À DROITE) -->
       ${locked ? '' : `
-      <div class="pt-1 space-y-2">
-        <p id="enquete-missing-hint-${key}" class="text-[11.5px] font-medium ${gates.allPassed ? 'text-[#248A3D] dark:text-[#30D158]' : 'text-[#86868B] dark:text-[#98989D]'}">
-          ${gates.allPassed ? 'Prêt à enregistrer dans l’Arbre Officiel.' : `À compléter : ${gates.missing.join(' · ')}`}
-        </p>
-        <div class="flex items-center justify-between gap-3">
-          <button type="button" onclick="discardEnqueteDraft(event, '${key}')" class="enquete-destructive-btn">
-            Supprimer
-          </button>
-          <button type="button" id="enquete-promote-btn-${key}" onclick="promoteEnqueteDraft(event, '${key}')" ${gates.allPassed ? '' : 'disabled'} class="enquete-primary-cta ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}">
-            <span>Enregistrer</span>
-          </button>
-        </div>
+      <div class="enquete-bottom-actions">
+        <button type="button" onclick="discardEnqueteDraft(event, '${key}')" class="enquete-destructive-btn">
+          Supprimer
+        </button>
       </div>
       `}
     </div>
   `;
+  if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
   renderEnqueteDotPopover(person, key);
   if (window.lucide) lucide.createIcons();
 }
@@ -15580,25 +17940,40 @@ function selectEnquetePreviewDoc(event, key, idx) {
   renderEnqueteBody(p, key);
 }
 
-function refreshEnqueteValidationBar(person, key) {
+function refreshEnqueteStatusGlyphs(person, key) {
   if (!person) return;
   const ev = getEnqueteWorkingEvent(person, key);
-  const gates = evaluateEnqueteGates(person, key, ev);
+  const ext = (ev && ev.extraction) ? ev.extraction : {};
+  const fatherDone = !!((ext.fatherLastName || '').trim() && (ext.fatherFirstName || '').trim());
+  const motherDone = !!((ext.motherLastName || '').trim() && (ext.motherFirstName || '').trim());
+  const fanDone = !!(ev && ev.fanVerified);
+  const detailsDone = !!(fatherDone && motherDone && fanDone);
+  const conclusionDone = !!(ev && ev.gpsVerdict && String(ev.gpsVerdict).trim().length >= 20);
+
+  const states = {
+    father: fatherDone,
+    mother: motherDone,
+    fan: fanDone,
+    details: detailsDone,
+    conclusion: conclusionDone
+  };
+  Object.keys(states).forEach(suffix => {
+    const el = document.getElementById(`enquete-status-glyph-${key}-${suffix}`);
+    if (!el) return;
+    const done = states[suffix];
+    el.className = `enquete-sec-status-ico ${done ? 'is-done' : 'is-pending'}`;
+    el.title = done ? 'Renseigné' : 'À faire';
+    el.innerHTML = done
+      ? '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg>';
+  });
+}
+
+function refreshEnqueteValidationBar(person, key) {
+  if (!person) return;
+  refreshEnqueteStatusGlyphs(person, key);
   renderEnqueteDotPopover(person, key);
-
-  const hintEl = document.getElementById(`enquete-missing-hint-${key}`);
-  if (hintEl) {
-    hintEl.className = `text-[11.5px] font-medium ${gates.allPassed ? 'text-[#248A3D] dark:text-[#30D158]' : 'text-[#86868B] dark:text-[#98989D]'}`;
-    hintEl.textContent = gates.allPassed
-      ? 'Prêt à enregistrer dans l’Arbre Officiel.'
-      : `À compléter : ${gates.missing.join(' · ')}`;
-  }
-
-  const btn = document.getElementById(`enquete-promote-btn-${key}`);
-  if (btn) {
-    btn.disabled = !gates.allPassed;
-    btn.className = `enquete-primary-cta ${gates.allPassed ? 'bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-105 text-white shadow-sm cursor-pointer' : 'bg-black/[0.07] dark:bg-white/[0.10] text-[#86868B] cursor-not-allowed'}`;
-  }
+  if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
 }
 
 function toggleEnqueteNegSection(event, key) {
@@ -15767,6 +18142,7 @@ function updateEnqueteFanMember(key, idx, field, value, rerender = false) {
   draft.fanMembers[idx][field] = value;
   saveEnqueteDraftsToStorage();
   if (rerender) renderEnqueteBody(p, key);
+  refreshEnqueteValidationBar(p, key);
 }
 
 function removeEnqueteFanMember(event, key, idx) {
@@ -15778,6 +18154,7 @@ function removeEnqueteFanMember(event, key, idx) {
   draft.fanMembers.splice(idx, 1);
   saveEnqueteDraftsToStorage();
   renderEnqueteBody(p, key);
+  refreshEnqueteValidationBar(p, key);
 }
 
 function generateEnqueteGpsDraft(event, key) {
@@ -15841,7 +18218,11 @@ async function promoteEnqueteDraft(event, key) {
   officialEv.noNegativeSearchesConfirmed = !!draft.noNegativeSearchesConfirmed;
   officialEv.gpsVerdict = draft.gpsVerdict;
   officialEv.proof = 'DIRECT';
+  officialEv.verificationLevel = 'VERIFIED';
   officialEv.promotedAt = new Date().toISOString();
+  p.dataOrigin = 'VERIFIED';
+  p.gpsVerified = true;
+  if (typeof assignVerifiedPersonIdIfMissing === 'function') assignVerifiedPersonIdIfMissing(p);
 
   // 2. Préparer la source officielle & tracer chaque apparition confirmée à 100 %
   if (!Array.isArray(db.sources)) db.sources = [];
@@ -16497,6 +18878,7 @@ function updateEnqueteExtractionField(key, field, value) {
   draft.extraction[field] = value;
   saveEnqueteDraftsToStorage();
   updateEnqueteDots(p);
+  refreshEnqueteValidationBar(p, key);
 }
 
 function closeEnquetePill() {
@@ -16554,7 +18936,8 @@ function selectPersonForSearch(personId) {
 
   if (photoPage) photoPage.classList.add('hidden');
   if (confirmPage) confirmPage.classList.add('hidden');
-  if (initialView) initialView.classList.remove('hidden');
+  const vs = document.getElementById('view-search');
+  if (vs) vs.classList.remove('hidden');
   const sheetMainView = document.getElementById('enquete-sheet-main-view');
   if (sheetMainView) sheetMainView.classList.remove('hidden');
   const sheetScroll = document.getElementById('enquete-sheet-scroll');
@@ -16591,11 +18974,15 @@ function selectPersonForSearch(personId) {
 
   // Mettre à jour l'identité : Nom Prénom, Surnom
   const nameEl = document.getElementById('search-selected-person-name');
+  const headerTitleEl = document.getElementById('enquete-sheet-header-title');
   const nicknameEl = document.getElementById('search-selected-person-nickname');
-  const badgeEl = document.getElementById('search-selected-person-badge');
+  const fullNameStr = `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim();
 
   if (nameEl) {
-    nameEl.textContent = `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim();
+    nameEl.textContent = fullNameStr;
+  }
+  if (headerTitleEl) {
+    headerTitleEl.textContent = fullNameStr;
   }
   if (nicknameEl) {
     const nick = (p.nickname || p.surnom || '').trim();
@@ -16606,9 +18993,6 @@ function selectPersonForSearch(personId) {
       nicknameEl.textContent = '';
       nicknameEl.classList.add('hidden');
     }
-  }
-  if (badgeEl) {
-    badgeEl.textContent = sosa ? `Sosa ${sosa}` : 'Individu hors ligne directe';
   }
 
   // Initialiser les 4 pills (Naissance, Mariage, Décès, Autre) et leurs points de couleur
@@ -16633,13 +19017,43 @@ function updateEnqueteSheetBackBtn() {
   // En mode full-page Apple Health (push droite -> gauche), le bouton Retour < est toujours visible en haut à gauche
   if (backBtn) backBtn.classList.remove('hidden');
   if (closeBtn) closeBtn.classList.add('hidden');
-  if (saveBtn) saveBtn.classList.toggle('hidden', !isPhotoVisible);
+  if (!saveBtn) return;
+
+  if (isPhotoVisible) {
+    saveBtn.classList.remove('hidden', 'is-disabled');
+    saveBtn.disabled = false;
+    return;
+  }
+
+  const p = (typeof db !== 'undefined' && db.people) ? db.people.find(x => x.id === selectedSearchPersonId) : null;
+  const key = (typeof activeEnquetePill !== 'undefined') ? activeEnquetePill : null;
+  if (p && key && !isEnquetePillLocked(p, key)) {
+    const ev = getEnqueteWorkingEvent(p, key);
+    const hasDoc = !!(ev && ev.sourceFiles && ev.sourceFiles.length > 0);
+    const hasManual = !!(typeof enqueteManualModeKeys !== 'undefined' && enqueteManualModeKeys[getEnqueteDraftKey(p.id, key)]) || hasEnqueteDraft(p, key);
+    if (hasDoc || hasManual) {
+      const gates = evaluateEnqueteGates(p, key, ev);
+      saveBtn.classList.remove('hidden');
+      saveBtn.disabled = !gates.allPassed;
+      saveBtn.classList.toggle('is-disabled', !gates.allPassed);
+      return;
+    }
+  }
+  saveBtn.classList.add('hidden');
 }
 
 function handleEnqueteSheetSave(event) {
   if (event && event.stopPropagation) event.stopPropagation();
-  const key = currentPhotoPageActKey || activeEnquetePill || 'birth';
-  returnFromExtractionToEnquete(event, key);
+  const photoPage = document.getElementById('search-person-photo-indications-page');
+  const isPhotoVisible = !!(photoPage && !photoPage.classList.contains('hidden'));
+  if (isPhotoVisible) {
+    const key = currentPhotoPageActKey || activeEnquetePill || 'birth';
+    returnFromExtractionToEnquete(event, key);
+    return;
+  }
+  if (typeof activeEnquetePill !== 'undefined' && activeEnquetePill) {
+    promoteEnqueteDraft(event, activeEnquetePill);
+  }
 }
 
 function handleEnqueteSheetBack(event) {
@@ -16686,10 +19100,16 @@ function handleEnqueteSheetBack(event) {
       delete enquetePromptStepKeys[dKey];
       closeEnquetePill();
       updateEnqueteSheetBackBtn();
+      if (document.documentElement && document.documentElement.classList.contains('enquete-split-fiche')) {
+        closeEnqueteSheet();
+      }
       return;
     }
     closeEnquetePill();
     updateEnqueteSheetBackBtn();
+    if (document.documentElement && document.documentElement.classList.contains('enquete-split-fiche')) {
+      closeEnqueteSheet();
+    }
     return;
   }
 
@@ -16705,16 +19125,22 @@ function closeEnqueteSheet(event) {
   window._enqueteReturnPrevView = null;
 
   if (returnFichePid) {
-    // La Fiche est déjà ouverte et immobile juste en dessous (z-index 90) :
-    // on laisse simplement Enquête (z-index 92) glisser vers la droite sans aucun soubresaut !
+    // La Fiche est déjà ouverte juste en dessous : on la rafraîchit et on referme Enquête sans quitter Fiche
     if (typeof renderPersonFiche === 'function' && activeFichePersonId === returnFichePid) {
       renderPersonFiche();
+    } else if (typeof openPersonFiche === 'function') {
+      openPersonFiche(returnFichePid, false);
     }
     returnToSearchHome();
     if (returnPrevView && returnPrevView !== 'search' && typeof switchView === 'function') {
       setTimeout(() => {
-        switchView(returnPrevView);
-      }, 420);
+        window._keepFicheOnSwitch = true;
+        try {
+          switchView(returnPrevView, false);
+        } finally {
+          window._keepFicheOnSwitch = false;
+        }
+      }, 360);
     }
     return;
   }
@@ -16727,8 +19153,11 @@ function closeEnqueteSheet(event) {
 
   returnToSearchHome();
 
+  if (typeof switchView === 'function') {
+    switchView('dashboard', false);
+  }
   if (!isRestoringNavState && typeof pushNavState === 'function') {
-    pushNavState({ view: 'search', searchStep: 'home', searchPersonId: null, enquetePill: null });
+    pushNavState({ view: 'dashboard', searchStep: 'home', searchPersonId: null, enquetePill: null });
   }
 }
 
@@ -16884,7 +19313,9 @@ if (document.readyState === 'loading') {
 function returnToSearchHome() {
   if (document.documentElement) {
     document.documentElement.classList.add('desktop-at-root');
+    document.documentElement.classList.remove('enquete-split-fiche');
   }
+  if (typeof syncFicheActiveItemState === 'function') syncFicheActiveItemState(null);
   closeEnquetePill();
   const initialView = document.getElementById('search-initial-view');
   const nextPage = document.getElementById('search-person-page-next');
@@ -16911,7 +19342,12 @@ function returnToSearchHome() {
   }
   if (photoPage) photoPage.classList.add('hidden');
   if (confirmPage) confirmPage.classList.add('hidden');
-  if (initialView) initialView.classList.remove('hidden');
+  setTimeout(() => {
+    if (nextPage && !nextPage.classList.contains('is-open')) {
+      const vs = document.getElementById('view-search');
+      if (vs) vs.classList.add('hidden');
+    }
+  }, 360);
 
   updateSearchToolbarTitle('');
   closeActiveMorphDropdown();
@@ -17350,6 +19786,7 @@ function updatePhotoIndicationsField(actKey, field, value) {
   draft.extraction[field] = value;
   saveEnqueteDraftsToStorage();
   updateEnqueteDots(p);
+  refreshEnqueteValidationBar(p, key);
 }
 
 let photoPageAiPanelOpen = {}; // { [personId::key]: boolean }
@@ -17709,13 +20146,34 @@ async function autocompleteEnquetePlace(event, actKey) {
   }
 }
 
+function formatEnqueteDateLiveInput(el) {
+  if (!el) return '';
+  const digits = String(el.value || '').replace(/\D/g, '').slice(0, 8);
+  let out = digits;
+  if (digits.length > 4) {
+    out = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+  } else if (digits.length > 2) {
+    out = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  }
+  if (el.value !== out) el.value = out;
+  return out;
+}
+
+function formatEnqueteTimeLiveInput(el) {
+  if (!el) return '';
+  const digits = String(el.value || '').replace(/\D/g, '').slice(0, 4);
+  const out = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+  if (el.value !== out) el.value = out;
+  return out;
+}
+
 function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', infoTooltipHtml = '', isLocked = false, uncertainSet = null) {
   const lockAttrs = isLocked ? 'disabled readonly tabindex="-1"' : '';
   const lockInputCls = isLocked ? 'opacity-40 select-none pointer-events-none cursor-default' : '';
   const lockLabelCls = isLocked ? 'opacity-40 select-none' : '';
   const isDateField = ENQUETE_DATE_FIELDS.has(field);
-  const isLastNameField = ENQUETE_LASTNAME_FIELDS.has(field);
-  const effPlaceholder = placeholder || (isDateField ? 'JJ/MM/AAAA' : '');
+  const isTimeField = field === 'eventTime';
+  const effPlaceholder = placeholder || (isDateField ? 'JJ/MM/AAAA' : (isTimeField ? 'HH:MM' : 'Non renseigné'));
   const phAttr = effPlaceholder ? `placeholder="${escapeEnqueteAttr(effPlaceholder)}"` : '';
   const effUncertainSet = uncertainSet || activePhotoUncertainSet;
   const isUncertain = !!(effUncertainSet && effUncertainSet.has(field));
@@ -17723,12 +20181,87 @@ function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', in
     ? `<span id="enquete-uncertain-dot-${actKey}-${field}" class="enquete-uncertain-dot" title="Lecture incertaine ou illisible par l'IA — à vérifier sur le document"></span>`
     : '';
   const displayVal = value ? normalizeEnqueteFieldValue(field, value) : '';
+  const isLastNameField = ENQUETE_LASTNAME_FIELDS.has(field);
   const extraInputCls = isLastNameField ? 'uppercase' : '';
   const fieldSafe = escapeEnqueteAttr(field);
+
+  const renderSelectRow = (optionsList, currentVal) => {
+    const curNorm = String(currentVal || '').trim();
+    const hasMatch = !curNorm || optionsList.some(o => o.value === curNorm || (o.aliases && o.aliases.includes(curNorm)));
+    const effectiveOptions = hasMatch
+      ? optionsList
+      : [...optionsList, { value: curNorm, label: curNorm }];
+    return `
+      <div data-enquete-field-wrap="${fieldSafe}" class="enquete-photo-row ${isUncertain ? 'is-uncertain' : ''}">
+        <label class="enquete-photo-row-label ${lockLabelCls}">${uncertainDotHtml}<span>${label}</span>${infoTooltipHtml}</label>
+        <select data-enquete-field="${fieldSafe}" ${isLocked ? 'disabled' : ''}
+                onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)"
+                onchange="updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value)"
+                class="enquete-photo-row-select ${lockInputCls}">
+          ${effectiveOptions.map(opt => {
+            const isSel = opt.value === curNorm || (opt.aliases && opt.aliases.includes(curNorm));
+            return `<option value="${escapeEnqueteAttr(opt.value)}" ${isSel ? 'selected' : ''}>${escapeEnqueteAttr(opt.label)}</option>`;
+          }).join('')}
+        </select>
+      </div>
+    `;
+  };
+
+  if (field === 'subjectGender') {
+    return renderSelectRow([
+      { value: '', label: '—' },
+      { value: 'Masculin', label: 'Masculin', aliases: ['M', 'm', 'Homme'] },
+      { value: 'Féminin', label: 'Féminin', aliases: ['F', 'f', 'Femme'] }
+    ], displayVal);
+  }
+
+  if (field === 'filiationStatus') {
+    return renderSelectRow([
+      { value: '', label: 'Non renseigné' },
+      { value: 'Légitime', label: 'Légitime' },
+      { value: 'Naturel (non reconnu)', label: 'Naturel (non reconnu)', aliases: ['Naturel'] },
+      { value: 'Naturel reconnu (père)', label: 'Naturel reconnu (père)' },
+      { value: 'Naturel reconnu (mère)', label: 'Naturel reconnu (mère)' },
+      { value: 'Naturel reconnu (les deux parents)', label: 'Naturel reconnu (les deux parents)' },
+      { value: 'Légitimé par mariage subséquent', label: 'Légitimé par mariage subséquent' },
+      { value: 'Enfant trouvé / Abandonné', label: 'Enfant trouvé / Abandonné' },
+      { value: 'Adopté', label: 'Adopté' }
+    ], displayVal);
+  }
+
+  if (/Relation$/i.test(field)) {
+    return renderSelectRow([
+      { value: '', label: 'Non renseigné' },
+      { value: 'Père', label: 'Père' },
+      { value: 'Mère', label: 'Mère' },
+      { value: 'Époux / Épouse', label: 'Époux / Épouse', aliases: ['Conjoint', 'Époux', 'Épouse'] },
+      { value: 'Enfant', label: 'Enfant', aliases: ['Fils', 'Fille'] },
+      { value: 'Frère / Sœur', label: 'Frère / Sœur', aliases: ['Frère', 'Sœur'] },
+      { value: 'Grand-parent', label: 'Grand-parent', aliases: ['Grand-père', 'Grand-mère'] },
+      { value: 'Oncle / Tante', label: 'Oncle / Tante', aliases: ['Oncle', 'Tante'] },
+      { value: 'Cousin(e)', label: 'Cousin(e)', aliases: ['Cousin', 'Cousine'] },
+      { value: 'Beau-parent / Beau-frère / Belle-sœur', label: 'Beau-parent / Beau-frère / Belle-sœur' },
+      { value: 'Parrain', label: 'Parrain' },
+      { value: 'Marraine', label: 'Marraine' },
+      { value: 'Voisin(e)', label: 'Voisin(e)', aliases: ['Voisin', 'Voisine'] },
+      { value: 'Ami(e)', label: 'Ami(e)', aliases: ['Ami', 'Amie'] },
+      { value: 'Collègue / Confrère', label: 'Collègue / Confrère' },
+      { value: 'Officier / Maire / Curé / Notaire', label: 'Officier / Maire / Curé / Notaire' },
+      { value: 'Sage-femme / Médecin', label: 'Sage-femme / Médecin' },
+      { value: 'Témoin sans lien indiqué', label: 'Témoin sans lien indiqué', aliases: ['Témoin', 'Aucun lien indiqué'] },
+      { value: 'Autre', label: 'Autre' }
+    ], displayVal);
+  }
+
+  const liveFmtCall = isDateField
+    ? `formatEnqueteDateLiveInput(this);`
+    : (isTimeField ? `formatEnqueteTimeLiveInput(this);` : '');
+  const inputModeAttr = (isDateField || isTimeField) ? 'inputmode="numeric"' : '';
+
   return `
-    <div data-enquete-field-wrap="${fieldSafe}">
-      <label class="flex items-center gap-1.5 text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1 whitespace-nowrap truncate ${lockLabelCls}">${uncertainDotHtml}<span class="truncate">${label}</span>${infoTooltipHtml}</label>
-      <input type="text" data-enquete-field="${fieldSafe}" value="${escapeEnqueteAttr(displayVal)}" ${phAttr} ${lockAttrs} spellcheck="false" onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" onclick="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" oninput="updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value)" onblur="formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this)" class="w-full px-3 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] border ${isUncertain ? 'border-[#FF3B30]/45 dark:border-[#FF453A]/50' : 'border-black/[0.05] dark:border-white/[0.08]'} text-[12.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none focus:border-[#007AFF]/50 dark:focus:border-[#0A84FF]/60 transition-colors ${extraInputCls} ${lockInputCls}" />
+    <div data-enquete-field-wrap="${fieldSafe}" class="enquete-photo-row ${isUncertain ? 'is-uncertain' : ''}">
+      <label class="enquete-photo-row-label ${lockLabelCls}">${uncertainDotHtml}<span>${label}</span>${infoTooltipHtml}</label>
+      <input type="text" data-enquete-field="${fieldSafe}" value="${escapeEnqueteAttr(displayVal)}" ${phAttr} ${inputModeAttr} ${lockAttrs} spellcheck="false" onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" onclick="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" oninput="${liveFmtCall} updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value)" onblur="formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this)" class="enquete-photo-row-input ${extraInputCls} ${lockInputCls}" />
     </div>
   `;
 }
@@ -17752,6 +20285,7 @@ function toggleParentDeceased(event, actKey, prefix, isInlinePanel = false) {
   if (isInlinePanel) {
     renderEnqueteBody(p, actKey);
     updateEnqueteDots(p);
+    refreshEnqueteValidationBar(p, actKey);
   } else {
     openEnquetePhotoIndicationsPage(p.id, false, actKey, true);
   }
@@ -19431,8 +21965,8 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           </div>
           <div class="flex items-center justify-end">${placeCompleteBtnHtml}</div>
           <div class="enquete-photo-sub-group pt-1">
-            ${renderPhotoSubSection('groom', groomLbl ? `Époux · ${groomLbl}` : 'Époux / Conjoint 1', groomSubHtml, '', groomUncertain)}
-            ${renderPhotoSubSection('bride', brideLbl ? `Épouse · ${brideLbl}` : 'Épouse / Conjoint 2', brideSubHtml, '', brideUncertain)}
+            ${renderPhotoSubSection('groom', groomLbl ? `Époux · ${groomLbl}` : 'Époux / Conjoint 1', groomSubHtml, '', groomUncertain, !!(ext.groomLastName || ext.groomFirstName))}
+            ${renderPhotoSubSection('bride', brideLbl ? `Épouse · ${brideLbl}` : 'Épouse / Conjoint 2', brideSubHtml, '', brideUncertain, !!(ext.brideLastName || ext.brideFirstName))}
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-2 border-t border-black/[0.05] dark:border-white/[0.06]">
@@ -19624,7 +22158,11 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const hasW4 = hasVal(ext.witness4Name, ext.witness4FirstName) || isBlockOpen('witness4');
 
     const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
-    const renderPhotoSection = (secNum, title, bodyHtml, hasUncertain = false) => {
+    const renderStatusGlyph = (isDone) => isDone
+      ? `<span class="enquete-sec-status-ico is-done" aria-hidden="true" title="Renseigné"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg></span>`
+      : `<span class="enquete-sec-status-ico is-pending" aria-hidden="true" title="À faire"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg></span>`;
+
+    const renderPhotoSection = (secNum, title, bodyHtml, hasUncertain = false, isDone = false) => {
       const secId = `${p.id}::${key}::sec${secNum}`;
       const isOpen = !!photoPageOpenSections[secId];
       const dotHtml = hasUncertain
@@ -19633,7 +22171,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       return `
         <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
           <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${secNum}')" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-            <span class="enquete-photo-sec-title flex items-center gap-2">${dotHtml}<span>${title}</span></span>
+            <span class="enquete-photo-sec-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
             ${chevronSvg}
           </button>
           <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
@@ -19647,7 +22185,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       `;
     };
 
-    function renderPhotoSubSection(subKey, title, bodyHtml, rightActionHtml = '', hasUncertain = false) {
+    function renderPhotoSubSection(subKey, title, bodyHtml, rightActionHtml = '', hasUncertain = false, isDone = false) {
       const secId = `${p.id}::${key}::sub-${subKey}`;
       const domKey = `sub-${subKey}`;
       const isOpen = !!photoPageOpenSections[secId];
@@ -19657,12 +22195,12 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
         : '';
       return `
         <div id="enquete-photo-sec-row-${domKey}" class="enquete-photo-sub-row ${isOpen ? 'is-open' : ''}">
-          <div class="enquete-photo-sub-header-wrap">
-            <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-              <span class="enquete-photo-sub-title flex items-center gap-2">${dotHtml}<span>${title}</span></span>
-              ${subChev}
+          <div class="enquete-photo-sub-header-wrap" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')">
+            <button type="button" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
             </button>
             ${rightActionHtml ? `<div class="enquete-photo-sub-action" onclick="event.stopPropagation()">${rightActionHtml}</div>` : ''}
+            <span class="enquete-photo-sub-chev-wrap" aria-hidden="true">${subChev}</span>
           </div>
           <div id="enquete-photo-sec-body-${domKey}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
             <div class="enquete-smooth-bar-inner">
@@ -19795,10 +22333,10 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
 
     const sec3BodyHtml = `
       <div class="enquete-photo-sub-group">
-        ${renderPhotoSubSection('father', key === 'marriage' ? "Père de l'époux" : 'Père', fatherSubHtml, '', fatherUncertain)}
-        ${renderPhotoSubSection('mother', key === 'marriage' ? "Mère de l'époux" : 'Mère', motherSubHtml, '', motherUncertain)}
-        ${brideFatherSubHtml ? renderPhotoSubSection('brideFather', "Père de l'épouse", brideFatherSubHtml, '', brideFatherUncertain) : ''}
-        ${brideMotherSubHtml ? renderPhotoSubSection('brideMother', "Mère de l'épouse", brideMotherSubHtml, '', brideMotherUncertain) : ''}
+        ${renderPhotoSubSection('father', key === 'marriage' ? "Père de l'époux" : 'Père', fatherSubHtml, '', fatherUncertain, !!(fLastName || fFirstName))}
+        ${renderPhotoSubSection('mother', key === 'marriage' ? "Mère de l'époux" : 'Mère', motherSubHtml, '', motherUncertain, !!(mLastName || mFirstName))}
+        ${brideFatherSubHtml ? renderPhotoSubSection('brideFather', "Père de l'épouse", brideFatherSubHtml, '', brideFatherUncertain, !!(ext.brideFatherLastName || ext.brideFatherFirstName)) : ''}
+        ${brideMotherSubHtml ? renderPhotoSubSection('brideMother', "Mère de l'épouse", brideMotherSubHtml, '', brideMotherUncertain, !!(ext.brideMotherLastName || ext.brideMotherFirstName)) : ''}
       </div>
     `;
 
@@ -19934,13 +22472,19 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const sec3Uncertain = fatherUncertain || motherUncertain || brideFatherUncertain || brideMotherUncertain;
     const sec4Uncertain = declarantsUncertain || godparentsUncertain || witnessesUncertain || signaturesUncertain || marginalUncertain;
 
+    const declarantsDone = !!(ext.declarantName || ext.declarantFirstName || ext.officiantName);
+    const godparentsDone = !!(ext.godfatherName || ext.godfatherFirstName || ext.godmotherName || ext.godmotherFirstName);
+    const witnessesDone = !!(ext.witness1Name || ext.witness1FirstName || ext.witness2Name || ext.witness2FirstName);
+    const signaturesDone = !!(ext.signaturesPresent || ext.signaturesList);
+    const marginalDone = !!(ext.marginalMarriageDate || ext.marginalDeathDate || ext.marginalPacsDate || ext.marginalDivorceDate || ext.marginalOther);
+
     const sec4BodyHtml = `
       <div class="enquete-photo-sub-group">
-        ${renderPhotoSubSection('declarants', 'Déclarants & Officier rédacteur', declarantsSubHtml, decl2PlusBtn, declarantsUncertain)}
-        ${renderPhotoSubSection('godparents', 'Parrain & Marraine', godparentsSubHtml, '', godparentsUncertain)}
-        ${renderPhotoSubSection('witnesses', "Témoins de l'acte", witnessesSubHtml, witnessPlusBtn, witnessesUncertain)}
-        ${renderPhotoSubSection('signatures', "Signatures au bas de l'acte", signaturesSubHtml, '', signaturesUncertain)}
-        ${renderPhotoSubSection('marginal', 'Mentions marginales', marginalSubHtml, margAddMenuHtml, marginalUncertain)}
+        ${renderPhotoSubSection('declarants', 'Déclarants & Officier rédacteur', declarantsSubHtml, decl2PlusBtn, declarantsUncertain, declarantsDone)}
+        ${renderPhotoSubSection('godparents', 'Parrain & Marraine', godparentsSubHtml, '', godparentsUncertain, godparentsDone)}
+        ${renderPhotoSubSection('witnesses', "Témoins de l'acte", witnessesSubHtml, witnessPlusBtn, witnessesUncertain, witnessesDone)}
+        ${renderPhotoSubSection('signatures', "Signatures au bas de l'acte", signaturesSubHtml, '', signaturesUncertain, signaturesDone)}
+        ${renderPhotoSubSection('marginal', 'Mentions marginales', marginalSubHtml, margAddMenuHtml, marginalUncertain, marginalDone)}
       </div>
     `;
 
@@ -19963,43 +22507,28 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       ` : ''}
     `;
 
+    const sec1Done = !!((evFiles && evFiles.length > 0) || (coteVal && supportVal) || (defaultTranscription && defaultTranscription.trim().length > 0));
+    const sec2Done = key === 'marriage'
+      ? !!((dateDisplay || placeVal) && (ext.groomLastName || ext.groomFirstName) && (ext.brideLastName || ext.brideFirstName))
+      : !!((dateDisplay || ext.documentNature) && (placeVal || ext.subjectLastName || ext.groomLastName));
+    const fatherDone = !!(fLastName || fFirstName);
+    const motherDone = !!(mLastName || mFirstName);
+    const sec3Done = key === 'marriage'
+      ? (fatherDone && motherDone && !!(ext.brideFatherLastName || ext.brideFatherFirstName) && !!(ext.brideMotherLastName || ext.brideMotherFirstName))
+      : (fatherDone && motherDone);
+    const sec4Done = declarantsDone && godparentsDone && witnessesDone && signaturesDone && marginalDone;
+    const sec5Done = !!(ev && String(ev.gpsVerdict || '').trim().length >= 20);
+
     contentEl.innerHTML = `
       <div class="space-y-6 text-left">
-        <!-- En-tête épuré + badge i d'information d'époque (Apple HIG macOS 27 Liquid Glass) -->
-        <div class="flex flex-col items-center gap-1 text-center select-none">
-          <h3 class="text-[#1D1D1F] dark:text-[#F5F5F7]">
-            ${escapeEnqueteAttr(fullName)}
-          </h3>
-          <div class="enquete-page-subtitle flex items-center justify-center gap-1.5 text-[#86868B] dark:text-[#A1A1A6]">
-            <span>${sosa ? `Sosa ${sosa}` : 'Individu hors ligne directe'} · ${escapeEnqueteAttr(refAct.title)}</span>
-            <span class="enquete-hig-info-wrap">
-              <button type="button" onclick="toggleEnqueteInfoPopover(event, this)" class="enquete-hig-info-btn border-0" aria-label="Informations historiques de la période" aria-expanded="false">i</button>
-              <span class="enquete-hig-popover">
-                <span>
-                  <span class="enquete-hig-popover-title">Époque</span>
-                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.label)}</span>
-                </span>
-                <span>
-                  <span class="enquete-hig-popover-title">Support</span>
-                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.support)}</span>
-                </span>
-                <span>
-                  <span class="enquete-hig-popover-title">Absences notables</span>
-                  <span class="enquete-hig-popover-desc">${escapeEnqueteAttr(refPeriod.absences)}</span>
-                </span>
-              </span>
-            </span>
-          </div>
-        </div>
-
         <!-- Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections dépliables -->
         <div class="space-y-2.5">
           <div id="enquete-photo-sections-group" class="enquete-photo-sections-group">
-            ${renderPhotoSection(1, '1. Document source & Transcription', sec1BodyHtml, sec1Uncertain)}
-            ${renderPhotoSection(2, "2. Champs principaux de l'acte", mainFieldsHtml, sec2Uncertain)}
-            ${renderPhotoSection(3, '3. Filiation & Parents', sec3BodyHtml, sec3Uncertain)}
-            ${renderPhotoSection(4, '4. Champs secondaires & Contextuels', sec4BodyHtml, sec4Uncertain)}
-            ${renderPhotoSection(5, '5. Analyse GPS & Conflits détectés', sec5BodyHtml, false)}
+            ${renderPhotoSection(1, 'Document source & Transcription', sec1BodyHtml, sec1Uncertain, sec1Done)}
+            ${renderPhotoSection(2, "Champs principaux de l'acte", mainFieldsHtml, sec2Uncertain, sec2Done)}
+            ${renderPhotoSection(3, 'Filiation & Parents', sec3BodyHtml, sec3Uncertain, sec3Done)}
+            ${renderPhotoSection(4, 'Champs secondaires & Contextuels', sec4BodyHtml, sec4Uncertain, sec4Done)}
+            ${renderPhotoSection(5, 'Analyse GPS & Conflits détectés', sec5BodyHtml, false, sec5Done)}
           </div>
           <p class="enquete-photo-footer-note">
             Modifications enregistrées automatiquement en quarantaine
@@ -20024,6 +22553,30 @@ let photoPageOpenSections = {};
 function togglePhotoPageSection(event, secId, domKey) {
   if (event && event.stopPropagation) event.stopPropagation();
   const nextOpen = !photoPageOpenSections[secId];
+  const isSub = String(domKey || '').startsWith('sub-');
+
+  // Accordéon exclusif : ouvrir une section ferme toutes les autres de la même famille
+  if (nextOpen) {
+    const prefix = String(secId || '').split('::').slice(0, 2).join('::');
+    Object.keys(photoPageOpenSections).forEach(k => {
+      if (!k.startsWith(`${prefix}::`) || k === secId) return;
+      const suffix = k.slice(prefix.length + 2);
+      const otherIsSub = suffix.startsWith('sub-');
+      if (otherIsSub === isSub) {
+        photoPageOpenSections[k] = false;
+      }
+    });
+    const selector = isSub ? '#enquete-photo-sections-group .enquete-photo-sub-row.is-open' : '#enquete-photo-sections-group > .enquete-photo-sec-row.is-open';
+    document.querySelectorAll(selector).forEach(otherRow => {
+      if (otherRow.id === `enquete-photo-sec-row-${domKey}`) return;
+      otherRow.classList.remove('is-open');
+      const ob = otherRow.querySelector('.enquete-photo-sec-header, .enquete-photo-sub-header');
+      if (ob) ob.setAttribute('aria-expanded', 'false');
+      const otherBody = otherRow.querySelector(':scope > .enquete-smooth-bar');
+      if (otherBody) otherBody.classList.remove('is-open');
+    });
+  }
+
   photoPageOpenSections[secId] = nextOpen;
   const row = document.getElementById(`enquete-photo-sec-row-${domKey}`);
   const body = document.getElementById(`enquete-photo-sec-body-${domKey}`);
@@ -23319,8 +25872,8 @@ function renderAnalysisOverviewMinis() {
   if (miniTerritoriesMigrations) {
     miniTerritoriesMigrations.innerHTML = `
       <svg width="100%" height="120" viewBox="0 0 700 560">
-        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(0, 122, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2.6" stroke-opacity="0.55" stroke-linejoin="round"/>
-        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(0, 122, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2" stroke-opacity="0.55"/>
+        <path d="${FRANCE_OUTLINE_PATH}" fill="rgba(0, 136, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2.6" stroke-opacity="0.55" stroke-linejoin="round"/>
+        <path d="${CORSE_OUTLINE_PATH}" fill="rgba(0, 136, 255, 0.08)" stroke="var(--c-terr-3)" stroke-width="2" stroke-opacity="0.55"/>
         ${miniFranceDotsTerr}
       </svg>
     `;
@@ -23517,7 +26070,7 @@ function renderAnalysisOverviewMinis() {
 
   const miniOcc = document.getElementById("miniOccBar");
   if (miniOcc) {
-    const socShades = ['var(--c-soc-1)', 'var(--c-soc-2)', 'var(--c-soc-3)', 'rgba(175, 82, 222, 0.35)'];
+    const socShades = ['var(--c-soc-1)', 'var(--c-soc-2)', 'var(--c-soc-3)', 'rgba(203, 48, 224, 0.35)'];
     miniOcc.innerHTML = occTotal
       ? `
         <div class="storage-bar" style="height:12px;margin:4px 0 2px;">
@@ -29251,7 +31804,7 @@ function renderAnalysisTerritoriesPlaces(filterQuery = '') {
       ? (item.minYear === item.maxYear ? `${item.minYear}` : `${item.minYear} – ${item.maxYear}`)
       : 'Période non datée';
     const peopleChips = Array.from(item.people.values()).slice(0, 8).map(p => `
-      <button type="button" onclick="switchView('search'); setTimeout(() => selectPersonForSearch('${p.id}'), 30);" class="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--separator)] hover:border-[var(--blue)] text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer">
+      <button type="button" onclick="openPersonFiche('${p.id}')" class="px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--separator)] hover:border-[var(--blue)] text-[11px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer">
         ${escapeEnqueteAttr(p.firstName || '')} ${escapeEnqueteAttr(p.lastName || '')}
       </button>
     `).join('');
@@ -29845,3 +32398,41 @@ window.renderAnalysisParenthood = renderAnalysisParenthood;
 window.renderAnalysisPalette = renderAnalysisPalette;
 window.renderAnalysisHighlights = renderAnalysisHighlights;
 window.triggerPaletteWaterDrop = triggerPaletteWaterDrop;
+
+// Desktop Split-Fiche : clic sur une zone vide (Fiche ou panneau Extraction/Détail) ferme le panneau droit
+document.addEventListener('click', (event) => {
+  const htmlEl = document.documentElement;
+  if (!htmlEl || !htmlEl.classList.contains('platform-desktop')) return;
+  const ficheSheet = document.getElementById('person-fiche-sheet');
+  const hasSplit = htmlEl.classList.contains('enquete-split-fiche')
+    || htmlEl.classList.contains('fiche-split-tree')
+    || htmlEl.classList.contains('fiche-split-sources')
+    || (ficheSheet && ficheSheet.classList.contains('has-desktop-detail'));
+  if (!hasSplit) return;
+
+  const emptyTargets = [
+    'person-fiche-scroll',
+    'enquete-sheet-scroll',
+    'search-person-page-next',
+    'enquete-sheet-main-view',
+    'search-person-photo-indications-page',
+    'fiche-desktop-detail-pane'
+  ];
+  const t = event.target;
+  if (!t || !t.id || !emptyTargets.includes(t.id)) return;
+
+  if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels();
+  if (htmlEl.classList.contains('enquete-split-fiche') && typeof returnToSearchHome === 'function') {
+    returnToSearchHome();
+  }
+});
+
+// Synchronisation du flou progressif (Scroll Edge Effect Soft) sur Extraction / Enquête
+(function bindEnqueteScrollBlur() {
+  const scrollEl = document.getElementById('enquete-sheet-scroll');
+  const sheetEl = document.getElementById('search-person-page-next');
+  if (!scrollEl || !sheetEl) return;
+  scrollEl.addEventListener('scroll', () => {
+    sheetEl.classList.toggle('is-scrolled', scrollEl.scrollTop > 8);
+  }, { passive: true });
+})();

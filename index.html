@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.139" />
+  <link rel="stylesheet" href="styles.css?v=2026.186" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -112,14 +112,22 @@
       <div class="flex items-center gap-2 relative z-10 ml-auto">
         <!-- Capsule d'actions contextuelles macOS 27 (Desktop uniquement, hauteur 36px Liquid Glass Small) -->
         <div id="desktop-toolbar-actions" class="desktop-toolbar-actions" role="toolbar" aria-label="Actions rapides">
-          <button type="button" id="btn-desktop-files-menu" onclick="toggleDesktopFilesMenu(event)" class="desktop-toolbar-pill-btn" title="Fichiers &amp; Synchronisation" aria-haspopup="menu" aria-expanded="false">
-            <i data-lucide="share" class="w-3.5 h-3.5 shrink-0"></i>
-            <span>Fichiers</span>
-            <i data-lucide="chevron-down" class="w-3 h-3 shrink-0 opacity-70"></i>
-          </button>
           <button type="button" id="btn-desktop-spotlight" onclick="openSpotlight()" class="desktop-toolbar-icon-btn" title="Recherche Spotlight (⌘K)" aria-label="Recherche Spotlight">
             <i data-lucide="search" class="w-3.5 h-3.5"></i>
           </button>
+        </div>
+
+        <!-- Bouton Dépôt de document + tri Sources (pilule fusionnée dans le header à droite sur l'onglet Sources) -->
+        <div id="header-sources-filter-anchor" class="lg-filter-anchor hidden">
+          <div class="macos-nav-pill is-fused">
+            <button type="button" onclick="openBatchImportModal()" title="Dépôt de document" aria-label="Dépôt de document" class="macos-nav-pill-btn">
+              <i data-lucide="inbox" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+            <button type="button" id="btn-sources-filter" onclick="event.stopPropagation(); toggleLgFilterMenu('sources');" title="Filtrer et trier" aria-label="Filtrer et trier" aria-expanded="false" class="macos-nav-pill-btn lg-filter-btn">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+          </div>
+          <div id="sources-filter-menu" class="lg-filter-menu hidden" onclick="event.stopPropagation()"></div>
         </div>
 
         <!-- 1. Recherche extensible sur place (Apple HIG Search Field — Mobile) -->
@@ -176,10 +184,6 @@
             <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
             <span>Cockpit</span>
           </button>
-          <button type="button" onclick="closeToolbarMoreMenu(); switchView('search');" class="liquid-macos-menu-item">
-            <i data-lucide="search" class="w-4 h-4 shrink-0"></i>
-            <span>Recherche</span>
-          </button>
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('tree');" class="liquid-macos-menu-item">
             <i data-lucide="git-fork" class="w-4 h-4 shrink-0"></i>
             <span>Arbres</span>
@@ -188,7 +192,7 @@
             <i data-lucide="file-text" class="w-4 h-4 shrink-0"></i>
             <span>Fiche</span>
           </button>
-          <button type="button" onclick="closeToolbarMoreMenu(); switchView('sources');" class="liquid-macos-menu-item">
+          <button type="button" onclick="closeToolbarMoreMenu(); clearSourcesPersonFilter(false); switchView('sources');" class="liquid-macos-menu-item">
             <i data-lucide="archive" class="w-4 h-4 shrink-0"></i>
             <span>Sources</span>
           </button>
@@ -352,11 +356,6 @@
               <span class="sb-label">Cockpit</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('search');" id="nav-search" title="Recherche (⌘2)" class="sb-nav-btn nav-item cursor-pointer">
-              <div class="sb-icon-box"><i data-lucide="search" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
-              <span class="sb-label">Recherche</span>
-            </button>
-
             <button type="button" onclick="closeOverlaysFromSidebar(); switchView('tree');" id="nav-tree" title="Arbres (⌘3)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="git-fork" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Arbres</span>
@@ -367,7 +366,7 @@
               <span class="sb-label">Fiche</span>
             </button>
 
-            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('sources');" id="nav-sources" title="Sources (⌘5)" class="sb-nav-btn nav-item cursor-pointer">
+            <button type="button" onclick="closeOverlaysFromSidebar(); clearSourcesPersonFilter(false); switchView('sources');" id="nav-sources" title="Sources (⌘5)" class="sb-nav-btn nav-item cursor-pointer">
               <div class="sb-icon-box"><i data-lucide="archive" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Sources</span>
             </button>
@@ -450,7 +449,7 @@
             <div class="cockpit-section">
               <div class="cockpit-section-header">
                 <h2 class="cockpit-section-title">Prochaines pistes</h2>
-                <button type="button" onclick="switchView('search')" class="cockpit-action-link cursor-pointer">Rechercher</button>
+                <button type="button" onclick="openSpotlight()" class="cockpit-action-link cursor-pointer">Rechercher</button>
               </div>
               <div id="cockpit-brickwalls-card" class="cockpit-card"></div>
             </div>
@@ -477,116 +476,9 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- ONGLET 2 : RECHERCHE & ARCHIVES (APPLE MACOS 27 LIQUID GLASS)    -->
+        <!-- CONTENEUR ENQUÊTE INDIVIDUELLE (BOTTOM SHEET / PUSH)              -->
         <!-- =============================================================== -->
         <section id="view-search" class="hidden w-full h-full overflow-y-auto flex flex-col items-center justify-start p-6 sm:p-12 view-search-container hig-macos27-spacing" style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'SF Pro', sans-serif;">
-          
-          <!-- VUE INITIALE : BARRE DE RECHERCHE + 4 PILLS VERTICALES + DROPDOWN -->
-          <div id="search-initial-view" class="max-w-2xl w-full mx-auto flex flex-col items-center text-center">
-
-            <!-- BARRE DE RECHERCHE (présente uniquement au tout début, masquée dès qu'un sujet est sélectionné) -->
-            <div id="mobile-toolbar-search-bar" class="mobile-search-bar-overlay no-print w-full max-w-[380px] sm:max-w-[420px] mx-auto" aria-hidden="false">
-              <div class="mobile-search-bar-pill">
-                <i data-lucide="search" class="w-4 h-4 text-[#86868B] dark:text-[#A1A1A6] shrink-0"></i>
-                <input type="text" id="mobile-toolbar-search-input" placeholder="Individu, lieu, acte..." class="mobile-search-bar-input"
-                       oninput="handleToolbarSearchInput(this.value)"
-                       onkeydown="if(event.key==='Escape'){closeMobileToolbarSearch();}else{handleToolbarSearchKeydown(event);}" />
-                <button type="button" onclick="closeMobileToolbarSearch()" class="mobile-search-bar-close" title="Effacer" aria-label="Effacer la recherche">
-                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                </button>
-              </div>
-            </div>
-
-            <!-- 4 PILLS VERTICALES (LES UNES AU DESSUS DES AUTRES) -->
-            <div id="search-pills-container" class="flex flex-col items-center w-full max-w-[380px] sm:max-w-[420px] mx-auto select-none relative">
-              
-              <!-- SLOT 0 : UNE FILIATION -->
-              <div id="search-slot-filiation" class="macos-pill-slot w-full">
-                <div class="macos-pill-slot-inner w-full">
-                  <div id="search-morph-capsule-filiation" class="macos-morph-capsule w-full relative select-none">
-                    <!-- EN-TÊTE FIXE (44px) -->
-                    <div id="search-morph-header-filiation" onclick="handleMorphFiliationClick(event)" class="w-full h-[44px] shrink-0 flex items-center justify-center px-6 relative cursor-pointer select-none">
-                      <span id="search-pill-filiation-text" class="text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight truncate select-none pointer-events-none">
-                        Une filiation
-                      </span>
-                      <input type="text" id="search-filiation-pill-input" oninput="filterSearchFiliationDropdown(this.value)" onkeydown="handlePillFiliationKeydown(event)" placeholder="Rechercher par nom ou Sosa..." class="absolute inset-0 w-full h-full bg-transparent text-center text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none px-6" style="font-family: inherit;" />
-                    </div>
-
-                    <!-- CORPS DU DROPDOWN DÉROULÉ VERS LE BAS PAR CSS GRID (0fr -> 1fr) -->
-                    <div id="search-morph-dropdown-body-filiation" class="macos-dropdown-wrapper w-full">
-                      <div class="macos-dropdown-inner w-full">
-                        <div id="search-filiation-dropdown-list" class="overflow-y-auto macos-liquid-dropdown-scroll divide-y divide-black/[0.03] dark:divide-white/[0.04]">
-                          <!-- Rempli dynamiquement -->
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- SLOT 1 : UNE PERSONNE -->
-              <div id="search-slot-person" class="macos-pill-slot w-full">
-                <div class="macos-pill-slot-inner w-full">
-                  <div id="search-morph-capsule" class="macos-morph-capsule w-full relative select-none">
-                    <!-- EN-TÊTE FIXE (44px) -->
-                    <div id="search-morph-header" onclick="handleMorphPersonClick(event)" class="w-full h-[44px] shrink-0 flex items-center justify-center px-6 relative cursor-pointer select-none">
-                      <span id="search-pill-person-text" class="text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight truncate select-none pointer-events-none">
-                        Une personne
-                      </span>
-                      <input type="text" id="search-person-pill-input" oninput="filterSearchPersonDropdown(this.value)" onkeydown="handlePillPersonKeydown(event)" placeholder="Rechercher par nom ou Sosa..." class="absolute inset-0 w-full h-full bg-transparent text-center text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none px-6" style="font-family: inherit;" />
-                    </div>
-
-                    <!-- CORPS DU DROPDOWN DÉROULÉ VERS LE BAS PAR CSS GRID (0fr -> 1fr) -->
-                    <div id="search-morph-dropdown-body" class="macos-dropdown-wrapper w-full">
-                      <div class="macos-dropdown-inner w-full">
-                        <div id="search-person-dropdown-list" class="overflow-y-auto macos-liquid-dropdown-scroll divide-y divide-black/[0.03] dark:divide-white/[0.04]">
-                          <!-- Rempli dynamiquement -->
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- SLOT 2 : UNE LIGNÉE -->
-              <div id="search-slot-lineage" class="macos-pill-slot w-full">
-                <div class="macos-pill-slot-inner w-full">
-                  <div id="search-morph-capsule-lineage" class="macos-morph-capsule w-full relative select-none">
-                    <!-- EN-TÊTE FIXE (44px) -->
-                    <div id="search-morph-header-lineage" onclick="handleMorphLineageClick(event)" class="w-full h-[44px] shrink-0 flex items-center justify-center px-6 relative cursor-pointer select-none">
-                      <span id="search-pill-lineage-text" class="text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight truncate select-none pointer-events-none">
-                        Une lignée
-                      </span>
-                      <input type="text" id="search-lineage-pill-input" oninput="handleLineageSearchInput(this.value)" onkeydown="handlePillLineageKeydown(event)" placeholder="Rechercher par Sosa ou nom..." class="absolute inset-0 w-full h-full bg-transparent text-center text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none px-6" style="font-family: inherit;" />
-                    </div>
-
-                    <!-- CORPS DU DROPDOWN DÉROULÉ VERS LE BAS PAR CSS GRID (0fr -> 1fr) -->
-                    <div id="search-morph-dropdown-body-lineage" class="macos-dropdown-wrapper w-full">
-                      <div class="macos-dropdown-inner w-full">
-                        <div id="search-lineage-dropdown-scroll" class="overflow-y-auto macos-liquid-dropdown-scroll w-full flex flex-col items-center p-4 space-y-2.5">
-                          <!-- Fil d'Ariane minimaliste SF Pro (affiché uniquement si racine > Sosa 1) -->
-                          <div id="search-lineage-breadcrumb" class="w-full flex items-center justify-center flex-wrap gap-1.5 text-[11.5px] font-medium text-[#86868B] dark:text-[#98989D] select-none hidden"></div>
-                          <!-- Petit Fan Chart simplifié (3 couleurs : Vert = full confirmé, Gris = tous les autres, Noir = sélectionné) -->
-                          <div id="search-lineage-fan-container" class="w-full flex items-center justify-center"></div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- SLOT 3 : REPRENDRE LA DERNIÈRE RECHERCHE -->
-              <div id="search-slot-resume" class="macos-pill-slot w-full">
-                <div class="macos-pill-slot-inner w-full">
-                  <button type="button" id="search-pill-resume" onclick="selectSearchPill('resume')" class="macos-morph-capsule w-full h-[44px] flex items-center justify-center px-6 text-[14.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] tracking-tight cursor-pointer select-none">
-                    Reprendre la dernière recherche
-                  </button>
-                </div>
-              </div>
-
-            </div>
-
-          </div>
 
           <!-- BACKDROP DU BOTTOM SHEET ENQUÊTE (Apple HIG iOS / macOS 27) -->
           <div id="enquete-sheet-backdrop" class="enquete-sheet-backdrop hidden" onclick="closeEnqueteSheet()"></div>
@@ -597,6 +489,7 @@
               <button type="button" id="enquete-sheet-back-btn" onclick="handleEnqueteSheetBack(event)" title="Retour" aria-label="Retour" class="enquete-sheet-back-btn hidden">
                 <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2]"></i>
               </button>
+              <h2 id="enquete-sheet-header-title" class="enquete-sheet-header-title truncate"></h2>
               <div class="enquete-sheet-grabber"></div>
               <button type="button" id="enquete-sheet-close-btn" onclick="closeEnqueteSheet()" title="Fermer" aria-label="Fermer l'enquête" class="enquete-sheet-close-btn">
                 <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
@@ -607,45 +500,9 @@
             </div>
             <div id="enquete-sheet-scroll" class="enquete-sheet-scroll w-full flex flex-col items-center">
             <div id="enquete-sheet-main-view" class="w-full flex flex-col items-center gap-6">
-            <!-- Identité : Nom Prénom, Numéro Sosa + info pastilles, Surnom (Apple HIG macOS 27 Liquid Glass) -->
-            <div class="flex flex-col items-center gap-1 select-none">
+            <!-- Identité : Nom Prénom, Surnom (Apple HIG iOS 27 / macOS 27) -->
+            <div id="enquete-sheet-identity-header" class="flex flex-col items-center gap-1 select-none">
               <h3 id="search-selected-person-name" class="text-[#1D1D1F] dark:text-[#F5F5F7]"></h3>
-              <div class="flex items-center justify-center gap-1.5">
-                <p id="search-selected-person-badge" class="tabular-nums text-[#86868B] dark:text-[#A1A1A6]"></p>
-                <span class="enquete-hig-info-wrap">
-                  <button type="button" onclick="toggleEnqueteInfoPopover(event, this)" class="enquete-hig-info-btn border-0" aria-label="Signification des couleurs de pastilles" aria-expanded="false">i</button>
-                  <span class="enquete-hig-popover">
-                    <span class="enquete-hig-popover-row">
-                      <span class="enquete-hig-popover-dot bg-[#34C759] dark:bg-[#30D158]"></span>
-                      <span>
-                        <span class="enquete-hig-popover-title">Prouvé GPS</span>
-                        <span class="enquete-hig-popover-desc">Acte validé et promu dans l'arbre officiel avec source.</span>
-                      </span>
-                    </span>
-                    <span class="enquete-hig-popover-row">
-                      <span class="enquete-hig-popover-dot bg-[#FF9500] dark:bg-[#FF9F0A]"></span>
-                      <span>
-                        <span class="enquete-hig-popover-title">En quarantaine / Incomplet</span>
-                        <span class="enquete-hig-popover-desc">Enquête en cours, aucune écriture dans l'arbre avant validation.</span>
-                      </span>
-                    </span>
-                    <span class="enquete-hig-popover-row">
-                      <span class="enquete-hig-popover-dot bg-[#FF3B30] dark:bg-[#FF453A]"></span>
-                      <span>
-                        <span class="enquete-hig-popover-title">Sans source</span>
-                        <span class="enquete-hig-popover-desc">Date et lieu renseignés mais aucune source rattachée.</span>
-                      </span>
-                    </span>
-                    <span class="enquete-hig-popover-row">
-                      <span class="enquete-hig-popover-dot bg-[#8E8E93]"></span>
-                      <span>
-                        <span class="enquete-hig-popover-title">Non renseigné</span>
-                        <span class="enquete-hig-popover-desc">Aucune information ni document enregistré.</span>
-                      </span>
-                    </span>
-                  </span>
-                </span>
-              </div>
               <p id="search-selected-person-nickname" class="text-[#86868B] dark:text-[#A1A1A6]"></p>
             </div>
 
@@ -779,18 +636,6 @@
               </div>
             </div>
 
-            <!-- STATUTS RAPIDES D'ENQUÊTE : IMPASSE & VIVANT -->
-            <div id="enquete-person-flags-bar" class="enquete-flags-bar w-full max-w-[420px] sm:max-w-[600px] mx-auto">
-              <button type="button" id="btn-enquete-flag-deadend" onclick="toggleEnquetePersonFlag('deadend')" class="enquete-flag-btn" aria-pressed="false">
-                <span class="enquete-flag-dot is-deadend"></span>
-                <span>Impasse</span>
-              </button>
-              <button type="button" id="btn-enquete-flag-living" onclick="toggleEnquetePersonFlag('living')" class="enquete-flag-btn" aria-pressed="false">
-                <span class="enquete-flag-dot is-living"></span>
-                <span>Vivant</span>
-              </button>
-            </div>
-
             <!-- CONTRÔLE DE COHÉRENCE INTER-ACTES (NAISSANCE / MARIAGE / DÉCÈS / AUTRE) -->
             <div id="enquete-cross-check-card" class="enquete-crosscheck-card hidden w-full max-w-[420px] sm:max-w-[600px] mx-auto text-left"></div>
 
@@ -827,6 +672,12 @@
             <!-- Bouton Réinitialiser le placement libre (visible uniquement en mode Placement libre si déplacé) -->
             <button type="button" id="btn-tree-reset-free-layout" onclick="resetFreeLayoutPositions()" class="hidden macos-round-btn tree-ctrl-btn shrink-0" title="Réinitialiser le placement des cartes" aria-label="Réinitialiser le placement">
               <i data-lucide="rotate-ccw" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+            </button>
+
+            <!-- 0. Afficher/masquer les pistes GEDCOM/JSON non vérifiées (Option A) -->
+            <button type="button" id="btn-tree-hypotheses" onclick="toggleTreeUnverifiedHypotheses()" class="macos-pull-down-btn tree-ctrl-pill shrink-0" title="Afficher ou masquer les pistes GEDCOM/JSON non vérifiées" aria-label="Pistes GEDCOM">
+              <i data-lucide="layers" class="w-3.5 h-3.5 stroke-[2]"></i>
+              <span class="tree-ctrl-label">Pistes GEDCOM</span>
             </button>
 
             <!-- 1. Bouton type d'arbre -->
@@ -1000,14 +851,9 @@
         <section id="view-sources" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
           <div class="sources-grid-wrap">
             <div class="sources-toolbar-top">
-              <div class="lg-filter-anchor">
-                <button type="button" id="btn-sources-filter" onclick="event.stopPropagation(); toggleLgFilterMenu('sources');" title="Filtrer et trier" aria-label="Filtrer et trier" aria-expanded="false" class="macos-round-btn lg-filter-btn">
-                  <i data-lucide="sliders-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-                </button>
-                <div id="sources-filter-menu" class="lg-filter-menu hidden" onclick="event.stopPropagation()"></div>
-              </div>
+              <div id="sources-person-filter-chip-wrap" class="sources-person-filter-wrap"></div>
             </div>
-            <div id="sources-cards-grid" class="sources-thumb-grid"></div>
+            <div id="sources-cards-grid" class="sources-finder-sections"></div>
           </div>
         </section>
 
@@ -4329,9 +4175,6 @@
             <button type="button" id="fiche-info-btn" onclick="toggleFicheGedcomInfo()" title="Informations GEDCOM" aria-label="Afficher les informations GEDCOM" aria-expanded="false" class="fiche-header-info-btn macos-round-btn shrink-0">
               <i data-lucide="info" class="w-4 h-4 stroke-[2.1]"></i>
             </button>
-            <button type="button" id="fiche-edit-btn" onclick="toggleFicheEditMode()" title="Éditer la fiche" aria-label="Éditer la fiche" class="fiche-header-edit-pill macos-round-btn shrink-0">
-              <span id="fiche-edit-btn-label">Éditer</span>
-            </button>
             <button type="button" id="fiche-add-lead-header-btn" onclick="toggleFicheAddLeadForm()" title="Ajouter une fausse piste" aria-label="Ajouter une fausse piste" class="fiche-header-info-btn macos-round-btn shrink-0 hidden">
               <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
             </button>
@@ -4359,6 +4202,7 @@
       <div id="person-fiche-scroll" class="fiche-sheet-body overflow-y-auto flex-1" onscroll="handleFicheScroll(this)" onclick="if(document.getElementById('fiche-search-pill')?.classList.contains('is-open')) closeFicheGlobalSearch(); closeAllLgFilterMenus();">
         <!-- Peuplé dynamiquement par renderPersonFiche() -->
       </div>
+      <div id="fiche-desktop-detail-pane" class="fiche-desktop-detail-pane hidden" aria-hidden="true"></div>
     </aside>
 
     <!-- Backdrop flouté macOS pour la fenêtre Paramètres centrée sur Desktop -->
@@ -4442,7 +4286,7 @@
                 <span class="settings-cat-icon is-export">
                   <i data-lucide="share" class="w-4 h-4"></i>
                 </span>
-                <span class="settings-cat-label">Export</span>
+                <span class="settings-cat-label">Import &amp; Export</span>
                 <span id="settings-cat-val-export" class="settings-cat-value">GEDCOM 5.5.1</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
@@ -4607,6 +4451,30 @@
         <div id="settings-subpage-export" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
           <div class="settings-sheet-body">
             <div class="settings-section">
+              <div class="settings-section-header-row">
+                <span class="settings-section-title">Importer (Pistes en lecture seule)</span>
+              </div>
+              <div class="settings-group-card">
+                <button type="button" onclick="handleToolbarMenuAction('import')" class="settings-input-row justify-between gap-3 w-full text-left cursor-pointer">
+                  <span class="flex items-center gap-2.5 min-w-0">
+                    <i data-lucide="file-up" class="w-4 h-4 text-[#0088FF] shrink-0"></i>
+                    <span class="settings-row-label mb-0">Importer un fichier GEDCOM / JSON</span>
+                  </span>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-[#8E8E93] shrink-0"></i>
+                </button>
+                <div class="settings-group-divider"></div>
+                <div class="settings-input-row justify-between gap-3">
+                  <span class="settings-row-label mb-0 shrink-0">Dernier import</span>
+                  <span id="settings-last-import-info" class="text-[13px] text-[#8E8E93] truncate text-right">Aucun fichier importé</span>
+                </div>
+              </div>
+              <p class="text-[11.5px] text-[#8E8E93] px-1 pt-1.5">Les données importées restent figées en lecture seule comme pistes non vérifiées jusqu'à validation GPS.</p>
+            </div>
+
+            <div class="settings-section">
+              <div class="settings-section-header-row">
+                <span class="settings-section-title">Exporter</span>
+              </div>
               <div class="settings-export-info-bar">
                 <button type="button" id="btn-settings-export-info" onclick="toggleExportFormatsInfo()" title="Informations sur les formats" aria-label="Informations sur les formats" aria-expanded="false" class="settings-export-info-btn">
                   <i data-lucide="info" class="w-5 h-5"></i>
@@ -4640,6 +4508,23 @@
                   </div>
                 </div>
               </div>
+              <div class="settings-group-card mt-3">
+                <button type="button" onclick="handleToolbarMenuAction('export-gedcom')" class="settings-input-row justify-between gap-3 w-full text-left cursor-pointer">
+                  <span class="flex items-center gap-2.5 min-w-0">
+                    <i data-lucide="download" class="w-4 h-4 text-[#0088FF] shrink-0"></i>
+                    <span class="settings-row-label mb-0">Télécharger GEDCOM (.ged)</span>
+                  </span>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-[#8E8E93] shrink-0"></i>
+                </button>
+                <div class="settings-group-divider"></div>
+                <button type="button" onclick="handleToolbarMenuAction('export-json')" class="settings-input-row justify-between gap-3 w-full text-left cursor-pointer">
+                  <span class="flex items-center gap-2.5 min-w-0">
+                    <i data-lucide="download" class="w-4 h-4 text-[#0088FF] shrink-0"></i>
+                    <span class="settings-row-label mb-0">Télécharger JSON (.json)</span>
+                  </span>
+                  <i data-lucide="chevron-right" class="w-4 h-4 text-[#8E8E93] shrink-0"></i>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -4669,7 +4554,7 @@
                 </label>
                 <div class="settings-group-divider"></div>
                 <label class="settings-input-row justify-between gap-3 cursor-pointer">
-                  <span class="settings-row-label mb-0">Sources &amp; Preuves</span>
+                  <span class="settings-row-label mb-0">Sources</span>
                   <input type="checkbox" id="sync-opt-sources" onchange="handleSyncPreferencesChange()" class="settings-ios-switch" checked />
                 </label>
                 <div class="settings-group-divider"></div>
@@ -4933,29 +4818,25 @@
   <!-- MODALE SÉLECTION SUJET PRINCIPAL / SOSA 1 (DE CUJUS PERMANENT)       -->
   <!-- ===================================================================== -->
   <div id="root-person-modal" role="dialog" aria-modal="true" aria-labelledby="root-person-modal-title" class="hidden fixed inset-0 apple-modal-overlay flex items-center justify-center p-4 no-print">
-    <div class="apple-modal-sheet w-full max-w-lg shadow-apple-spotlight p-6 space-y-4">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-[12px] bg-[#007AFF]/15 text-[#007AFF] flex items-center justify-center">
-          <i data-lucide="user-check" class="w-5 h-5"></i>
+    <div class="apple-modal-sheet ios27-root-modal">
+      <h3 id="root-person-modal-title" class="text-[17px] font-semibold tracking-tight text-center text-[#1D1D1F] dark:text-[#F5F5F7]">Sosa 1</h3>
+
+      <input type="hidden" id="modal-root-person-select" value="" />
+      <div class="ios27-wheel-picker" role="listbox" aria-label="Choisir le Sosa 1">
+        <div class="ios27-wheel-highlight" aria-hidden="true"></div>
+        <div id="modal-root-picker-scroll" class="ios27-wheel-scroll" onscroll="handleRootPickerScroll(this)">
+          <div id="modal-root-picker-list" class="ios27-wheel-list"></div>
         </div>
-        <div>
-          <h3 id="root-person-modal-title" class="font-semibold text-[16px]">Sujet Principal de l'Étude (Sosa 1 Permanent)</h3>
-          <p class="text-[12px] text-[#86868B]">Qui est la personne racine de cette étude généalogique ?</p>
-        </div>
       </div>
 
-      <div class="p-3 rounded-[12px] bg-[#F5F5F7] dark:bg-[#2C2C2E] text-[12px] text-[#86868B] leading-relaxed">
-        Cette personne portera le <b>Sosa 1 (De Cujus)</b> de manière définitive. La numérotation ascendante restera strictement verrouillée sur cette racine, même lorsque vous naviguez sur d'autres fiches.
-      </div>
+      <label for="modal-root-is-self-toggle" class="ios27-root-self-row">
+        <span class="text-[15px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7]">C'est moi</span>
+        <input type="checkbox" id="modal-root-is-self-toggle" class="settings-ios-switch shrink-0" />
+      </label>
 
-      <div>
-        <label class="block text-[11px] font-semibold uppercase tracking-wider text-[#86868B] mb-1.5">Choisir le sujet racine</label>
-        <select id="modal-root-person-select" class="w-full px-3 py-2.5 rounded-[10px] bg-[#F5F5F7] dark:bg-[#2C2C2E] hairline-all text-[13px] font-medium focus:outline-none"></select>
-      </div>
-
-      <div class="flex items-center justify-end gap-2 pt-2">
-        <button type="button" onclick="closeRootPersonModal()" class="px-4 py-2 rounded-[9px] text-[13px] text-gray-600 dark:text-gray-300">Annuler</button>
-        <button type="button" onclick="confirmRootPersonSelection()" class="px-4 py-2 rounded-[9px] bg-[#007AFF] dark:bg-[#0A84FF] hover:brightness-95 text-white text-[13px] font-semibold shadow-apple-sm">Verrouiller comme Sosa 1</button>
+      <div class="flex items-center justify-between gap-4 pt-1">
+        <button type="button" onclick="closeRootPersonModal()" class="ios27-modal-btn-cancel">Annuler</button>
+        <button type="button" onclick="confirmRootPersonSelection()" class="ios27-modal-btn-confirm">Valider</button>
       </div>
     </div>
   </div>
@@ -5210,7 +5091,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.251"></script>
+  <script src="app.js?v=2026.295"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

@@ -1330,7 +1330,7 @@ html.dark #right-settings-sidebar.is-scrolled .settings-sheet-header {
   background: var(--apple-blue);
   color: #FFFFFF;
   border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 122, 255, 0.28);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35), 0 2px 8px rgba(0, 136, 255, 0.28);
   cursor: pointer;
   transition: transform 0.16s ease, opacity 0.16s ease, background 0.16s ease;
 }
@@ -1393,12 +1393,12 @@ html.dark .settings-export-info-btn:hover {
 
 .settings-export-info-btn.is-active {
   color: var(--apple-blue);
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 136, 255, 0.12);
 }
 
 html.dark .settings-export-info-btn.is-active {
   color: var(--apple-blue);
-  background: rgba(10, 132, 255, 0.18);
+  background: rgba(0, 145, 255, 0.18);
 }
 
 .settings-export-info-btn:active {
@@ -1908,7 +1908,7 @@ html.dark .settings-tree-icon-btn.is-confirm {
 
 .settings-tree-icon-btn.is-destructive:hover,
 .settings-tree-icon-btn.is-destructive:active {
-  background: rgba(255, 59, 48, 0.12);
+  background: rgba(255, 56, 60, 0.12);
   color: var(--apple-red);
 }
 
@@ -2039,7 +2039,7 @@ html.dark .settings-liquid-preview-stage {
   height: 120px;
   top: -26px;
   left: -18px;
-  background: radial-gradient(circle, var(--apple-blue) 0%, rgba(0, 122, 255, 0) 72%);
+  background: radial-gradient(circle, var(--apple-blue) 0%, rgba(0, 136, 255, 0) 72%);
   opacity: 0.72;
 }
 
@@ -2048,7 +2048,7 @@ html.dark .settings-liquid-preview-stage {
   height: 140px;
   bottom: -36px;
   right: -20px;
-  background: radial-gradient(circle, var(--apple-purple) 0%, rgba(175, 82, 222, 0) 72%);
+  background: radial-gradient(circle, var(--apple-purple) 0%, rgba(203, 48, 224, 0) 72%);
   opacity: 0.68;
 }
 
@@ -2774,7 +2774,7 @@ html.dark #search-lineage-fan-container .fan-sector-group.is-selected {
 }
 
 .enquete-liquid-plus-btn.is-active {
-  background: rgba(255, 149, 0, 0.14);
+  background: rgba(255, 141, 40, 0.14);
   color: var(--apple-orange);
 }
 
@@ -2912,10 +2912,10 @@ html.dark .enquete-liquid-pill-btn:hover {
 }
 
 .enquete-preview-glass-btn.is-active {
-  background: linear-gradient(135deg, rgba(0, 122, 255, 0.92) 0%, rgba(0, 122, 255, 0.78) 100%);
+  background: linear-gradient(135deg, rgba(0, 136, 255, 0.92) 0%, rgba(0, 136, 255, 0.78) 100%);
   border-color: rgba(255, 255, 255, 0.45);
   box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55),
-              0 4px 14px rgba(0, 122, 255, 0.35);
+              0 4px 14px rgba(0, 136, 255, 0.35);
   color: #FFFFFF;
 }
 
@@ -2932,7 +2932,7 @@ html.dark .enquete-preview-glass-btn:hover {
 }
 
 html.dark .enquete-preview-glass-btn.is-active {
-  background: linear-gradient(135deg, rgba(10, 132, 255, 0.92) 0%, rgba(10, 132, 255, 0.78) 100%);
+  background: linear-gradient(135deg, rgba(0, 145, 255, 0.92) 0%, rgba(0, 145, 255, 0.78) 100%);
   border-color: rgba(255, 255, 255, 0.35);
   color: #FFFFFF;
 }
@@ -3002,8 +3002,8 @@ html.dark #view-search.hig-macos27-spacing #search-person-photo-indications-page
 }
 
 html.dark .enquete-liquid-plus-btn.is-active {
-  background: linear-gradient(135deg, rgba(255, 159, 10, 0.26) 0%, rgba(255, 159, 10, 0.14) 100%);
-  border-color: rgba(255, 159, 10, 0.40);
+  background: linear-gradient(135deg, rgba(255, 146, 48, 0.26) 0%, rgba(255, 146, 48, 0.14) 100%);
+  border-color: rgba(255, 146, 48, 0.40);
   color: var(--apple-orange);
 }
 
@@ -3215,7 +3215,7 @@ html.dark .enquete-prompt-textarea::-webkit-scrollbar-thumb {
 }
 
 .enquete-file-chip-remove:hover {
-  background: rgba(255, 59, 48, 0.12);
+  background: rgba(255, 56, 60, 0.12);
   color: var(--apple-red);
 }
 
@@ -3235,7 +3235,7 @@ html.dark .enquete-file-chip-remove {
 }
 
 html.dark .enquete-file-chip-remove:hover {
-  background: rgba(255, 69, 58, 0.18);
+  background: rgba(255, 66, 69, 0.18);
   color: var(--apple-red);
 }
 
@@ -3390,7 +3390,7 @@ html.dark #view-search textarea {
 html.dark #view-search input:not(#search-filiation-pill-input):not(#search-person-pill-input):not(#search-lineage-pill-input):focus,
 html.dark #view-search textarea:focus {
   background-color: rgba(255, 255, 255, 0.11) !important;
-  border-color: rgba(10, 132, 255, 0.55) !important;
+  border-color: rgba(0, 145, 255, 0.55) !important;
 }
 
 html.dark #view-search input::placeholder,
@@ -3557,7 +3557,7 @@ html.dark #view-search::-webkit-scrollbar-thumb {
   opacity: 0;
   transform: scale(0.76);
   pointer-events: none;
-  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 122, 255, 0.35);
+  box-shadow: inset 0 1px 0.5px rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 136, 255, 0.35);
   transition: max-width 0.44s cubic-bezier(0.22, 1, 0.36, 1),
               padding 0.42s cubic-bezier(0.22, 1, 0.36, 1),
               gap 0.35s ease,
@@ -4494,12 +4494,12 @@ html.dark .cockpit-row-time {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--apple-orange);
-  background: rgba(255, 149, 0, 0.14);
+  background: rgba(255, 141, 40, 0.14);
   flex-shrink: 0;
 }
 
 html.dark .cockpit-pill-sosa {
-  background: rgba(255, 159, 10, 0.18);
+  background: rgba(255, 146, 48, 0.18);
 }
 
 /* Chevron de divulgation SF Symbol (tertiaryLabel iOS) */
@@ -4579,7 +4579,7 @@ html.dark .cockpit-ring-track {
   height: 100dvh !important;
   z-index: 90 !important;
   padding: 0 !important;
-  background: #F2F2F7 !important;
+  background: var(--apple-window-bg) !important;
   box-shadow: -18px 0 42px rgba(0, 0, 0, 0.14) !important;
   transform: translate3d(100%, 0, 0) !important;
   visibility: hidden;
@@ -4590,7 +4590,7 @@ html.dark .cockpit-ring-track {
 }
 
 html.dark #person-fiche-sheet {
-  background: #000000 !important;
+  background: var(--apple-window-bg) !important;
   box-shadow: -20px 0 54px rgba(0, 0, 0, 0.65) !important;
 }
 
@@ -5176,12 +5176,12 @@ html.dark .fiche-seg-btn.is-active {
 }
 
 .fiche-pill-green  { color: var(--apple-green);  background: rgba(52, 199, 89, 0.14); }
-.fiche-pill-orange { color: var(--apple-orange); background: rgba(255, 149, 0, 0.14); }
-.fiche-pill-red    { color: var(--apple-red);    background: rgba(255, 59, 48, 0.14); }
+.fiche-pill-orange { color: var(--apple-orange); background: rgba(255, 141, 40, 0.14); }
+.fiche-pill-red    { color: var(--apple-red);    background: rgba(255, 56, 60, 0.14); }
 
 html.dark .fiche-pill-green  { background: rgba(48, 209, 88, 0.18); }
-html.dark .fiche-pill-orange { background: rgba(255, 159, 10, 0.18); }
-html.dark .fiche-pill-red    { background: rgba(255, 69, 58, 0.18); }
+html.dark .fiche-pill-orange { background: rgba(255, 146, 48, 0.18); }
+html.dark .fiche-pill-red    { background: rgba(255, 66, 69, 0.18); }
 
 .fiche-delete-btn {
   padding: 6px;
@@ -5280,10 +5280,11 @@ html.dark .fiche-cancel-btn {
    ========================================================================== */
 #enquete-pills-container,
 #search-pills-container {
-  background: #FFFFFF !important;
-  border: none !important;
+  background: var(--apple-card-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
   border-radius: 26px !important;
   corner-shape: squircle;
+  box-shadow: none !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04) !important;
   gap: 0 !important;
   padding: 2px 0 !important;
@@ -5431,7 +5432,7 @@ html.dark .enquete-readonly-meta-value {
 
 .enquete-doc-preview-card:hover {
   transform: scale(1.015);
-  border-color: rgba(0, 122, 255, 0.35);
+  border-color: rgba(0, 136, 255, 0.35);
 }
 
 .enquete-doc-preview-placeholder,
@@ -5495,7 +5496,7 @@ html.dark .enquete-accordion-row.is-open > .enquete-accordion-header .enquete-ph
   height: 36px;
   padding: 0 18px;
   border-radius: 9999px;
-  background: rgba(255, 59, 48, 0.10);
+  background: rgba(255, 56, 60, 0.10);
   border: none;
   color: var(--apple-red);
   font-size: 13px;
@@ -5506,7 +5507,7 @@ html.dark .enquete-accordion-row.is-open > .enquete-accordion-header .enquete-ph
 }
 
 .enquete-destructive-btn:hover {
-  background: rgba(255, 59, 48, 0.18);
+  background: rgba(255, 56, 60, 0.18);
 }
 
 .enquete-destructive-btn:active {
@@ -5514,12 +5515,12 @@ html.dark .enquete-accordion-row.is-open > .enquete-accordion-header .enquete-ph
 }
 
 html.dark .enquete-destructive-btn {
-  background: rgba(255, 69, 58, 0.16);
+  background: rgba(255, 66, 69, 0.16);
   color: var(--apple-red);
 }
 
 html.dark .enquete-destructive-btn:hover {
-  background: rgba(255, 69, 58, 0.24);
+  background: rgba(255, 66, 69, 0.24);
 }
 
 @media (max-width: 520px) {
@@ -5729,7 +5730,7 @@ html.dark .enquete-sheet-backdrop {
   border-radius: 0 !important;
   z-index: 92 !important;
   overflow: hidden !important;
-  background: #F2F2F7 !important;
+  background: var(--apple-window-bg) !important;
   border: none !important;
   box-shadow: -14px 0 40px rgba(0, 0, 0, 0.12) !important;
   transform: translate3d(100%, 0, 0);
@@ -5747,7 +5748,7 @@ html.dark .enquete-sheet-backdrop {
 }
 
 html.dark #search-person-page-next.enquete-bottom-sheet {
-  background: #000000 !important;
+  background: var(--apple-window-bg) !important;
   box-shadow: -16px 0 48px rgba(0, 0, 0, 0.65) !important;
 }
 
@@ -5821,7 +5822,7 @@ html.dark #search-person-page-next.enquete-bottom-sheet {
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.28);
+  box-shadow: 0 2px 10px rgba(0, 136, 255, 0.28);
   cursor: pointer;
   user-select: none;
   transition: filter 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
@@ -5837,7 +5838,7 @@ html.dark #search-person-page-next.enquete-bottom-sheet {
 
 html.dark .enquete-sheet-save-btn {
   background: var(--apple-blue);
-  box-shadow: 0 2px 12px rgba(10, 132, 255, 0.34);
+  box-shadow: 0 2px 12px rgba(0, 145, 255, 0.34);
 }
 
 /* Footer discret Apple HIG sous la liste groupée des 5 sections */
@@ -6102,12 +6103,13 @@ html.platform-mobile .enquete-photo-sub-title {
 
 /* Liste groupée Apple Santé / iOS 27 Liquid Glass des 5 sections de la fiche Extraction */
 .enquete-photo-sections-group {
-  background: #FFFFFF;
-  border-radius: 26px;
+  background: var(--apple-card-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
+  border-radius: 26px !important;
   corner-shape: squircle;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  box-shadow: none !important;
   padding: 0;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .enquete-photo-sec-row {
@@ -6204,8 +6206,9 @@ html.platform-mobile .enquete-photo-sub-title {
 }
 
 html.dark .enquete-photo-sections-group {
-  background: #1C1C1E;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  background: var(--apple-card-bg) !important;
+  border-color: var(--border-hairline) !important;
+  box-shadow: none !important;
 }
 
 html.dark .enquete-photo-sec-row:not(:first-child)::before {
@@ -6287,8 +6290,8 @@ html.dark #view-search {
 
 html.dark #enquete-pills-container,
 html.dark #search-pills-container {
-  background: #1C1C1E !important;
-  border: none !important;
+  background: var(--apple-card-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
   box-shadow: none !important;
 }
 
@@ -6394,9 +6397,9 @@ html.dark #search-person-photo-indications-page .macos-morph-capsule {
   --tree-text-tertiary: #86868B;
   --tree-accent: var(--apple-blue);
   --tree-dot-ring: #FFFFFF;
-  --tree-sosa-bg: rgba(0, 122, 255, 0.12);
+  --tree-sosa-bg: rgba(0, 136, 255, 0.12);
   --tree-sosa-fg: var(--apple-blue);
-  --tree-sosa1-bg: rgba(255, 149, 0, 0.16);
+  --tree-sosa1-bg: rgba(255, 141, 40, 0.16);
   --tree-sosa1-fg: #D97706;
 }
 
@@ -6409,9 +6412,9 @@ html.dark #view-tree {
   --tree-text-tertiary: #98989D;
   --tree-accent: var(--apple-blue);
   --tree-dot-ring: #1C1C1E;
-  --tree-sosa-bg: rgba(10, 132, 255, 0.22);
+  --tree-sosa-bg: rgba(0, 145, 255, 0.22);
   --tree-sosa-fg: #409CFF;
-  --tree-sosa1-bg: rgba(255, 159, 10, 0.22);
+  --tree-sosa1-bg: rgba(255, 146, 48, 0.22);
   --tree-sosa1-fg: var(--apple-orange);
 }
 
@@ -6765,6 +6768,15 @@ html.platform-desktop #btn-drawer-toggle {
   display: none !important;
 }
 
+/* Sur l'onglet Sources (Desktop), le bouton loupe du header pilote le tri local de la page */
+html.platform-desktop.is-sources-view #toolbar-search-box {
+  display: inline-flex !important;
+}
+
+html.platform-desktop.is-sources-view #btn-desktop-spotlight {
+  display: none !important;
+}
+
 /* Arbre généalogique : plein écran SOUS la barre latérale Liquid Glass (passe dessous !) */
 html.platform-desktop #view-tree:not(.hidden) {
   position: fixed !important;
@@ -7004,11 +7016,30 @@ html.platform-desktop #person-fiche-sheet.is-open {
               visibility 0s linear 0s !important;
 }
 
-html.platform-desktop #person-fiche-sheet .fiche-floating-header,
-html.platform-desktop #person-fiche-sheet.is-scrolled .fiche-floating-header {
+html.platform-desktop #person-fiche-sheet .fiche-floating-header {
   background: transparent !important;
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
+  border-bottom: none !important;
+}
+
+html.platform-desktop #person-fiche-sheet.is-scrolled .fiche-floating-header,
+html.platform-desktop #search-person-page-next.is-scrolled .enquete-sheet-grabber-bar {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.84) 0%, rgba(255, 255, 255, 0.35) 68%, rgba(255, 255, 255, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  border-bottom: none !important;
+}
+
+html.dark.platform-desktop #person-fiche-sheet.is-scrolled .fiche-floating-header,
+html.dark.platform-desktop #search-person-page-next.is-scrolled .enquete-sheet-grabber-bar {
+  background: linear-gradient(180deg, rgba(30, 30, 30, 0.86) 0%, rgba(30, 30, 30, 0.40) 68%, rgba(30, 30, 30, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
   border-bottom: none !important;
 }
 
@@ -7037,6 +7068,273 @@ html.platform-desktop #search-person-page-next.enquete-bottom-sheet.is-open {
   transition: opacity 0.14s ease,
               left var(--macos-spring),
               visibility 0s linear 0s !important;
+}
+
+/* Split Fiche (colonne gauche figée 340px) + panneau droite centré sans séparation sur Desktop */
+html.platform-desktop.enquete-split-fiche #search-person-page-next.enquete-bottom-sheet {
+  left: calc(var(--desktop-sb-w) + 388px) !important;
+  right: 0 !important;
+  width: auto !important;
+  border-left: none !important;
+}
+
+html.platform-desktop #search-person-page-next .enquete-sheet-scroll {
+  padding-top: 72px !important;
+}
+
+html.platform-desktop.enquete-split-fiche #enquete-sheet-identity-header,
+html.platform-desktop.enquete-split-fiche #enquete-sheet-back-btn,
+html.platform-desktop #person-fiche-sheet.has-desktop-detail #fiche-subpage-header-title {
+  display: none !important;
+}
+
+html.platform-desktop.enquete-split-fiche #person-fiche-sheet #fiche-back-btn,
+html.platform-desktop.fiche-split-tree #person-fiche-sheet #fiche-back-btn,
+html.platform-desktop.fiche-split-sources #person-fiche-sheet #fiche-back-btn {
+  display: inline-flex !important;
+}
+
+.fiche-desktop-detail-pane {
+  display: none;
+}
+
+html.platform-desktop #person-fiche-sheet.has-desktop-detail .fiche-desktop-detail-pane:not(.hidden) {
+  display: block;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--desktop-sb-w) + 388px) !important;
+  right: 0 !important;
+  width: auto !important;
+  overflow-y: auto;
+  padding: 72px 28px 72px !important;
+  border-left: none !important;
+  background: var(--apple-window-bg) !important;
+  z-index: 88;
+}
+
+html.platform-desktop.enquete-split-fiche #search-person-page-next .enquete-sheet-scroll {
+  padding: 72px 28px 72px !important;
+}
+
+html.platform-desktop.enquete-split-fiche #search-person-page-next #enquete-sheet-main-view,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #enquete-smart-clue-card,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #enquete-pills-container,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #enquete-person-flags-bar,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #enquete-extraction-summary-card,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #search-person-photo-indications-page,
+html.platform-desktop.enquete-split-fiche #search-person-page-next #search-person-ai-confirm-page,
+html.platform-desktop #person-fiche-sheet.has-desktop-detail .fiche-desktop-detail-pane .fiche-subpage-shell,
+html.platform-desktop.fiche-split-sources #view-sources .sources-shell,
+html.platform-desktop.fiche-split-sources #view-sources #sources-cards-grid {
+  width: 100% !important;
+  max-width: 680px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+.fiche-settings-group {
+  overflow: hidden;
+}
+
+.fiche-settings-row.is-fiche-active {
+  background: rgba(0, 136, 255, 0.12) !important;
+}
+
+html.dark .fiche-settings-row.is-fiche-active {
+  background: rgba(0, 145, 255, 0.22) !important;
+}
+
+.fiche-settings-row.is-fiche-active .fiche-settings-row-title,
+.fiche-settings-row.is-fiche-active .fiche-apple-chevron {
+  color: var(--apple-blue) !important;
+  font-weight: 600;
+}
+
+.fiche-settings-group.is-fiche-active,
+.fiche-widget-tree.is-fiche-active {
+  box-shadow: inset 0 0 0 1.5px var(--apple-blue) !important;
+}
+
+html.platform-desktop #enquete-pills-container .enquete-readonly-meta-list {
+  background: var(--apple-window-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 18px;
+  corner-shape: squircle;
+  overflow: hidden;
+}
+
+.enquete-readonly-meta-list {
+  background: var(--apple-window-bg);
+  border: 0.5px solid var(--border-hairline);
+  border-radius: 18px;
+  corner-shape: squircle;
+  overflow: hidden;
+}
+
+.enquete-readonly-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 14px;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  position: relative;
+}
+
+.enquete-readonly-meta + .enquete-readonly-meta::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+.enquete-readonly-meta-label {
+  font-size: 13.5px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--apple-label-1);
+  flex: 0 0 auto;
+}
+
+.enquete-readonly-meta-value {
+  font-size: 13.5px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--apple-label-1);
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.enquete-readonly-meta-value.is-empty {
+  color: var(--apple-label-2);
+}
+
+.enquete-clue-card {
+  background: var(--apple-card-bg) !important;
+  border-radius: 26px !important;
+  corner-shape: squircle;
+  padding: 14px 18px;
+  border: 0.5px solid var(--border-hairline) !important;
+  box-shadow: none !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.enquete-flag-btn {
+  background: var(--apple-card-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
+  box-shadow: none !important;
+}
+
+#enquete-pills-container textarea,
+#search-person-photo-indications-page textarea {
+  min-height: 54px !important;
+  padding: 8px 12px !important;
+  font-size: 13px !important;
+  line-height: 1.4 !important;
+  background: var(--apple-window-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
+  border-radius: 14px !important;
+  corner-shape: squircle;
+}
+
+#enquete-pills-container .enquete-accordion-group {
+  background: var(--apple-window-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
+  border-radius: 18px !important;
+  corner-shape: squircle;
+  box-shadow: none !important;
+}
+
+#enquete-pills-container .enquete-accordion-header {
+  min-height: 42px;
+  padding: 0 14px;
+}
+
+.fiche-widget-tree.is-fiche-active .fiche-widget-title {
+  color: var(--apple-blue);
+}
+
+.fiche-provenance-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.fiche-provenance-pill.is-verified {
+  background: rgba(52, 199, 89, 0.14);
+  color: #248A3D;
+}
+html.dark .fiche-provenance-pill.is-verified {
+  background: rgba(48, 209, 88, 0.20);
+  color: var(--apple-green);
+}
+
+.fiche-provenance-pill.is-user-unverified {
+  background: rgba(255, 141, 40, 0.14);
+  color: #C96A00;
+}
+html.dark .fiche-provenance-pill.is-user-unverified {
+  background: rgba(255, 146, 48, 0.20);
+  color: var(--apple-orange);
+}
+
+.fiche-provenance-pill.is-imported {
+  background: var(--apple-fill-3);
+  color: var(--apple-label-2);
+}
+
+#btn-tree-hypotheses.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+  border-color: transparent !important;
+}
+
+#btn-tree-hypotheses.is-active svg,
+#btn-tree-hypotheses.is-active span {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+html.platform-desktop.fiche-split-tree #view-tree:not(.hidden) {
+  left: calc(var(--desktop-sb-w) + 388px) !important;
+  right: 0 !important;
+  width: auto !important;
+  z-index: 90 !important;
+  border-left: none !important;
+  background: var(--apple-window-bg) !important;
+}
+
+html.platform-desktop.fiche-split-sources #view-sources:not(.hidden) {
+  position: fixed !important;
+  top: 0 !important;
+  bottom: 0 !important;
+  left: calc(var(--desktop-sb-w) + 388px) !important;
+  right: 0 !important;
+  width: auto !important;
+  height: 100vh !important;
+  overflow-y: auto !important;
+  padding: 72px 28px 72px !important;
+  background: var(--apple-window-bg) !important;
+  z-index: 90 !important;
+  border-left: none !important;
 }
 
 html.platform-desktop .enquete-sheet-backdrop {
@@ -7139,22 +7437,139 @@ html.platform-desktop .cockpit-ring-pct {
   font-size: 12px;
 }
 
-/* ── FICHE : PLEIN ÉCRAN DIRECT, SCROLL PLEINE LARGEUR & TYPOGRAPHIE macOS HIG ── */
+/* ── FICHE : PLEIN ÉCRAN DIRECT, CONTENU SUR LE 1/3 GAUCHE & TYPOGRAPHIE macOS HIG ── */
 html.platform-desktop #person-fiche-scroll.fiche-sheet-body {
   width: 100% !important;
   max-width: none !important;
   margin: 0 !important;
-  padding: 68px 36px 72px !important;
+  padding: 68px 24px 72px !important;
   height: 100% !important;
   overflow-y: auto !important;
-  gap: 18px;
+  gap: 16px;
 }
 
-html.platform-desktop #person-fiche-scroll.fiche-sheet-body > * {
-  width: 100%;
-  max-width: 820px;
-  margin-left: auto;
-  margin-right: auto;
+html.platform-desktop #person-fiche-scroll.fiche-sheet-body > *,
+html.platform-desktop #person-fiche-scroll .fiche-v2-shell {
+  width: 340px !important;
+  min-width: 340px !important;
+  max-width: 340px !important;
+  margin-left: 0 !important;
+  margin-right: auto !important;
+}
+
+/* Extraction : 1 ligne = 1 renseignement façon Apple Santé / Fiche */
+#search-person-photo-indications-page .macos-morph-capsule {
+  background: var(--apple-card-bg) !important;
+  border: 0.5px solid var(--border-hairline) !important;
+  border-radius: 26px !important;
+  corner-shape: squircle;
+  box-shadow: none !important;
+}
+
+#search-person-photo-indications-page .grid {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  width: 100% !important;
+  gap: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.enquete-photo-row {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  width: 100% !important;
+  height: 46px !important;
+  min-height: 46px !important;
+  padding: 0 20px !important;
+  margin: 0 !important;
+  position: relative;
+}
+
+.enquete-photo-row + .enquete-photo-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+#enquete-photo-sections-group .enquete-photo-sec-header {
+  height: 46px !important;
+  min-height: 46px !important;
+  padding: 0 20px !important;
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  color: var(--apple-label-1) !important;
+}
+
+#enquete-photo-sections-group .enquete-photo-sec-content {
+  padding: 0 !important;
+}
+
+#enquete-photo-sections-group .enquete-photo-row-label {
+  font-size: 14.5px !important;
+  line-height: 20px !important;
+  font-weight: 500 !important;
+  color: var(--apple-label-1) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 56%;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+#view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input,
+html.dark #view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input,
+html:not(.light) #view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  text-align: right !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  font-size: 14.5px !important;
+  line-height: 20px !important;
+  font-weight: 400 !important;
+  color: var(--apple-label-1) !important;
+  outline: none !important;
+}
+
+html.platform-mobile .enquete-photo-row,
+html.platform-mobile #enquete-photo-sections-group .enquete-photo-sec-header {
+  height: 52px !important;
+  min-height: 52px !important;
+  padding: 0 20px !important;
+}
+
+html.platform-mobile #enquete-photo-sections-group .enquete-photo-sec-header,
+html.platform-mobile #enquete-photo-sections-group .enquete-photo-row-label,
+html.platform-mobile #view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input {
+  font-size: 17px !important;
+  line-height: 22px !important;
+  font-weight: 400 !important;
+}
+
+.enquete-photo-row-input::placeholder {
+  color: var(--apple-label-2) !important;
+  opacity: 0.78;
+}
+
+.enquete-photo-row.is-uncertain .enquete-photo-row-label {
+  color: var(--apple-red);
 }
 
 html.platform-desktop .fiche-header-title {
@@ -7843,11 +8258,12 @@ html.dark .cockpit-sosa-tile {
   transform: scale(1.08);
   opacity: 1;
   border-color: var(--apple-blue);
-  box-shadow: 0 12px 28px rgba(0, 122, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 12px 28px rgba(0, 136, 255, 0.16), 0 4px 12px rgba(0, 0, 0, 0.06);
 }
 
 html.dark .cockpit-sosa-tile.is-center {
-  box-shadow: 0 14px 32px rgba(10, 132, 255, 0.24), 0 4px 14px rgba(0, 0, 0, 0.45);
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.40);
 }
 
 .cockpit-sosa-tile:active {
@@ -7926,29 +8342,29 @@ html.dark .cockpit-sosa-status.is-new {
 }
 
 .cockpit-sosa-status.is-unsourced {
-  background: rgba(255, 149, 0, 0.14);
+  background: rgba(255, 141, 40, 0.14);
   color: #C96A00;
 }
 html.dark .cockpit-sosa-status.is-unsourced {
-  background: rgba(255, 159, 10, 0.22);
+  background: rgba(255, 146, 48, 0.22);
   color: var(--apple-orange);
 }
 
 .cockpit-sosa-status.is-progress {
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 136, 255, 0.12);
   color: var(--apple-blue);
 }
 html.dark .cockpit-sosa-status.is-progress {
-  background: rgba(10, 132, 255, 0.22);
+  background: rgba(0, 145, 255, 0.22);
   color: #409CFF;
 }
 
 .cockpit-sosa-status.is-deadend {
-  background: rgba(255, 59, 48, 0.13);
+  background: rgba(255, 56, 60, 0.13);
   color: #D70015;
 }
 html.dark .cockpit-sosa-status.is-deadend {
-  background: rgba(255, 69, 58, 0.22);
+  background: rgba(255, 66, 69, 0.22);
   color: #FF6961;
 }
 
@@ -8091,14 +8507,14 @@ html.dark .enquete-flag-dot {
 }
 
 .enquete-flag-btn.is-active[id="btn-enquete-flag-deadend"] {
-  background: rgba(255, 59, 48, 0.12);
-  border-color: rgba(255, 59, 48, 0.34);
+  background: rgba(255, 56, 60, 0.12);
+  border-color: rgba(255, 56, 60, 0.34);
   color: #D70015;
   font-weight: 600;
 }
 html.dark .enquete-flag-btn.is-active[id="btn-enquete-flag-deadend"] {
-  background: rgba(255, 69, 58, 0.20);
-  border-color: rgba(255, 69, 58, 0.40);
+  background: rgba(255, 66, 69, 0.20);
+  border-color: rgba(255, 66, 69, 0.40);
   color: #FF6961;
 }
 .enquete-flag-btn.is-active .enquete-flag-dot.is-deadend {
@@ -8138,7 +8554,8 @@ html.dark .enquete-clue-card {
 }
 
 html.platform-desktop .enquete-clue-card {
-  border-radius: 16px;
+  border-radius: 26px !important;
+  corner-shape: squircle;
 }
 
 .enquete-clue-header {
@@ -8192,7 +8609,7 @@ html.dark .enquete-clue-links {
   gap: 4px;
   padding: 5px 10px;
   border-radius: 9999px;
-  background: rgba(0, 122, 255, 0.10);
+  background: rgba(0, 136, 255, 0.10);
   color: var(--apple-blue);
   font-size: 12px;
   line-height: 16px;
@@ -8202,23 +8619,22 @@ html.dark .enquete-clue-links {
 }
 
 html.dark .enquete-clue-link-pill {
-  background: rgba(10, 132, 255, 0.18);
+  background: rgba(0, 145, 255, 0.18);
 }
 
 .enquete-clue-link-pill:hover {
-  background: rgba(0, 122, 255, 0.18);
+  background: rgba(0, 136, 255, 0.18);
 }
 
 /* ── ENQUÊTE : PLEIN ÉCRAN DIRECT + DENSITÉ macOS HIG ── */
 html.platform-desktop #enquete-pills-container,
-html.platform-desktop #search-pills-container {
-  border-radius: 16px !important;
-  border: 0.5px solid rgba(0, 0, 0, 0.06) !important;
-}
-
-html.dark.platform-desktop #enquete-pills-container,
-html.dark.platform-desktop #search-pills-container {
-  border: 0.5px solid rgba(255, 255, 255, 0.08) !important;
+html.platform-desktop #search-pills-container,
+html.platform-desktop #enquete-extraction-summary-card .macos-morph-capsule,
+html.platform-desktop #search-person-photo-indications-page .macos-morph-capsule,
+html.platform-desktop #search-person-ai-confirm-page .macos-morph-capsule {
+  border-radius: 26px !important;
+  corner-shape: squircle;
+  border: 0.5px solid var(--border-hairline) !important;
 }
 
 /* ── PARAMÈTRES : TRANSCRIPTION IA (MODÈLES LOCAUX HORS-LIGNE) ── */
@@ -8234,8 +8650,8 @@ html.dark.platform-desktop #search-pills-container {
   padding: 12px 14px;
   margin-bottom: 16px;
   border-radius: 16px;
-  background: rgba(0, 122, 255, 0.10);
-  border: 0.5px solid rgba(0, 122, 255, 0.25);
+  background: rgba(0, 136, 255, 0.10);
+  border: 0.5px solid rgba(0, 136, 255, 0.25);
 }
 
 html.dark .settings-ai-update-banner.hidden {
@@ -8308,16 +8724,16 @@ html.dark .settings-ai-update-banner {
   margin-bottom: 16px;
   padding: 11px 14px;
   border-radius: 14px;
-  background: rgba(255, 149, 0, 0.10);
-  border: 0.5px solid rgba(255, 149, 0, 0.25);
+  background: rgba(255, 141, 40, 0.10);
+  border: 0.5px solid rgba(255, 141, 40, 0.25);
   color: var(--text-primary);
   font-size: 12.5px;
   line-height: 1.4;
 }
 
 html.dark .settings-ai-notice {
-  background: rgba(255, 159, 10, 0.14);
-  border-color: rgba(255, 159, 10, 0.28);
+  background: rgba(255, 146, 48, 0.14);
+  border-color: rgba(255, 146, 48, 0.28);
 }
 
 .settings-ai-link-btn {
@@ -8397,7 +8813,7 @@ html.dark .settings-ai-badge.is-active {
 }
 
 .settings-ai-badge.is-update {
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 136, 255, 0.12);
   color: var(--apple-blue);
 }
 
@@ -8448,12 +8864,12 @@ html.dark .settings-ai-btn.is-secondary {
 }
 
 .settings-ai-btn.is-danger {
-  background: rgba(255, 59, 48, 0.12);
+  background: rgba(255, 56, 60, 0.12);
   color: var(--apple-red);
 }
 
 html.dark .settings-ai-btn.is-danger {
-  background: rgba(255, 69, 58, 0.18);
+  background: rgba(255, 66, 69, 0.18);
   color: var(--apple-red);
 }
 
@@ -8678,6 +9094,18 @@ html.platform-desktop #person-fiche-scroll {
   align-items: start;
 }
 
+.sources-finder-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.sources-finder-empty {
+  padding: 12px 6px;
+  font-size: 13px;
+  color: var(--apple-label-3);
+}
+
 .source-thumb-item {
   display: flex;
   flex-direction: column;
@@ -8740,12 +9168,12 @@ html.dark .source-thumb-preview {
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 136, 255, 0.12);
   color: var(--apple-blue);
 }
 
 .source-thumb-doc-badge.is-pdf {
-  background: rgba(255, 59, 48, 0.13);
+  background: rgba(255, 56, 60, 0.13);
   color: var(--apple-red);
 }
 
@@ -8863,7 +9291,7 @@ html.platform-desktop #right-settings-sidebar .settings-export-guide p {
   height: 34px;
   border-radius: 9999px;
   border: none;
-  background: rgba(0, 122, 255, 0.12);
+  background: rgba(0, 136, 255, 0.12);
   color: var(--apple-blue);
   display: inline-flex;
   align-items: center;
@@ -8873,16 +9301,16 @@ html.platform-desktop #right-settings-sidebar .settings-export-guide p {
   transition: background-color 0.15s ease, transform 0.14s ease;
 }
 html.dark .settings-ai-icon-dl-btn {
-  background: rgba(10, 132, 255, 0.20);
+  background: rgba(0, 145, 255, 0.20);
 }
 .settings-ai-icon-dl-btn:hover {
-  background: rgba(0, 122, 255, 0.22);
+  background: rgba(0, 136, 255, 0.22);
 }
 .settings-ai-icon-dl-btn:active {
   transform: scale(0.94);
 }
 .settings-ai-icon-dl-btn.is-danger {
-  background: rgba(255, 59, 48, 0.12);
+  background: rgba(255, 56, 60, 0.12);
   color: var(--apple-red);
 }
 .settings-ai-icon-dl-btn.is-secondary {
@@ -8946,8 +9374,104 @@ html.dark .settings-ai-tier-pill {
    ========================================================================== */
 .sources-toolbar-top {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   margin-bottom: 10px;
+}
+
+.sources-person-filter-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sources-person-filter-wrap:empty {
+  display: none;
+}
+
+.sources-person-filter-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sources-person-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, background-color 0.14s ease;
+}
+
+.sources-person-back-btn:hover {
+  background: var(--apple-fill-3);
+}
+
+.sources-person-back-btn:active {
+  transform: scale(0.96);
+}
+
+.sources-person-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  max-width: min(320px, 65vw);
+  padding: 0 6px 0 13px;
+  border-radius: 9999px;
+  background: rgba(0, 136, 255, 0.12);
+  border: 0.5px solid rgba(0, 136, 255, 0.28);
+  color: var(--apple-blue);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sources-person-filter-clear {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(0, 136, 255, 0.16);
+  color: var(--apple-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.sources-person-filter-clear:hover {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+html.platform-mobile .sources-person-back-btn,
+html.platform-mobile .sources-person-filter-chip {
+  height: 44px;
+  font-size: 14px;
+}
+
+html.platform-mobile .sources-person-filter-clear::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .fiche-filter-corner {
@@ -8980,7 +9504,7 @@ html.platform-mobile .fiche-filter-corner {
 
 .lg-filter-btn.has-active-filter {
   color: var(--apple-blue);
-  box-shadow: inset 0 0 0 1.5px rgba(0, 122, 255, 0.45);
+  box-shadow: inset 0 0 0 1.5px rgba(0, 136, 255, 0.45);
 }
 
 .lg-filter-menu {
@@ -9121,17 +9645,17 @@ html.dark .source-thumb-doc-lines {
   letter-spacing: 0.04em;
   padding: 1.5px 5px;
   border-radius: 4px;
-  background: rgba(0, 122, 255, 0.14);
+  background: rgba(0, 136, 255, 0.14);
   color: var(--apple-blue);
 }
 
 .source-thumb-doc-ext.is-pdf {
-  background: rgba(255, 59, 48, 0.14);
+  background: rgba(255, 56, 60, 0.14);
   color: var(--apple-red);
 }
 
 .source-thumb-doc-ext.is-docx {
-  background: rgba(0, 122, 255, 0.14);
+  background: rgba(0, 136, 255, 0.14);
   color: var(--apple-blue);
 }
 
@@ -9185,7 +9709,7 @@ html.dark .enquete-copy-icon-btn {
   border-color: rgba(255, 255, 255, 0.14);
 }
 .enquete-copy-icon-btn:hover {
-  background: rgba(0, 122, 255, 0.14);
+  background: rgba(0, 136, 255, 0.14);
   color: var(--apple-blue);
 }
 .enquete-copy-icon-btn:active {
@@ -9199,15 +9723,15 @@ html.dark .enquete-copy-icon-btn {
   gap: 6px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: rgba(0, 122, 255, 0.06);
-  border: 0.5px solid rgba(0, 122, 255, 0.16);
+  background: rgba(0, 136, 255, 0.06);
+  border: 0.5px solid rgba(0, 136, 255, 0.16);
 }
 .enquete-ai-progress-box.hidden {
   display: none !important;
 }
 html.dark .enquete-ai-progress-box {
-  background: rgba(10, 132, 255, 0.12);
-  border-color: rgba(10, 132, 255, 0.24);
+  background: rgba(0, 145, 255, 0.12);
+  border-color: rgba(0, 145, 255, 0.24);
 }
 .enquete-ai-progress-top {
   display: flex;
@@ -9277,19 +9801,19 @@ html.dark .enquete-crosscheck-pill.is-ok {
   color: #30D158;
 }
 .enquete-crosscheck-pill.is-warn {
-  background: rgba(255, 149, 0, 0.14);
+  background: rgba(255, 141, 40, 0.14);
   color: #C96A00;
 }
 html.dark .enquete-crosscheck-pill.is-warn {
-  background: rgba(255, 159, 10, 0.20);
+  background: rgba(255, 146, 48, 0.20);
   color: var(--apple-orange);
 }
 .enquete-crosscheck-pill.is-err {
-  background: rgba(255, 59, 48, 0.14);
+  background: rgba(255, 56, 60, 0.14);
   color: #D70015;
 }
 html.dark .enquete-crosscheck-pill.is-err {
-  background: rgba(255, 69, 58, 0.20);
+  background: rgba(255, 66, 69, 0.20);
   color: #FF6961;
 }
 .enquete-crosscheck-list {
@@ -9322,11 +9846,11 @@ html.dark .enquete-crosscheck-pill.is-err {
   color: #248A3D;
 }
 .enquete-crosscheck-ico.is-warn {
-  background: rgba(255, 149, 0, 0.18);
+  background: rgba(255, 141, 40, 0.18);
   color: #C96A00;
 }
 .enquete-crosscheck-ico.is-err {
-  background: rgba(255, 59, 48, 0.16);
+  background: rgba(255, 56, 60, 0.16);
   color: #D70015;
 }
 
@@ -9339,13 +9863,13 @@ html.dark .enquete-crosscheck-pill.is-err {
   height: 7px;
   border-radius: 9999px;
   background: var(--apple-red);
-  box-shadow: 0 0 0 2px rgba(255, 59, 48, 0.18);
+  box-shadow: 0 0 0 2px rgba(255, 56, 60, 0.18);
   display: inline-block;
   flex-shrink: 0;
 }
 html.dark .enquete-uncertain-dot {
   background: var(--apple-red);
-  box-shadow: 0 0 0 2px rgba(255, 69, 58, 0.26);
+  box-shadow: 0 0 0 2px rgba(255, 66, 69, 0.26);
 }
 
 /* Section 1 : Miniature réelle du document à gauche */
@@ -9441,19 +9965,19 @@ html.dark .enquete-sec1-doc-empty {
   position: absolute;
   pointer-events: auto;
   border-radius: 4px;
-  background: rgba(0, 122, 255, 0.22);
-  border: 1.5px solid rgba(0, 122, 255, 0.65);
+  background: rgba(0, 136, 255, 0.22);
+  border: 1.5px solid rgba(0, 136, 255, 0.65);
   cursor: pointer;
   padding: 0;
   transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
 .enquete-doc-hl-box:hover {
-  background: rgba(0, 122, 255, 0.34);
+  background: rgba(0, 136, 255, 0.34);
 }
 .enquete-doc-hl-box.is-active {
-  background: rgba(255, 149, 0, 0.36);
+  background: rgba(255, 141, 40, 0.36);
   border-color: var(--apple-orange);
-  box-shadow: 0 0 0 2px rgba(255, 149, 0, 0.35);
+  box-shadow: 0 0 0 2px rgba(255, 141, 40, 0.35);
   z-index: 2;
 }
 
@@ -9463,36 +9987,36 @@ html.dark .enquete-sec1-doc-empty {
   overflow-y: auto;
   padding: 8px 10px;
   border-radius: 10px;
-  background: rgba(0, 122, 255, 0.045);
-  border: 0.5px solid rgba(0, 122, 255, 0.14);
+  background: rgba(0, 136, 255, 0.045);
+  border: 0.5px solid rgba(0, 136, 255, 0.14);
   font-size: 12px;
   line-height: 1.48;
   color: var(--text-primary);
   white-space: pre-wrap;
 }
 html.dark .enquete-transcription-hl-box {
-  background: rgba(10, 132, 255, 0.09);
-  border-color: rgba(10, 132, 255, 0.22);
+  background: rgba(0, 145, 255, 0.09);
+  border-color: rgba(0, 145, 255, 0.22);
 }
 .enquete-hl-word {
-  background: rgba(0, 122, 255, 0.18);
+  background: rgba(0, 136, 255, 0.18);
   color: inherit;
   border-radius: 3px;
   padding: 0 2px;
 }
 .enquete-hl-word.is-active {
-  background: rgba(255, 149, 0, 0.44);
+  background: rgba(255, 141, 40, 0.44);
   color: #1D1D1F;
   font-weight: 600;
-  box-shadow: 0 0 0 1px rgba(255, 149, 0, 0.55);
+  box-shadow: 0 0 0 1px rgba(255, 141, 40, 0.55);
 }
 html.dark .enquete-hl-word.is-active {
-  background: rgba(255, 159, 10, 0.45);
+  background: rgba(255, 146, 48, 0.45);
   color: #FFFFFF;
 }
 [data-enquete-field].is-hl-selected {
-  box-shadow: 0 0 0 2px rgba(255, 149, 0, 0.32);
-  border-color: rgba(255, 149, 0, 0.72) !important;
+  box-shadow: 0 0 0 2px rgba(255, 141, 40, 0.32);
+  border-color: rgba(255, 141, 40, 0.72) !important;
 }
 
 /* Bouton Compléter le lieu */
@@ -9507,14 +10031,14 @@ html.dark .enquete-hl-word.is-active {
   font-size: 12px;
   font-weight: 600;
   color: var(--apple-blue);
-  background: rgba(0, 122, 255, 0.10);
-  border: 0.5px solid rgba(0, 122, 255, 0.22);
+  background: rgba(0, 136, 255, 0.10);
+  border: 0.5px solid rgba(0, 136, 255, 0.22);
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.14s ease, transform 0.14s ease;
 }
 .enquete-place-complete-btn:hover {
-  background: rgba(0, 122, 255, 0.16);
+  background: rgba(0, 136, 255, 0.16);
 }
 .enquete-place-complete-btn:active {
   transform: scale(0.97);
@@ -9524,8 +10048,8 @@ html.dark .enquete-hl-word.is-active {
   cursor: wait;
 }
 html.dark .enquete-place-complete-btn {
-  background: rgba(10, 132, 255, 0.18);
-  border-color: rgba(10, 132, 255, 0.30);
+  background: rgba(0, 145, 255, 0.18);
+  border-color: rgba(0, 145, 255, 0.30);
   color: #409CFF;
 }
 
@@ -10162,6 +10686,14 @@ html.platform-mobile main > section[id^="view-"]:not(.hidden) {
    ========================================================================== */
 html.platform-mobile #person-fiche-sheet {
   z-index: 95 !important;
+}
+
+html.platform-mobile.enquete-split-fiche #app-root-shell {
+  z-index: 98 !important;
+}
+
+html.platform-mobile.enquete-split-fiche #search-person-page-next.enquete-bottom-sheet {
+  z-index: 99 !important;
 }
 
 html.platform-mobile #person-fiche-sheet #person-fiche-scroll {
@@ -11256,10 +11788,26 @@ html.platform-mobile .fiche-act-status-mono {
    SEPARATEUR 0.5px INSET 20px, CHEVRON FIN 7x12)
    ========================================================================== */
 .fiche-health-details-card,
-.fiche-settings-group {
+.fiche-settings-group,
+.fiche-widget-card,
+.fiche-checklist-vertical-card,
+.enquete-clue-card {
   border-radius: 26px !important;
+  corner-shape: squircle;
+}
+
+.fiche-health-details-card,
+.fiche-settings-group {
   background: var(--apple-card-bg);
   border: 0.5px solid var(--border-hairline);
+}
+
+.enquete-crosscheck-card,
+.enquete-ai-progress-box,
+.enquete-sec1-doc-frame,
+.enquete-sec1-doc-empty,
+.fiche-progress-modal-card {
+  corner-shape: squircle;
 }
 
 .fiche-health-details-card.is-interactive {
@@ -11363,6 +11911,8 @@ html.platform-mobile .fiche-progress-modal-overlay {
 .fiche-progress-sheet {
   width: 100%;
   max-width: 380px;
+  height: 460px;
+  max-height: 82dvh;
   background: var(--apple-card-bg);
   border: 0.5px solid var(--border-hairline);
   border-radius: 28px;
@@ -11372,6 +11922,7 @@ html.platform-mobile .fiche-progress-modal-overlay {
   align-items: center;
   text-align: center;
   gap: 8px;
+  overflow: hidden;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
   transform: scale(0.94) translateY(12px);
   transition: transform 0.36s cubic-bezier(0.22, 1.08, 0.36, 1);
@@ -11383,13 +11934,14 @@ html.platform-mobile .fiche-progress-modal-overlay {
 
 html.platform-mobile .fiche-progress-sheet {
   max-width: 100%;
-  min-height: 48dvh;
-  max-height: 62dvh;
+  height: 62dvh !important;
+  min-height: 62dvh !important;
+  max-height: 62dvh !important;
   border-radius: 32px 32px 0 0;
   border-left: none;
   border-right: none;
   border-bottom: none;
-  padding: 10px 24px calc(28px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 24px calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateY(100%);
 }
 
@@ -11454,11 +12006,39 @@ html.platform-mobile .fiche-progress-grabber {
   width: 16px;
   height: 16px;
   color: var(--apple-label-3);
-  transition: transform 0.2s cubic-bezier(0.22, 1.08, 0.36, 1);
+  transition: transform 0.34s cubic-bezier(0.22, 1.12, 0.36, 1);
 }
 
 .fiche-finder-arrow.is-open {
   transform: rotate(90deg);
+}
+
+.fiche-finder-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.22, 1.08, 0.36, 1),
+    opacity 0.24s ease,
+    transform 0.36s cubic-bezier(0.22, 1.08, 0.36, 1);
+}
+
+.fiche-finder-body.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.fiche-finder-body-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+#header-sources-filter-anchor.hidden {
+  display: none !important;
 }
 
 .fiche-finder-title {
@@ -11539,10 +12119,1053 @@ html, body {
   color: var(--apple-green);
 }
 
-/* Sous-page Détails : 2/3 gauche (App / Documents) + 1/3 droite (GEDCOM) non modifiables */
+/* Sous-page Détails : 2/3 gauche (Vérifié) + 1/3 droite (GEDCOM / JSON) non modifiables */
 .fiche-details-split-page {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 10px;
+  align-items: start;
+}
+
+.fiche-details-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fiche-details-col-title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--apple-label-2);
+  padding-left: 12px;
+}
+
+.fiche-health-label-short {
+  display: none;
+}
+
+html.platform-mobile .fiche-details-split-page .fiche-health-label-full {
+  display: none;
+}
+
+html.platform-mobile .fiche-details-split-page .fiche-health-label-short {
+  display: inline;
+}
+
+html.platform-mobile .fiche-details-split-page .fiche-health-row {
+  padding: 0 12px;
+  gap: 8px;
+}
+
+html.platform-mobile .fiche-details-split-page .fiche-health-row.is-gedcom-only {
+  padding: 0 10px;
+}
+
+html.platform-mobile .fiche-details-split-page .fiche-health-row + .fiche-health-row::before {
+  left: 12px;
+  right: 12px;
+}
+
+/* ==========================================================================
+   APPLE HIG macOS 27 STRICT DESKTOP METRICS (Fiche, Enquête & Extraction)
+   - Ligne standard : 40px, padding horizontal 16px, filet 0.5px inset 16px
+   - Typographie Body macOS 27 : 13px / 16px
+   - GroupBox Squircle : border-radius 20px
+   (iOS 27 Mobile conserve 52px / 17px / r=26px)
+   ========================================================================== */
+html.platform-desktop .fiche-settings-group,
+html.platform-desktop .fiche-health-details-card,
+html.platform-desktop .fiche-widget-card,
+html.platform-desktop .fiche-checklist-vertical-card,
+html.platform-desktop .enquete-photo-sections-group,
+html.platform-desktop #enquete-pills-container,
+html.platform-desktop .enquete-clue-card,
+html.platform-desktop #enquete-extraction-summary-card .macos-morph-capsule,
+html.platform-desktop #search-person-ai-confirm-page .macos-morph-capsule {
+  border-radius: 20px !important;
+  corner-shape: squircle;
+}
+
+html.platform-desktop .fiche-settings-row,
+html.platform-desktop .fiche-health-row,
+html.platform-desktop .enquete-photo-row,
+html.platform-desktop #enquete-photo-sections-group .enquete-photo-sec-header,
+html.platform-desktop #enquete-pills-container .enquete-readonly-meta,
+html.platform-desktop #enquete-pills-container .enquete-accordion-header,
+html.platform-desktop #enquete-pills-container .macos-morph-capsule > div:first-child {
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 16px !important;
+}
+
+html.platform-desktop .fiche-settings-row-title,
+html.platform-desktop .fiche-act-status-mono,
+html.platform-desktop .fiche-settings-row-count,
+html.platform-desktop .fiche-health-row-label,
+html.platform-desktop .fiche-health-row-val,
+html.platform-desktop #enquete-photo-sections-group .enquete-photo-sec-header,
+html.platform-desktop #enquete-photo-sections-group .enquete-photo-row-label,
+html.platform-desktop #view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input,
+html.platform-desktop #enquete-pills-container .enquete-readonly-meta-label,
+html.platform-desktop #enquete-pills-container .enquete-readonly-meta-value,
+html.platform-desktop #enquete-pills-container .macos-morph-capsule > div:first-child span {
+  font-size: 13px !important;
+  line-height: 16px !important;
+}
+
+html.platform-desktop #view-search.hig-macos27-spacing #search-person-photo-indications-page .enquete-photo-row-input {
+  height: 38px !important;
+  min-height: 38px !important;
+}
+
+html.platform-desktop .fiche-health-row + .fiche-health-row::before,
+html.platform-desktop .enquete-photo-row + .enquete-photo-row::before,
+html.platform-desktop .fiche-settings-item-wrap + .fiche-settings-item-wrap::before {
+  left: 16px !important;
+  right: 16px !important;
+}
+
+#enquete-photo-sections-group .enquete-sec1-doc-col {
+  padding: 12px 16px 6px;
+}
+
+#enquete-photo-sections-group .enquete-photo-sec-content > div:not(.grid):not(.enquete-photo-sub-group):not(.enquete-sec1-layout):not(.space-y-4):not(.space-y-2\.5),
+#enquete-photo-sections-group .enquete-photo-sec-content > .space-y-2 > div:not(.grid),
+#enquete-photo-sections-group .enquete-sec1-layout ~ div {
+  padding: 8px 16px 14px;
+}
+
+/* Annuler le row-gap: 16px !important hérité de .hig-macos27-spacing sur les grilles converties en liste 1 ligne = 1 champ */
+#view-search.hig-macos27-spacing #search-person-photo-indications-page .grid,
+#view-search.hig-macos27-spacing #search-person-photo-indications-page .grid.gap-2,
+#view-search.hig-macos27-spacing #search-person-photo-indications-page .grid.gap-2\.5,
+#view-search.hig-macos27-spacing #search-person-photo-indications-page .grid.gap-3 {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0 !important;
+  row-gap: 0 !important;
+  column-gap: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+/* Alignement strict des débuts de titres, des flèches sur le même axe, et des + à gauche des flèches */
+.enquete-photo-sub-header-wrap {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 16px !important;
+  cursor: pointer;
+}
+
+html.platform-mobile .enquete-photo-sub-header-wrap {
+  height: 52px !important;
+  min-height: 52px !important;
+  padding: 0 20px !important;
+}
+
+.enquete-photo-sub-header {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  min-height: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+}
+
+.enquete-photo-sub-title {
+  font-size: 13px !important;
+  line-height: 16px !important;
+  font-weight: 500 !important;
+  color: var(--apple-label-1) !important;
+}
+
+html.platform-mobile .enquete-photo-sub-title {
+  font-size: 17px !important;
+  line-height: 22px !important;
+  font-weight: 400 !important;
+}
+
+.enquete-photo-sub-chev-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.enquete-photo-sub-row.is-open > .enquete-photo-sub-header-wrap .enquete-photo-sec-chevron {
+  transform: rotate(90deg);
+  color: var(--apple-blue);
+}
+
+.enquete-photo-row-select {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  text-align: right;
+  text-align-last: right;
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  font-size: 13px !important;
+  line-height: 16px !important;
+  font-weight: 400 !important;
+  color: var(--apple-label-1) !important;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+html.platform-mobile .enquete-photo-row-select {
+  font-size: 17px !important;
+  line-height: 22px !important;
+}
+
+.enquete-sec-status-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.enquete-sec-status-ico.is-done {
+  color: var(--apple-green);
+}
+
+.enquete-sec-status-ico.is-pending {
+  color: var(--apple-gray);
+}
+
+/* En mode split Fiche, masquer le sélecteur 4 actes (l'accès se fait uniquement depuis Fiche) */
+html.platform-desktop.enquete-split-fiche #enquete-pills-container:not(:has(.is-expanded)),
+html.platform-desktop.enquete-split-fiche #enquete-pills-container > .macos-pill-slot.is-collapsed {
+  display: none !important;
+}
+
+/* Masquer le titre Naissance/Mariage/Décès/Autre dans la carte Enquête déployée + refonte 1 ligne = 1 champ */
+#enquete-pills-container .macos-morph-capsule.is-expanded > div:first-child > span {
+  display: none !important;
+}
+
+#enquete-pills-container [id^="enquete-body-"] {
+  padding: 0 !important;
+}
+
+.enquete-body-unified {
+  display: flex;
+  flex-direction: column;
+}
+
+.enquete-top-summary-grid.is-full-doc {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100% !important;
+  padding: 12px 16px !important;
+  gap: 0 !important;
+}
+
+.enquete-top-summary-grid.is-full-doc .enquete-doc-preview-col,
+.enquete-top-summary-grid.is-full-doc .enquete-doc-preview-card {
+  width: 100% !important;
+}
+
+.enquete-top-summary-grid.is-full-doc .enquete-doc-preview-card {
+  min-height: 110px;
+}
+
+#enquete-pills-container .enquete-readonly-meta-list,
+#enquete-pills-container .enquete-accordion-group,
+#enquete-pills-container .enquete-conclusion-block {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+#enquete-pills-container .enquete-readonly-meta,
+#enquete-pills-container .enquete-accordion-header,
+#enquete-pills-container .enquete-conclusion-header-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 12px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 16px !important;
+  position: relative;
+  text-align: left !important;
+}
+
+#enquete-pills-container .enquete-readonly-meta::before,
+#enquete-pills-container .enquete-accordion-row::before,
+#enquete-pills-container .enquete-conclusion-block::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+#enquete-pills-container .enquete-accordion-row,
+#enquete-pills-container .enquete-conclusion-block {
+  position: relative;
+}
+
+#enquete-pills-container .enquete-conclusion-body {
+  padding: 0 16px 14px;
+}
+
+#enquete-pills-container [id^="enquete-body-"] > .enquete-body-unified ~ div {
+  padding: 12px 16px 16px;
+  border-top: 0.5px solid var(--border-hairline);
+}
+
+html.platform-mobile #enquete-pills-container .enquete-readonly-meta,
+html.platform-mobile #enquete-pills-container .enquete-accordion-header,
+html.platform-mobile #enquete-pills-container .enquete-conclusion-header-row {
+  height: 52px !important;
+  min-height: 52px !important;
+  padding: 0 20px !important;
+}
+
+/* Choix initial (Importer des actes | Saisie manuelle) : sans contour, séparation hairline 0.5px */
+.enquete-choice-split {
+  display: flex;
   align-items: stretch;
+  width: 100%;
+  border-top: 0.5px solid var(--border-hairline);
+}
+
+.enquete-choice-split-btn {
+  flex: 1 1 0%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 68px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--apple-label-1);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.enquete-choice-split-btn:hover {
+  background: var(--apple-fill-4);
+}
+
+.enquete-choice-split-btn:active {
+  transform: scale(0.985);
+}
+
+.enquete-choice-split-divider {
+  width: 0.5px;
+  align-self: stretch;
+  margin: 10px 0;
+  background: var(--border-hairline);
+  flex-shrink: 0;
+}
+
+/* Bouton Supprimer en bas à gauche sans conteneur derrière */
+#enquete-pills-container .enquete-bottom-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 2px 0 0;
+  border-top: none;
+}
+
+html.platform-mobile #enquete-pills-container .enquete-bottom-actions {
+  padding: 4px 0 0;
+}
+
+/* Suppression du gros conteneur #enquete-pills-container derrière les 3 cartes (uniquement si la capsule ouverte contient .enquete-body-unified) */
+#enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+html.dark #enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+html.platform-desktop #enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+html.dark.platform-desktop #enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+html.platform-mobile #enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+html.dark.platform-mobile #enquete-pills-container:has(.macos-morph-capsule.is-expanded .enquete-body-unified),
+#enquete-pills-container .macos-morph-capsule.is-expanded:has(.enquete-body-unified) {
+  background: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+}
+
+#enquete-pills-container .macos-morph-capsule.is-expanded:has(.enquete-body-unified) > div:first-child {
+  padding: 0 4px 10px !important;
+  border-bottom: none !important;
+}
+
+#enquete-pills-container .enquete-body-unified {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#enquete-pills-container .enquete-unified-card {
+  background: var(--apple-group-bg);
+  border-radius: 16px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--border-hairline);
+  overflow: hidden;
+}
+
+html.platform-mobile #enquete-pills-container .enquete-unified-card {
+  background: var(--apple-card-bg);
+}
+
+#enquete-pills-container .enquete-unified-card .enquete-readonly-meta-solo::before,
+#enquete-pills-container .enquete-unified-card .enquete-accordion-row::before {
+  display: none !important;
+}
+
+#enquete-pills-container .enquete-unified-card .enquete-top-summary-grid.is-full-doc {
+  padding: 14px 16px !important;
+}
+
+/* Flou progressif (Scroll Edge Effect Soft) identique à Sources sur Extraction */
+html.platform-desktop #search-person-page-next .enquete-sheet-grabber-bar {
+  height: 56px !important;
+  min-height: 56px !important;
+}
+
+html.platform-desktop #search-person-page-next .enquete-sheet-save-btn {
+  right: 20px !important;
+}
+
+html.platform-mobile #search-person-page-next .enquete-sheet-grabber-bar {
+  height: calc(env(safe-area-inset-top, 0px) + 56px) !important;
+  min-height: calc(env(safe-area-inset-top, 0px) + 56px) !important;
+  background: linear-gradient(180deg, #F2F2F7 0%, rgba(242, 242, 247, 0.92) 38%, rgba(242, 242, 247, 0.45) 74%, rgba(242, 242, 247, 0) 100%) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(170%) !important;
+  backdrop-filter: blur(14px) saturate(170%) !important;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%) !important;
+}
+
+html.dark.platform-mobile #search-person-page-next .enquete-sheet-grabber-bar {
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.45) 74%, rgba(0, 0, 0, 0) 100%) !important;
+}
+
+/* Titre Nom Prénom dans le header Enquête mobile (Apple HIG iOS 27 : 17px SemiBold) + padding sous header */
+.enquete-sheet-header-title {
+  display: none;
+}
+
+html.platform-mobile .enquete-sheet-header-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  height: 44px;
+  max-width: calc(100% - 216px);
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--apple-label-1);
+  pointer-events: none;
+  text-align: center;
+}
+
+html.platform-mobile #enquete-sheet-identity-header {
+  display: none !important;
+}
+
+html.platform-mobile #search-person-page-next .enquete-sheet-scroll {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 68px) !important;
+}
+
+/* Alignement des pastilles sur les sous-sections (Père, Mère, Cercle FAN) */
+#enquete-pills-container .enquete-photo-sub-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* État désactivé du bouton Enregistrer dans la toolbar */
+.enquete-sheet-save-btn.is-disabled,
+.enquete-sheet-save-btn:disabled {
+  background: var(--apple-fill-3) !important;
+  color: var(--apple-label-3) !important;
+  box-shadow: none !important;
+  cursor: not-allowed !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+/* ==========================================================================
+   AUDIT INTRA-FICHE, VÉRIFICATION PAR MAILLON & DÉPÔT EN LOT (APPLE HIG)
+   ========================================================================== */
+.fiche-audit-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  border: none;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), background 0.16s ease;
+}
+
+.fiche-audit-trigger-btn:hover {
+  background: var(--apple-fill-3);
+  transform: scale(1.06);
+}
+
+.fiche-provenance-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.fiche-type-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.fiche-type-pill.is-temp {
+  background: rgba(255, 141, 40, 0.14);
+  color: var(--apple-orange);
+}
+
+.fiche-type-pill.is-official {
+  background: rgba(52, 199, 89, 0.14);
+  color: var(--apple-green);
+}
+
+.fiche-type-pill.is-standard {
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+}
+
+.fiche-progress-sheet.fiche-audit-sheet {
+  max-width: 520px;
+  height: 460px;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.fiche-audit-hero.is-compact {
+  padding: 2px 0 10px;
+}
+
+.fiche-audit-list {
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  background: var(--apple-group-bg);
+  border-radius: 16px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--border-hairline);
+}
+
+.fiche-hero-flag-btn.is-single {
+  background: rgba(0, 136, 255, 0.14);
+  color: var(--apple-blue);
+}
+
+.fiche-audit-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 0 12px;
+}
+
+.fiche-audit-shield {
+  width: 56px;
+  height: 56px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.fiche-audit-explain {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--apple-label-2);
+  margin-top: 4px;
+}
+
+.fiche-audit-list {
+  overflow-y: auto;
+  max-height: 44dvh;
+  background: var(--apple-group-bg);
+  border-radius: 16px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--border-hairline);
+}
+
+html.platform-mobile .fiche-audit-list {
+  background: var(--apple-card-bg);
+}
+
+.fiche-audit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  position: relative;
+}
+
+.fiche-audit-row + .fiche-audit-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+.fiche-audit-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+
+.fiche-audit-dot.is-pass { background: var(--apple-green); }
+.fiche-audit-dot.is-warning { background: var(--apple-orange); }
+.fiche-audit-dot.is-error { background: var(--apple-red); }
+.fiche-audit-dot.is-info { background: var(--apple-blue); }
+
+.fiche-audit-row-body {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.fiche-audit-row-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fiche-audit-row-cat {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  background: var(--apple-fill-4);
+  padding: 1px 7px;
+  border-radius: 9999px;
+}
+
+.fiche-audit-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+}
+
+.fiche-audit-row-detail {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--apple-label-2);
+  margin-top: 2px;
+}
+
+.fiche-lineage-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.fiche-lineage-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  margin-left: auto;
+}
+
+.fiche-lineage-badge.is-verified { background: rgba(52, 199, 89, 0.14); color: var(--apple-green); }
+.fiche-lineage-badge.is-draft { background: rgba(255, 141, 40, 0.14); color: var(--apple-orange); }
+.fiche-lineage-badge.is-broken { background: rgba(255, 56, 60, 0.14); color: var(--apple-red); }
+.fiche-lineage-badge.is-unverified { background: var(--apple-fill-4); color: var(--apple-label-2); }
+
+/* Dépôt en lot (Sources) */
+.sources-batch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  background: rgba(0, 136, 255, 0.12);
+  color: var(--apple-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sources-batch-btn:hover {
+  background: rgba(0, 136, 255, 0.20);
+}
+
+.batch-upload-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 14px;
+  corner-shape: squircle;
+  background: var(--apple-fill-4);
+  border: 1px dashed var(--border-hairline);
+  cursor: pointer;
+  text-align: center;
+  transition: background 0.16s ease;
+}
+
+.batch-upload-box:hover {
+  background: var(--apple-fill-3);
+}
+
+.batch-preview-row {
+  padding: 10px 14px;
+  position: relative;
+}
+
+.batch-preview-row + .batch-preview-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 0.5px;
+  background: var(--border-hairline);
+}
+
+.batch-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--apple-fill-4);
+  border: 0.5px solid var(--border-hairline);
+  font-size: 12px;
+  color: var(--apple-label-1);
+}
+
+/* Modale Dépôt de document : Full Screen Sheet en 3 étapes + FAB bas-droite + Annuler bas-gauche + Importer haut-droite */
+.fiche-progress-modal-overlay.batch-fullscreen-overlay {
+  padding: 0 !important;
+  align-items: stretch !important;
+  justify-content: stretch !important;
+}
+
+.batch-fullscreen-sheet {
+  position: relative;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: 100dvh !important;
+  min-height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 !important;
+  border: none !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  background: var(--apple-window-bg) !important;
+  box-shadow: none !important;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  overflow: hidden;
+}
+
+.batch-fullscreen-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) + 56px);
+  padding: env(safe-area-inset-top, 0px) 16px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.batch-fullscreen-header button {
+  pointer-events: auto;
+}
+
+.batch-header-spacer {
+  width: 84px;
+}
+
+.batch-fullscreen-scroll {
+  flex: 1 1 0%;
+  width: 100%;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scroll-behavior: smooth;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 56px);
+}
+
+.batch-step-section {
+  min-height: calc(100dvh - env(safe-area-inset-top, 0px) - 56px);
+  width: 100%;
+  padding: 24px 20px calc(88px + env(safe-area-inset-bottom, 0px));
+  scroll-snap-align: start;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.batch-step-center {
+  width: 100%;
+  max-width: 540px;
+  margin: 0 auto;
+}
+
+.batch-prompt-pill {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+  font-size: 13px;
+  font-weight: 600;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.batch-step3-card {
+  background: var(--apple-group-bg);
+  border-radius: 18px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--border-hairline);
+  padding: 16px;
+}
+
+html.platform-mobile .batch-step3-card {
+  background: var(--apple-card-bg);
+}
+
+.batch-wheel-picker {
+  height: 156px;
+}
+
+.batch-wheel-picker .ios27-wheel-list {
+  padding: 60px 0;
+}
+
+.batch-bottom-cancel-btn {
+  position: fixed;
+  left: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  z-index: 15;
+}
+
+.batch-next-fab {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  width: 48px;
+  height: 48px;
+  border-radius: 9999px;
+  background: var(--apple-blue);
+  color: #FFFFFF;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 136, 255, 0.34);
+  cursor: pointer;
+  z-index: 15;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.16s ease;
+}
+
+.batch-next-fab:active {
+  transform: scale(0.94);
+}
+
+/* Modale Sosa 1 simplifiée façon Apple HIG iOS 27 (Wheel Picker sans conteneur, même hauteur) */
+.ios27-root-modal {
+  width: 100%;
+  max-width: 360px !important;
+  height: 460px;
+  max-height: 82dvh;
+  padding: 22px 24px !important;
+  border-radius: 28px !important;
+  corner-shape: squircle;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  overflow: hidden;
+}
+
+html.platform-mobile .ios27-root-modal {
+  max-width: 100% !important;
+  height: 62dvh !important;
+  min-height: 62dvh !important;
+  max-height: 62dvh !important;
+  padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.ios27-wheel-picker {
+  position: relative;
+  width: 100%;
+  height: 156px;
+  overflow: hidden;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.ios27-wheel-highlight {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 10px;
+  background: var(--apple-fill-4);
+  pointer-events: none;
+}
+
+.ios27-wheel-scroll {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  scroll-snap-type: y mandatory;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+}
+
+.ios27-wheel-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.ios27-wheel-list {
+  display: flex;
+  flex-direction: column;
+  padding: 60px 0;
+}
+
+.ios27-wheel-item {
+  height: 36px;
+  min-height: 36px;
+  width: 100%;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  scroll-snap-align: center;
+  background: transparent;
+  border: none;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--apple-label-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 0.14s ease, font-weight 0.14s ease, transform 0.14s ease;
+}
+
+.ios27-wheel-item.is-selected {
+  font-size: 16.5px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+}
+
+.ios27-root-self-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 36px;
+  padding: 0 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ios27-modal-btn-cancel,
+.ios27-modal-btn-confirm {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: filter 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ios27-modal-btn-cancel {
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+}
+
+.ios27-modal-btn-confirm {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+.ios27-modal-btn-cancel:active,
+.ios27-modal-btn-confirm:active {
+  transform: scale(0.97);
 }
