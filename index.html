@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.186" />
+  <link rel="stylesheet" href="styles.css?v=2026.196" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -117,12 +117,13 @@
           </button>
         </div>
 
-        <!-- Bouton Dépôt de document + tri Sources (pilule fusionnée dans le header à droite sur l'onglet Sources) -->
+        <!-- Bouton Dépôt de document + tri Sources (pilule fusionnée Apple HIG iOS 27 dans le header) -->
         <div id="header-sources-filter-anchor" class="lg-filter-anchor hidden">
-          <div class="macos-nav-pill is-fused">
+          <div class="macos-nav-pill is-fused sources-fused-pill">
             <button type="button" onclick="openBatchImportModal()" title="Dépôt de document" aria-label="Dépôt de document" class="macos-nav-pill-btn">
               <i data-lucide="inbox" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
+            <span class="macos-nav-pill-divider" aria-hidden="true"></span>
             <button type="button" id="btn-sources-filter" onclick="event.stopPropagation(); toggleLgFilterMenu('sources');" title="Filtrer et trier" aria-label="Filtrer et trier" aria-expanded="false" class="macos-nav-pill-btn lg-filter-btn">
               <i data-lucide="sliders-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
@@ -140,6 +141,11 @@
             <i data-lucide="x" class="w-3.5 h-3.5"></i>
           </button>
         </div>
+
+        <!-- Bouton 3 points (Overflow Apple HIG lorsque le header manque de place) -->
+        <button type="button" id="btn-toolbar-overflow" onclick="toggleToolbarOverflowMenu(event)" title="Plus d'actions" aria-label="Plus d'actions" aria-expanded="false" class="macos-round-btn toolbar-overflow-btn hidden shrink-0">
+          <i data-lucide="more-horizontal" class="w-4 h-4 stroke-[2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+        </button>
 
         <!-- 2. Bouton Menu Pilule dynamique (Icône + Titre de la page active, style Apple Sports) -->
         <button id="btn-toolbar-more" onclick="toggleToolbarMoreMenu(event)" title="Menu" class="macos-round-btn toolbar-menu-pill shrink-0" aria-label="Menu de navigation et options">
@@ -854,6 +860,15 @@
               <div id="sources-person-filter-chip-wrap" class="sources-person-filter-wrap"></div>
             </div>
             <div id="sources-cards-grid" class="sources-finder-sections"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VUE 4B : ANNUAIRE FICHE (FICHE / FICHE TEMPORAIRE)              -->
+        <!-- =============================================================== -->
+        <section id="view-fiche-directory" class="hidden w-full h-full overflow-y-auto p-4 sm:p-6">
+          <div class="sources-grid-wrap">
+            <div id="fiche-directory-sections" class="sources-finder-sections"></div>
           </div>
         </section>
 
@@ -4159,7 +4174,6 @@
     </div>
 
     <!-- =================================================================== -->
-    <!-- =================================================================== -->
     <!-- PAGE FICHE INDIVIDUELLE PLEIN ÉCRAN (APPLE HEALTH PROFILE iOS 27)   -->
     <!-- =================================================================== -->
     <aside id="person-fiche-sheet" class="flex flex-col no-print overflow-hidden" aria-hidden="true">
@@ -5091,7 +5105,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.295"></script>
+  <script src="app.js?v=2026.305"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};
