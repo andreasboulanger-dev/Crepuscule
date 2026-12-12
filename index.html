@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.196" />
+  <link rel="stylesheet" href="styles.css?v=2026.199" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -667,36 +667,24 @@
         <!-- =============================================================== -->
         <section id="view-tree" class="hidden w-full h-full relative overflow-hidden tree-canvas-grid cursor-grab active:cursor-grabbing">
           
-          <!-- Contrôles flottants en haut à droite (Apple iOS 26/27 Liquid Glass HIG, décalés sous le header + safe-area) -->
+          <!-- Contrôles flottants verticaux en haut à droite (Apple macOS 27 / iOS 27 Liquid Glass HIG) -->
           <div id="tree-mode-dropdown" class="tree-floating-controls no-print" role="toolbar" aria-label="Contrôles de l'arbre">
-            <!-- Bouton Revenir au De Cujus (Sosa 1) si la racine a été changée -->
-            <button type="button" id="btn-tree-reset-root" onclick="resetTreeRootToDeCujus()" class="hidden macos-pull-down-btn tree-ctrl-pill shrink-0 text-[#FF9500] dark:text-[#FF9F0A]" title="Revenir au De Cujus permanent (Sosa 1)" aria-label="Revenir au De Cujus">
-              <i data-lucide="corner-up-left" class="w-3.5 h-3.5 stroke-[2]"></i>
-              <span id="tree-root-person-name" class="tree-ctrl-label">Sosa 1</span>
-            </button>
-
             <!-- Bouton Réinitialiser le placement libre (visible uniquement en mode Placement libre si déplacé) -->
             <button type="button" id="btn-tree-reset-free-layout" onclick="resetFreeLayoutPositions()" class="hidden macos-round-btn tree-ctrl-btn shrink-0" title="Réinitialiser le placement des cartes" aria-label="Réinitialiser le placement">
               <i data-lucide="rotate-ccw" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
 
-            <!-- 0. Afficher/masquer les pistes GEDCOM/JSON non vérifiées (Option A) -->
-            <button type="button" id="btn-tree-hypotheses" onclick="toggleTreeUnverifiedHypotheses()" class="macos-pull-down-btn tree-ctrl-pill shrink-0" title="Afficher ou masquer les pistes GEDCOM/JSON non vérifiées" aria-label="Pistes GEDCOM">
-              <i data-lucide="layers" class="w-3.5 h-3.5 stroke-[2]"></i>
-              <span class="tree-ctrl-label">Pistes GEDCOM</span>
+            <!-- 1. Type d'arbre (Éventail par défaut) -->
+            <button type="button" id="btn-tree-type" onclick="toggleTreeTypeMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Type d'arbre : Éventail" aria-label="Type d'arbre" aria-haspopup="menu">
+              <i id="active-tree-mode-icon" data-lucide="compass" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
 
-            <!-- 1. Bouton type d'arbre -->
-            <button type="button" id="btn-tree-type" onclick="toggleTreeTypeMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Type d'arbre" aria-label="Type d'arbre" aria-haspopup="menu">
-              <i id="active-tree-mode-icon" data-lucide="sun" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-            </button>
-
-            <!-- 2. Bouton colorimétrie des cases -->
-            <button type="button" id="btn-tree-color" onclick="toggleTreeColorMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Colorimétrie des cases" aria-label="Colorimétrie" aria-haspopup="menu">
+            <!-- 2. Colorimétrie des cases & Calque GEDCOM -->
+            <button type="button" id="btn-tree-color" onclick="toggleTreeColorMenu(event)" class="macos-round-btn tree-ctrl-btn shrink-0" title="Colorimétrie et calque GEDCOM" aria-label="Colorimétrie" aria-haspopup="menu">
               <i id="active-tree-color-icon" data-lucide="palette" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
             </button>
 
-            <!-- 3. Bouton générations visibles (Pull-Down Button Apple HIG) -->
+            <!-- 3. Générations visibles -->
             <button type="button" id="btn-tree-depth" onclick="toggleTreeDepthMenu(event)" class="macos-pull-down-btn tree-ctrl-pill shrink-0" title="Nombre de générations affichées" aria-label="Générations visibles" aria-haspopup="menu">
               <span id="active-tree-depth-label" class="tree-ctrl-label text-[#1D1D1F] dark:text-[#F5F5F7]">5G</span>
               <i data-lucide="chevron-down" class="w-3.5 h-3.5 stroke-[2] text-[#86868B] dark:text-[#98989D]"></i>
@@ -704,22 +692,6 @@
 
             <!-- Input caché pour compatibilité -->
             <input type="hidden" id="tree-depth-select" value="5" />
-          </div>
-
-          <!-- Contrôles flottants en bas à droite : Recentrage & Zoom +/- (Apple Maps / Freeform iOS 26/27 Liquid Glass HIG) -->
-          <div id="tree-zoom-controls" class="tree-zoom-controls no-print" role="group" aria-label="Navigation et zoom de l'arbre">
-            <button type="button" id="btn-tree-recenter" onclick="recenterOnRoot()" class="macos-round-btn tree-ctrl-btn" title="Recentrer l'arbre" aria-label="Recentrer l'arbre">
-              <i data-lucide="crosshair" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-            </button>
-            <div class="tree-zoom-capsule" role="group" aria-label="Zoom">
-              <button type="button" id="btn-tree-zoom-in" onclick="zoomTreeByStep(1.25)" class="tree-zoom-capsule-btn" title="Zoom avant" aria-label="Zoom avant">
-                <i data-lucide="plus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-              </button>
-              <span class="tree-zoom-divider" aria-hidden="true"></span>
-              <button type="button" id="btn-tree-zoom-out" onclick="zoomTreeByStep(0.8)" class="tree-zoom-capsule-btn" title="Zoom arrière" aria-label="Zoom arrière">
-                <i data-lucide="minus" class="w-4 h-4 text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
-              </button>
-            </div>
           </div>
 
           <!-- Canevas SVG 100% Vectoriel Natif (Zoom & Pan vectoriels nets sans pixelation ni flou) -->
@@ -733,6 +705,7 @@
               </filter>
             </defs>
             <g id="tree-svg-viewport">
+              <g id="svg-gedcom-underlay-layer" class="tree-gedcom-underlay"></g>
               <g id="svg-connectors-layer"></g>
               <g id="svg-nodes-layer"></g>
             </g>
@@ -5105,7 +5078,7 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.305"></script>
+  <script src="app.js?v=2026.308"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

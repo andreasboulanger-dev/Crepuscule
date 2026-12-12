@@ -6456,17 +6456,48 @@ html.dark #view-tree {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
 }
 
-/* Barre de contrôles flottants en haut à droite — toujours sous le header + safe-area */
+/* Barre de contrôles flottants verticaux en haut à droite — toujours sous le header + safe-area */
 #tree-mode-dropdown.tree-floating-controls {
   position: absolute;
   top: calc(68px + env(safe-area-inset-top, 0px));
   right: calc(16px + env(safe-area-inset-right, 0px));
   z-index: 25;
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
   gap: 8px;
   pointer-events: none;
+}
+
+/* Accélération GPU native pour pan & zoom 60–120 FPS (façon Apple Plans) */
+#tree-master-svg {
+  contain: layout style paint;
+}
+
+#tree-svg-viewport {
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+#view-tree.is-tree-interacting #tree-master-svg {
+  shape-rendering: optimizeSpeed !important;
+  text-rendering: optimizeSpeed !important;
+}
+
+/* Arbre GEDCOM superposé en calque purement gris (zéro filtre GPU en mode Éventail car déjà gris vectoriel) */
+#svg-gedcom-underlay-layer.tree-gedcom-underlay {
+  opacity: 1;
+}
+
+#view-tree:not(.is-fan-mode) #svg-gedcom-underlay-layer.tree-gedcom-underlay {
+  filter: grayscale(100%);
+  opacity: 0.72;
+}
+
+html.dark #view-tree:not(.is-fan-mode) #svg-gedcom-underlay-layer.tree-gedcom-underlay {
+  filter: grayscale(100%) brightness(0.9);
+  opacity: 0.65;
 }
 
 #tree-mode-dropdown.tree-floating-controls > button {
@@ -6593,7 +6624,9 @@ html.dark .tree-zoom-divider {
 html.platform-mobile #tree-mode-dropdown.tree-floating-controls {
   top: calc(74px + env(safe-area-inset-top, 0px)) !important;
   right: calc(16px + env(safe-area-inset-right, 0px)) !important;
-  left: calc(16px + env(safe-area-inset-left, 0px)) !important;
+  left: auto !important;
+  flex-direction: column !important;
+  align-items: flex-end !important;
   gap: 8px !important;
 }
 

@@ -36,7 +36,7 @@ const DEFAULT_DEMO_DB = {
 let db = JSON.parse(JSON.stringify(DEFAULT_DEMO_DB));
 
 let currentView = 'dashboard';
-let treeMode = 'VERIFIED_PEDIGREE'; // Option A : Arbre vérifié GPS par défaut ('VERIFIED_PEDIGREE' | 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FAN' | 'FREE_LAYOUT' | 'TEST')
+let treeMode = 'FAN'; // Éventail par défaut à l'ouverture ('FAN' | 'RADIAL_CONE' | 'ANCESTORS' | 'DESCENDANTS' | 'FREE_LAYOUT' | 'VERIFIED_PEDIGREE')
 let treeShowUnverifiedHypotheses = false; // Toggle optionnel pour afficher les pistes GEDCOM/JSON non vérifiées
 let treeColorMode = 'GENDER'; // 'GENDER' | 'CONFIRMATION' | 'PROGRESS' | 'GENERATION'
 let treeDepth = 5;
@@ -974,7 +974,7 @@ function captureCurrentAppState(customLabel = null) {
       : false,
     personId: db?.selectedPersonId || db?.rootPersonId || null,
     treeRootId: treeRootPersonId || db?.rootPersonId || null,
-    treeMode: treeMode || 'RADIAL_CONE',
+    treeMode: treeMode || 'FAN',
     treeColorMode: treeColorMode || 'GENDER',
     treeDepth: treeDepth || 5,
     sidebarExpanded: isSidebarExpanded,
@@ -3661,11 +3661,11 @@ function updateTreeTypeMenu() {
   if (!menu) return;
 
   const modes = [
+    { id: 'FAN', label: 'Éventail', icon: 'compass' },
     { id: 'RADIAL_CONE', label: 'Cône Radial (Logarithmique)', icon: 'sun' },
     { id: 'ANCESTORS', label: 'Ascendance', icon: 'git-fork' },
     { id: 'FREE_LAYOUT', label: 'Placement libre', icon: 'move' },
     { id: 'DESCENDANTS', label: 'Descendance', icon: 'git-branch' },
-    { id: 'FAN', label: 'Éventail', icon: 'compass' },
     { id: 'VERIFIED_PEDIGREE', label: 'Pedigree Vérifié (Enquête)', icon: 'shield-check' }
   ];
 
@@ -3741,6 +3741,16 @@ function updateTreeColorMenu() {
       </button>
     `;
   });
+  html += `
+    <div class="my-1.5 h-[0.5px] bg-black/10 dark:bg-white/15"></div>
+    <button type="button" onclick="toggleTreeUnverifiedHypotheses()" class="liquid-macos-menu-item justify-between w-full">
+      <div class="flex items-center gap-2">
+        <i data-lucide="layers" class="w-4 h-4 text-[#007AFF]"></i>
+        <span class="font-medium">Calque GEDCOM</span>
+      </div>
+      ${treeShowUnverifiedHypotheses ? '<i data-lucide="check" class="w-3.5 h-3.5 text-[#007AFF] stroke-[2.5] ml-3"></i>' : '<span class="w-3.5 ml-3"></span>'}
+    </button>
+  `;
   menu.innerHTML = html;
   if (window.lucide) lucide.createIcons();
 }
@@ -3954,46 +3964,72 @@ function getPersonMainPlace(p) {
   return p.events.find(e => e.place)?.place || 'Inconnu';
 }
 
+function _isTreePersonVerified(p, root) {
+  if (!p) return false;
+  if (root && p.id === root.id) return true;
+  if (p.id === db.rootPersonId || p.sosa === 1) return true;
+  return typeof isPersonEnqueteVerified === 'function' ? isPersonEnqueteVerified(p) : false;
+}
+
 function toggleTreeUnverifiedHypotheses() {
   treeShowUnverifiedHypotheses = !treeShowUnverifiedHypotheses;
-  const btn = document.getElementById('btn-tree-hypotheses');
-  if (btn) btn.classList.toggle('is-active', treeShowUnverifiedHypotheses);
+  updateTreeColorMenu();
+  closeTreeColorMenu();
   renderTreeView();
 }
 window.toggleTreeUnverifiedHypotheses = toggleTreeUnverifiedHypotheses;
 
 function renderTreeView() {
+  const underlayLayer = document.getElementById('svg-gedcom-underlay-layer');
   const connectorsLayer = document.getElementById('svg-connectors-layer');
   const nodesLayer = document.getElementById('svg-nodes-layer');
   const container = document.getElementById('view-tree');
   if (!connectorsLayer || !nodesLayer) return;
 
   if (container) {
-    container.classList.toggle('is-free-layout', treeShowUnverifiedHypotheses && treeMode === 'FREE_LAYOUT');
+    container.classList.toggle('is-free-layout', treeMode === 'FREE_LAYOUT');
+    container.classList.toggle('is-fan-mode', treeMode === 'FAN');
   }
   const hypBtn = document.getElementById('btn-tree-hypotheses');
   if (hypBtn) hypBtn.classList.toggle('is-active', treeShowUnverifiedHypotheses);
 
+  if (underlayLayer) underlayLayer.innerHTML = '';
   connectorsLayer.innerHTML = '';
   nodesLayer.innerHTML = '';
+  treeNodePositions.clear();
 
-  if (!treeShowUnverifiedHypotheses) {
-    renderVerifiedPedigreeVector(nodesLayer, connectorsLayer);
-  } else if (treeMode === 'FAN') {
-    renderFanViewVector(nodesLayer, connectorsLayer);
-  } else if (treeMode === 'RADIAL_CONE') {
-    renderRadialConeVector(nodesLayer, connectorsLayer);
-  } else if (treeMode === 'VERIFIED_PEDIGREE') {
-    renderVerifiedPedigreeVector(nodesLayer, connectorsLayer);
-  } else if (treeMode === 'FREE_LAYOUT') {
-    renderFreeLayoutVector(nodesLayer, connectorsLayer);
-  } else if (treeMode === 'TEST') {
-    renderTestFunnelVector(nodesLayer, connectorsLayer);
-  } else {
-    renderPedigreeVector(nodesLayer, connectorsLayer);
+  const renderModeInto = (targetNodes, targetConnectors, opts) => {
+    if (treeMode === 'FAN') {
+      renderFanViewVector(targetNodes, targetConnectors, opts);
+    } else if (treeMode === 'RADIAL_CONE') {
+      renderRadialConeVector(targetNodes, targetConnectors, opts);
+    } else if (treeMode === 'VERIFIED_PEDIGREE') {
+      if (opts.isUnderlay) renderPedigreeVector(targetNodes, targetConnectors, opts);
+      else renderVerifiedPedigreeVector(targetNodes, targetConnectors);
+    } else if (treeMode === 'FREE_LAYOUT') {
+      renderFreeLayoutVector(targetNodes, targetConnectors, opts);
+    } else if (treeMode === 'TEST') {
+      renderTestFunnelVector(targetNodes, targetConnectors);
+    } else {
+      renderPedigreeVector(targetNodes, targetConnectors, opts);
+    }
+  };
+
+  // 1. Fond grisé GEDCOM en superposition (quand le bouton GEDCOM est actif)
+  if (treeShowUnverifiedHypotheses && underlayLayer) {
+    const uConn = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    const uNodes = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    underlayLayer.appendChild(uConn);
+    underlayLayer.appendChild(uNodes);
+    renderModeInto(uNodes, uConn, { verifiedOnly: false, isUnderlay: true });
   }
+
+  // 2. Arbre vérifié GPS au premier plan
+  renderModeInto(nodesLayer, connectorsLayer, { verifiedOnly: true, isUnderlay: false });
+  if (treeMode === 'FAN') _lastFanLodScale = treeTransform.scale || 1;
+
   updateFreeLayoutResetButton();
-  updateTreeTransform();
+  _applyTreeViewportTransformNow();
   if (currentView === 'tree' && typeof syncMainToolbarScrolled === 'function') {
     requestAnimationFrame(syncMainToolbarScrolled);
   }
@@ -4225,7 +4261,9 @@ function getFanSectorColors(p, gen, isFather, isSelected, implexCount) {
  * 5.1 Rendu Éventail Généalogique Circulaire 100% Vectoriel SVG (Fan View)
  * Avec Zoom Sémantique (LOD), orientation radiale et suppression de la bouillie de mots
  */
-function renderFanViewVector(nodesLayer, connectorsLayer) {
+function renderFanViewVector(nodesLayer, connectorsLayer, opts = {}) {
+  const verifiedOnly = !!opts.verifiedOnly;
+  const isUnderlay = !!opts.isUnderlay;
   const peopleMap = new Map(db.people.map(p => [p.id, p]));
   const activeRootId = treeRootPersonId || db.rootPersonId;
   const root = peopleMap.get(activeRootId) || db.people[0];
@@ -4234,7 +4272,6 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
   const centerX = 2600;
   const centerY = 1600;
 
-  treeNodePositions.clear();
   treeNodePositions.set(root.id, { x: centerX, y: centerY });
   lastRootPos = { x: centerX, y: centerY };
 
@@ -4273,9 +4310,16 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
   }
 
   // 1. Cercle central pour le sujet racine de l'éventail
-  const isSelectedRoot = root.id === db.selectedPersonId;
+  const isDarkTheme = !!(document.documentElement && document.documentElement.classList.contains('dark'));
+  const underlayPalette = isDarkTheme
+    ? { fill: 'rgba(152, 152, 159, 0.14)', stroke: 'rgba(152, 152, 159, 0.32)', strokeWidth: 1.2, textColor: 'rgba(182, 182, 190, 0.72)', datesColor: 'rgba(152, 152, 159, 0.55)' }
+    : { fill: 'rgba(142, 142, 147, 0.14)', stroke: 'rgba(142, 142, 147, 0.34)', strokeWidth: 1.2, textColor: 'rgba(110, 110, 115, 0.78)', datesColor: 'rgba(142, 142, 147, 0.62)' };
+
+  const isSelectedRoot = !isUnderlay && (root.id === db.selectedPersonId);
   const isDeCujus = root.id === db.rootPersonId;
-  const rootColors = getFanSectorColors(root, 1, (root.gender === 'M'), isSelectedRoot, implexCounts[root.id] || 0);
+  const rootColors = isUnderlay
+    ? underlayPalette
+    : getFanSectorColors(root, 1, (root.gender === 'M'), isSelectedRoot, implexCounts[root.id] || 0);
   const rootFill = isSelectedRoot ? 'var(--apple-blue)' : rootColors.fill;
   const rootStroke = isSelectedRoot ? '#FFFFFF' : rootColors.stroke;
   const rootTextColor = isSelectedRoot ? '#FFFFFF' : rootColors.textColor;
@@ -4283,22 +4327,24 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
   const rootRadius = Math.max(baseRadius - 10, 60);
   const rootScreenR = rootRadius * treeTransform.scale;
 
-  svgElements += `
-    <g class="svg-node" style="cursor: pointer;" onclick="selectPerson('${root.id}')" ondblclick="setTreeRootPerson('${root.id}')">
-      <circle cx="${centerX}" cy="${centerY + 4}" r="${rootRadius}" fill="rgba(0,0,0,0.12)" />
-      <circle cx="${centerX}" cy="${centerY}" r="${rootRadius}" fill="${rootFill}" stroke="${rootStroke}" stroke-width="3.5" vector-effect="non-scaling-stroke">
-        <title>${isDeCujus ? 'Sosa 1 · ' : ''}${root.firstName} ${root.lastName} (${getPersonLifeSpan(root)})</title>
-      </circle>
-      ${rootScreenR >= 35 ? `
-        <text x="${centerX}" y="${centerY - 30}" text-anchor="middle" fill="#FFCC00" font-size="11" font-weight="800" letter-spacing="0.5">${isDeCujus ? 'SOSA 1 · DE CUJUS' : 'RACINE ARBRE'}</text>
-        <text x="${centerX}" y="${centerY - 5}" text-anchor="middle" fill="${rootTextColor}" font-size="15" font-weight="700">${root.firstName} ${root.lastName}</text>
-        <text x="${centerX}" y="${centerY + 18}" text-anchor="middle" fill="${rootSubTextColor}" font-size="11.5">${getPersonLifeSpan(root)}</text>
-        <text x="${centerX}" y="${centerY + 38}" text-anchor="middle" fill="${rootSubTextColor}" font-size="10.5">${getPersonMainPlace(root)}</text>
-      ` : `
-        <text x="${centerX}" y="${centerY + 4}" text-anchor="middle" fill="${rootTextColor}" font-size="13" font-weight="800">${isDeCujus ? '1' : '•'}</text>
-      `}
-    </g>
-  `;
+  if (!isUnderlay) {
+    svgElements += `
+      <g class="svg-node" style="cursor: pointer;" onclick="selectPerson('${root.id}')" ondblclick="setTreeRootPerson('${root.id}')">
+        <circle cx="${centerX}" cy="${centerY + 4}" r="${rootRadius}" fill="rgba(0,0,0,0.12)" />
+        <circle cx="${centerX}" cy="${centerY}" r="${rootRadius}" fill="${rootFill}" stroke="${rootStroke}" stroke-width="3.5" vector-effect="non-scaling-stroke">
+          <title>${isDeCujus ? 'Sosa 1 · ' : ''}${root.firstName} ${root.lastName} (${getPersonLifeSpan(root)})</title>
+        </circle>
+        ${rootScreenR >= 35 ? `
+          <text x="${centerX}" y="${centerY - 30}" text-anchor="middle" fill="#FFCC00" font-size="11" font-weight="800" letter-spacing="0.5">${isDeCujus ? 'SOSA 1 · DE CUJUS' : 'RACINE ARBRE'}</text>
+          <text x="${centerX}" y="${centerY - 5}" text-anchor="middle" fill="${rootTextColor}" font-size="15" font-weight="700">${root.firstName} ${root.lastName}</text>
+          <text x="${centerX}" y="${centerY + 18}" text-anchor="middle" fill="${rootSubTextColor}" font-size="11.5">${getPersonLifeSpan(root)}</text>
+          <text x="${centerX}" y="${centerY + 38}" text-anchor="middle" fill="${rootSubTextColor}" font-size="10.5">${getPersonMainPlace(root)}</text>
+        ` : `
+          <text x="${centerX}" y="${centerY + 4}" text-anchor="middle" fill="${rootTextColor}" font-size="13" font-weight="800">${isDeCujus ? '1' : '•'}</text>
+        `}
+      </g>
+    `;
+  }
 
   // 2. Secteurs circulaires pour les générations suivantes
   function formatFanPersonName(firstName, lastName, maxChars) {
@@ -4328,12 +4374,16 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
 
     // Règle : Enlever les cases où il n'y a personne
     if (father) {
-      renderSector(father, gen, startAngle, midAngle, true, rInner, rOuter);
+      if (!verifiedOnly || _isTreePersonVerified(father, root)) {
+        renderSector(father, gen, startAngle, midAngle, true, rInner, rOuter);
+      }
       renderFanGeneration(father, gen + 1, startAngle, midAngle);
     }
 
     if (mother) {
-      renderSector(mother, gen, midAngle, endAngle, false, rInner, rOuter);
+      if (!verifiedOnly || _isTreePersonVerified(mother, root)) {
+        renderSector(mother, gen, midAngle, endAngle, false, rInner, rOuter);
+      }
       renderFanGeneration(mother, gen + 1, midAngle, endAngle);
     }
   }
@@ -4342,10 +4392,12 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
     if (!p) return; // Règle : Aucune case vide
 
     const pathD = describeArc(centerX, centerY, rIn, rOut, aStart, aEnd);
-    const isSelected = (p.id === db.selectedPersonId);
+    const isSelected = !isUnderlay && (p.id === db.selectedPersonId);
     const implexCount = implexCounts[p.id] || 0;
 
-    const sectorColors = getFanSectorColors(p, gen, isFather, isSelected, implexCount);
+    const sectorColors = isUnderlay
+      ? underlayPalette
+      : getFanSectorColors(p, gen, isFather, isSelected, implexCount);
     const fillColor = sectorColors.fill;
     const strokeColor = sectorColors.stroke;
     const strokeWidth = sectorColors.strokeWidth;
@@ -4384,7 +4436,7 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
       const datesOpacity = Math.min(Math.max((screenArcLen - 42) / 24.0, 0.0), 1.0);
 
       if (nameOpacity >= 0.04) {
-        const arcPrefix = `fan-arc-${gen}-${Math.round(aStart * 100)}-${Math.round(aEnd * 100)}`;
+        const arcPrefix = `${isUnderlay ? 'u-' : ''}fan-arc-${gen}-${Math.round(aStart * 100)}-${Math.round(aEnd * 100)}`;
         
         // Taille cible en pixels d'écran réels adaptée à la largeur de la case
         const targetNameScreenPx = Math.min(Math.max(screenArcLen / 20.0, 9.5), 15.5);
@@ -4513,7 +4565,7 @@ function renderFanViewVector(nodesLayer, connectorsLayer) {
 
   const startY = centerY + rootRadius;
 
-  if (lineageStartId) {
+  if (!isUnderlay && lineageStartId) {
     const lineagePath = findLineagePathToSosa1(lineageStartId, sosa1Id, peopleMap);
     
     if (lineagePath && lineagePath.length > 0) {
@@ -4782,7 +4834,8 @@ function generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo) {
  * Cartes avec contenu borné (Nom Prénom, Dates de vie ou vide, Ville naissance, Pastille de statut)
  * AUCUNE numérotation Sosa visible sur les cartes.
  */
-function renderPedigreeVector(nodesLayer, connectorsLayer) {
+function renderPedigreeVector(nodesLayer, connectorsLayer, opts = {}) {
+  const verifiedOnly = !!opts.verifiedOnly;
   if (!db.people || db.people.length === 0) return;
 
   const peopleMap = new Map(db.people.map(p => [p.id, p]));
@@ -4891,6 +4944,7 @@ function renderPedigreeVector(nodesLayer, connectorsLayer) {
     allNodes.forEach(child => {
       [child.father, child.mother].forEach(parent => {
         if (!parent) return;
+        if (verifiedOnly && (!_isTreePersonVerified(child.person, root) || !_isTreePersonVerified(parent.person, root))) return;
         const fromX = child.x;
         const fromY = child.y - cardH / 2;
         const toX = parent.x;
@@ -4990,6 +5044,7 @@ function renderPedigreeVector(nodesLayer, connectorsLayer) {
 
     allNodes.forEach(parent => {
       parent.children.forEach(child => {
+        if (verifiedOnly && (!_isTreePersonVerified(parent.person, root) || !_isTreePersonVerified(child.person, root))) return;
         const fromX = parent.x;
         const fromY = parent.y + cardH / 2;
         const toX = child.x;
@@ -5006,14 +5061,16 @@ function renderPedigreeVector(nodesLayer, connectorsLayer) {
   connectorsLayer.innerHTML = connectorsSvg;
 
   // Enregistrer les positions exactes des nœuds pour le centrage fluide au clic
-  treeNodePositions.clear();
   allNodes.forEach(node => {
-    treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    if (!verifiedOnly || _isTreePersonVerified(node.person, root)) {
+      treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    }
   });
 
   // 3. Rendu SVG des cartes vectorielles
   allNodes.forEach(node => {
     const p = node.person;
+    if (verifiedOnly && !_isTreePersonVerified(p, root)) return;
     const isSelected = p.id === db.selectedPersonId;
     const implexCount = implexCounts[p.id] || 0;
     const status = getPersonVerificationStatus(p);
@@ -5115,8 +5172,10 @@ function updateFreeLayoutNodeAndEdges(node) {
   }
 }
 
-function renderFreeLayoutVector(nodesLayer, connectorsLayer) {
-  freeLayoutState = null;
+function renderFreeLayoutVector(nodesLayer, connectorsLayer, opts = {}) {
+  const verifiedOnly = !!opts.verifiedOnly;
+  const isUnderlay = !!opts.isUnderlay;
+  if (!isUnderlay) freeLayoutState = null;
   if (!db.people || db.people.length === 0) return;
 
   const peopleMap = new Map(db.people.map(p => [p.id, p]));
@@ -5225,7 +5284,8 @@ function renderFreeLayoutVector(nodesLayer, connectorsLayer) {
   allNodes.forEach(child => {
     [child.father, child.mother].forEach(parent => {
       if (!parent) return;
-      const edgeId = `free-edge-${edgeIdx++}`;
+      if (verifiedOnly && (!_isTreePersonVerified(child.person, root) || !_isTreePersonVerified(parent.person, root))) return;
+      const edgeId = `${isUnderlay ? 'u-' : ''}free-edge-${edgeIdx++}`;
       const d = computeFreeLayoutEdgePath(child, parent, cardH);
       connectorsSvg += `
         <path id="${edgeId}" d="${d}" fill="none" stroke="rgba(134,134,139,0.42)" stroke-width="2" vector-effect="non-scaling-stroke" />
@@ -5241,37 +5301,40 @@ function renderFreeLayoutVector(nodesLayer, connectorsLayer) {
 
   connectorsLayer.innerHTML = connectorsSvg;
 
-  treeNodePositions.clear();
   const nodesByUid = new Map();
   let nodesSvg = '';
   allNodes.forEach(node => {
-    treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
-    nodesByUid.set(node.uid, node);
     const p = node.person;
+    if (verifiedOnly && !_isTreePersonVerified(p, root)) return;
+    treeNodePositions.set(p.id, { x: node.x, y: node.y });
+    nodesByUid.set(node.uid, node);
     const isSelected = p.id === db.selectedPersonId;
     const implexCount = implexCounts[p.id] || 0;
     const status = getPersonVerificationStatus(p);
     const statusInfo = getStatusColor(status);
     const cardHtml = generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
-    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="free-node-${node.uid}" data-free-uid="${node.uid}" class="svg-node"`);
+    const domId = `${isUnderlay ? 'u-' : ''}free-node-${node.uid}`;
+    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="${domId}" data-free-uid="${node.uid}" class="svg-node"`);
   });
 
   nodesLayer.innerHTML = nodesSvg;
 
-  allNodes.forEach(node => {
-    node.el = document.getElementById(`free-node-${node.uid}`);
-  });
-  edges.forEach(edge => {
-    edge.el = document.getElementById(edge.id);
-  });
+  if (!isUnderlay) {
+    allNodes.forEach(node => {
+      node.el = document.getElementById(`free-node-${node.uid}`);
+    });
+    edges.forEach(edge => {
+      edge.el = document.getElementById(edge.id);
+    });
 
-  freeLayoutState = {
-    rootId: root.id,
-    nodesByUid,
-    edges,
-    edgesByUid,
-    cardH
-  };
+    freeLayoutState = {
+      rootId: root.id,
+      nodesByUid,
+      edges,
+      edgesByUid,
+      cardH
+    };
+  }
 }
 
 /**
@@ -5667,10 +5730,7 @@ function compensateRadialConeFocalX(layout, prevAnchor, nextAnchor) {
   treeTransform.x = (w / 2) - (layout.apexX + dxOld * ratio) * scale;
 
   isRadialConeSyncingTransform = true;
-  const g = document.getElementById('tree-svg-viewport');
-  if (g) {
-    g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
-  }
+  _applyTreeViewportTransformNow();
   isRadialConeSyncingTransform = false;
 }
 
@@ -5681,9 +5741,13 @@ function compensateRadialConeFocalX(layout, prevAnchor, nextAnchor) {
  * - Hauteur constante entre chaque génération sur l'axe Y
  * - Animation organique fluide au zoom / dézoom / scroll
  */
-function renderRadialConeVector(nodesLayer, connectorsLayer) {
-  stopRadialConeAnimation();
-  radialConeLayoutState = null;
+function renderRadialConeVector(nodesLayer, connectorsLayer, opts = {}) {
+  const verifiedOnly = !!opts.verifiedOnly;
+  const isUnderlay = !!opts.isUnderlay;
+  if (!isUnderlay) {
+    stopRadialConeAnimation();
+    radialConeLayoutState = null;
+  }
 
   if (!db.people || db.people.length === 0) return;
 
@@ -5793,7 +5857,8 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
   allNodes.forEach(child => {
     [child.father, child.mother].forEach(parent => {
       if (!parent) return;
-      const edgeId = `rcone-edge-${edgeIdx++}`;
+      if (verifiedOnly && (!_isTreePersonVerified(child.person, root) || !_isTreePersonVerified(parent.person, root))) return;
+      const edgeId = `${isUnderlay ? 'u-' : ''}rcone-edge-${edgeIdx++}`;
       const fromX = child.x;
       const fromY = child.y - cardH / 2;
       const toX = parent.x;
@@ -5809,33 +5874,37 @@ function renderRadialConeVector(nodesLayer, connectorsLayer) {
 
   connectorsLayer.innerHTML = connectorsSvg;
 
-  treeNodePositions.clear();
   allNodes.forEach(node => {
-    treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    if (!verifiedOnly || _isTreePersonVerified(node.person, root)) {
+      treeNodePositions.set(node.person.id, { x: node.x, y: node.y });
+    }
   });
 
   let nodesSvg = '';
   allNodes.forEach(node => {
     const p = node.person;
+    if (verifiedOnly && !_isTreePersonVerified(p, root)) return;
     const isSelected = p.id === db.selectedPersonId;
     const implexCount = implexCounts[p.id] || 0;
     const status = getPersonVerificationStatus(p);
     const statusInfo = getStatusColor(status);
     const cardHtml = generateSvgCardHtml(node, p, isSelected, implexCount, statusInfo);
-    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="rcone-node-${node.uid}" class="svg-node"`);
+    const domId = `${isUnderlay ? 'u-' : ''}rcone-node-${node.uid}`;
+    nodesSvg += cardHtml.replace('<g class="svg-node"', `<g id="${domId}" class="svg-node"`);
   });
 
   nodesLayer.innerHTML = nodesSvg;
 
-  // Mise en cache des références DOM pour les animations organiques 60/120fps sans reconstruction HTML
-  allNodes.forEach(node => {
-    node.el = document.getElementById(`rcone-node-${node.uid}`);
-  });
-  layout.edges.forEach(edge => {
-    edge.el = document.getElementById(edge.id);
-  });
+  if (!isUnderlay) {
+    allNodes.forEach(node => {
+      node.el = document.getElementById(`rcone-node-${node.uid}`);
+    });
+    layout.edges.forEach(edge => {
+      edge.el = document.getElementById(edge.id);
+    });
 
-  radialConeLayoutState = layout;
+    radialConeLayoutState = layout;
+  }
 }
 
 // =============================================================================
@@ -6031,10 +6100,7 @@ function startTestFocusAnimationLoop() {
         treeTransform.y = testCameraTarget.y;
         testCameraTarget = null;
       }
-      const g = document.getElementById('tree-svg-viewport');
-      if (g) {
-        g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
-      }
+      _applyTreeViewportTransformNow();
     }
 
     for (let i = 0; i < nodes.length; i++) {
@@ -6277,7 +6343,36 @@ function renderTestFunnelVector(nodesLayer, connectorsLayer) {
   applyTestFocusDom(state);
 }
 
-// Zoom vectoriel natif fluide (mise à l'échelle via le viewport SVG)
+// Zoom vectoriel 100 % GPU (60–120 FPS) + recalcul LOD Éventail différé après la fin du geste
+let _fanLodRefreshTimer = null;
+let _lastFanLodScale = 0;
+let _treeInteractTimer = null;
+
+function _markTreeInteracting() {
+  const container = document.getElementById('view-tree');
+  if (container && !container.classList.contains('is-tree-interacting')) {
+    container.classList.add('is-tree-interacting');
+  }
+  if (_treeInteractTimer) clearTimeout(_treeInteractTimer);
+  _treeInteractTimer = setTimeout(() => {
+    const c = document.getElementById('view-tree');
+    if (c) c.classList.remove('is-tree-interacting');
+    _treeInteractTimer = null;
+  }, 160);
+}
+
+function _scheduleFanLodRefresh() {
+  if (_fanLodRefreshTimer) clearTimeout(_fanLodRefreshTimer);
+  _fanLodRefreshTimer = setTimeout(() => {
+    _fanLodRefreshTimer = null;
+    if (treeMode !== 'FAN') return;
+    const ratio = _lastFanLodScale > 0 ? Math.abs((treeTransform.scale / _lastFanLodScale) - 1) : 1;
+    if (ratio >= 0.14) {
+      renderTreeView();
+    }
+  }, 140);
+}
+
 function zoomTreeAtPoint(factor, screenX, screenY) {
   const oldScale = treeTransform.scale;
   const minScale = (treeMode === 'FAN') ? 0.02 : 0.12;
@@ -6291,12 +6386,12 @@ function zoomTreeAtPoint(factor, screenX, screenY) {
   treeTransform.scale = newScale;
   treeTransform.x = screenX - worldX * newScale;
   treeTransform.y = screenY - worldY * newScale;
+  _markTreeInteracting();
   updateTreeTransform();
 
-  // En vue Éventail (FAN) : recalculer le LOD sémantique pour supprimer la bouillie de mots
+  // En vue Éventail (FAN) : ne jamais reconstruire le SVG pendant le geste ; rafraîchir le LOD 140ms après l'arrêt
   if (treeMode === 'FAN') {
-    renderFanViewVector(document.getElementById('svg-nodes-layer'), document.getElementById('svg-connectors-layer'));
-    return;
+    _scheduleFanLodRefresh();
   }
 }
 
@@ -6507,16 +6602,29 @@ function updateTreeRootPill() {
   }
 }
 
+let _treeViewportElCache = null;
+let _treeTransformRaf = null;
+
+function _applyTreeViewportTransformNow() {
+  if (!_treeViewportElCache || !_treeViewportElCache.isConnected) {
+    _treeViewportElCache = document.getElementById('tree-svg-viewport');
+  }
+  if (_treeViewportElCache) {
+    _treeViewportElCache.style.transform = `translate3d(${treeTransform.x.toFixed(2)}px, ${treeTransform.y.toFixed(2)}px, 0) scale(${treeTransform.scale.toFixed(5)})`;
+  }
+}
+
 function updateTreeTransform() {
-  const g = document.getElementById('tree-svg-viewport');
-  if (g) {
-    g.setAttribute('transform', `translate(${treeTransform.x}, ${treeTransform.y}) scale(${treeTransform.scale})`);
-  }
-  if (treeMode === 'RADIAL_CONE' && !isRadialConeSyncingTransform) {
-    scheduleRadialConeOrganicUpdate();
-  } else if (treeMode === 'TEST') {
-    updateTestFocusFromViewportCenter();
-  }
+  if (_treeTransformRaf) return;
+  _treeTransformRaf = requestAnimationFrame(() => {
+    _treeTransformRaf = null;
+    _applyTreeViewportTransformNow();
+    if (treeMode === 'RADIAL_CONE' && !isRadialConeSyncingTransform) {
+      scheduleRadialConeOrganicUpdate();
+    } else if (treeMode === 'TEST') {
+      updateTestFocusFromViewportCenter();
+    }
+  });
 }
 
 function setupTreePanAndZoom() {
