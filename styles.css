@@ -1571,6 +1571,7 @@ html.dark .settings-cat-row:active {
 
 .settings-cat-icon.is-trees { background: var(--apple-green); }
 .settings-cat-icon.is-appearance { background: var(--apple-blue); }
+.settings-cat-icon.is-analysis { background: var(--apple-pink); }
 .settings-cat-icon.is-gemini { background: var(--apple-purple); }
 .settings-cat-icon.is-ai { background: var(--apple-indigo); }
 .settings-cat-icon.is-export { background: var(--apple-orange); }
@@ -10147,38 +10148,92 @@ html.dark .enquete-hl-word.is-active {
   border-color: rgba(255, 141, 40, 0.72) !important;
 }
 
-/* Bouton Compléter le lieu */
-.enquete-place-complete-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 31px;
-  padding: 0 12px;
-  border-radius: 9999px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--apple-blue);
-  background: rgba(0, 136, 255, 0.10);
-  border: 0.5px solid rgba(0, 136, 255, 0.22);
+/* Menu déroulant Liquid Glass des propositions d'adresse (Apple HIG macOS 27 / iOS 27) */
+#enquete-place-ac-menu.enquete-place-ac-menu {
+  position: fixed;
+  z-index: var(--z-popover, 115);
+  min-width: 280px;
+  max-width: min(460px, calc(100vw - 24px));
+  max-height: 272px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 18px;
+  corner-shape: squircle;
+  background: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 32px)) saturate(var(--liquid-saturate, 200%));
+  backdrop-filter: blur(var(--liquid-blur, 32px)) saturate(var(--liquid-saturate, 200%));
+  border: 0.5px solid var(--border-hairline);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14);
+}
+html.dark #enquete-place-ac-menu.enquete-place-ac-menu {
+  background: rgba(34, 34, 38, 0.88);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.48);
+}
+.enquete-place-ac-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-1);
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
   cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.14s ease, transform 0.14s ease;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
-.enquete-place-complete-btn:hover {
-  background: rgba(0, 136, 255, 0.16);
+.enquete-place-ac-item:hover,
+.enquete-place-ac-item.is-active {
+  background: var(--apple-blue);
+  color: #FFFFFF;
 }
-.enquete-place-complete-btn:active {
-  transform: scale(0.97);
+.enquete-place-ac-item svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  flex-shrink: 0;
+  color: var(--apple-blue);
 }
-.enquete-place-complete-btn:disabled {
-  opacity: 0.55;
-  cursor: wait;
+.enquete-place-ac-item:hover svg,
+.enquete-place-ac-item.is-active svg {
+  color: #FFFFFF;
 }
-html.dark .enquete-place-complete-btn {
-  background: rgba(0, 145, 255, 0.18);
-  border-color: rgba(0, 145, 255, 0.30);
-  color: #409CFF;
+.enquete-place-ac-empty {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: var(--apple-label-2);
+}
+.enquete-place-ac-group-title {
+  padding: 6px 10px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--apple-label-2);
+}
+.enquete-place-ac-sub {
+  display: block;
+  font-size: 11px;
+  opacity: 0.72;
+  margin-top: 1px;
+}
+
+/* Uniformité des marges internes des lignes Extraction (y compris switch Décédé et textareas) */
+.enquete-photo-row-switch {
+  background: transparent !important;
+  border: none !important;
+  cursor: pointer;
+  text-align: left;
+}
+.enquete-photo-row-switch:hover {
+  background: var(--apple-fill-5) !important;
+}
+#enquete-photo-sections-group .enquete-photo-sec-content textarea {
+  margin: 10px 20px !important;
+  width: calc(100% - 40px) !important;
 }
 
 /* Bouton Google IA (Liquid Glass secondaire) */
@@ -13594,4 +13649,326 @@ html.platform-mobile .ios27-root-modal {
 .ios27-modal-btn-cancel:active,
 .ios27-modal-btn-confirm:active {
   transform: scale(0.97);
+}
+
+/* ==========================================================================
+   PROGRESSION GPS RÉACTIVE > 100% (FLAMMES BONUS « AUTRES »)
+   ========================================================================== */
+@keyframes ficheFlamePulse {
+  0%, 100% { transform: translateY(0) scale(1); filter: drop-shadow(0 0 3px rgba(255, 141, 40, 0.55)); }
+  50% { transform: translateY(-1.5px) scale(1.12); filter: drop-shadow(0 0 7px rgba(255, 56, 60, 0.72)); }
+}
+
+.fiche-dayrise-progress-btn.is-overdrive .fiche-dayrise-pct {
+  color: var(--apple-orange);
+  font-weight: 700;
+}
+
+.fiche-overdrive-flame {
+  display: inline-flex;
+  align-items: center;
+  color: var(--apple-orange);
+  animation: ficheFlamePulse 1.5s ease-in-out infinite;
+}
+
+.fiche-progress-big-flame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--apple-orange);
+  margin-bottom: 2px;
+  animation: ficheFlamePulse 1.5s ease-in-out infinite;
+}
+
+.fiche-progress-gauge-wrap.is-overdrive .fiche-progress-gauge-num,
+.fiche-progress-gauge-wrap.is-overdrive .fiche-progress-gauge-pct {
+  color: var(--apple-orange);
+}
+
+.fiche-progress-breakdown {
+  width: 100%;
+  margin-top: 14px;
+  border-radius: 14px;
+  background: var(--apple-fill-5);
+  overflow: hidden;
+}
+
+.fiche-progress-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 14px;
+  font-size: 13px;
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.fiche-progress-breakdown-row:last-child {
+  border-bottom: none;
+}
+
+.fiche-progress-breakdown-lbl {
+  color: var(--apple-label-1);
+  font-weight: 500;
+}
+
+.fiche-progress-breakdown-val {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fiche-progress-breakdown-val.is-done { color: var(--apple-green); }
+.fiche-progress-breakdown-val.is-progress { color: var(--apple-blue); }
+.fiche-progress-breakdown-val.is-todo { color: var(--apple-label-3); }
+
+/* ==========================================================================
+   VUE FUTUR — ESPACE 3D PLAT & PROFONDEUR FLOTTANTE (APPLE HIG MACOS 27 / IOS 27)
+   ========================================================================== */
+.futur-3d-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100dvh;
+  z-index: var(--z-content, 10);
+  overflow: hidden;
+  background: var(--apple-window-bg);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.futur-3d-stage.hidden {
+  display: none !important;
+}
+
+.futur-3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.futur-3d-canvas:active {
+  cursor: grabbing;
+}
+
+.futur-3d-add-fab {
+  position: absolute;
+  right: 22px;
+  bottom: 26px;
+  z-index: var(--z-toolbar, 50);
+  width: 54px;
+  height: 54px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-blue);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(0, 136, 255, 0.34), 0 2px 8px rgba(0, 0, 0, 0.12);
+  cursor: pointer;
+  touch-action: auto;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.2s ease;
+}
+.futur-3d-add-fab:hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px) scale(1.03);
+}
+.futur-3d-add-fab:active {
+  transform: scale(0.93);
+}
+html.platform-mobile .futur-3d-add-fab {
+  right: 18px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
+  width: 56px;
+  height: 56px;
+}
+
+/* Fermeture morphing lente et soyeuse (120fps GPU) lors de l'intégration d'un document dans FUTUR */
+.batch-fullscreen-overlay.is-morphing-to-futur {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  pointer-events: none;
+  transition: background 0.38s ease, opacity 0.62s ease;
+}
+.batch-fullscreen-overlay.is-morphing-to-futur .batch-fullscreen-sheet {
+  will-change: transform, opacity;
+  transform: translate3d(0, 44vh, 0) scale(0.18) !important;
+  border-radius: 36px !important;
+  opacity: 0 !important;
+  box-shadow: 0 24px 60px rgba(0, 136, 255, 0.24) !important;
+  transition:
+    transform 0.68s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.36s ease 0.26s !important;
+}
+
+.futur-3d-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.futur-3d-icon-btn:hover {
+  background: var(--apple-fill-4);
+}
+.futur-3d-icon-btn.is-active {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+html.platform-mobile .futur-3d-icon-btn {
+  width: 40px;
+  height: 40px;
+}
+
+.futur-3d-inspector {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(400px, calc(100vw - 104px));
+  padding: 12px 14px;
+  border-radius: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  touch-action: auto;
+  pointer-events: auto;
+}
+.futur-3d-inspector.hidden {
+  display: none !important;
+}
+html.platform-mobile .futur-3d-inspector {
+  width: min(380px, calc(100vw - 32px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 90px);
+}
+
+.futur-3d-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.futur-3d-inspector-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--apple-label-1);
+}
+
+.futur-3d-inspector-sub {
+  font-size: 12px;
+  color: var(--apple-label-2);
+  margin-top: 2px;
+}
+
+.futur-3d-doc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.futur-3d-doc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--apple-separator);
+  background: var(--apple-fill-5);
+  color: var(--apple-label-1);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.futur-3d-doc-chip.is-active {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+.futur-3d-doc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+.futur-3d-doc-dot.is-verified { background: var(--apple-green); }
+.futur-3d-doc-dot.is-draft { background: var(--apple-orange); }
+.futur-3d-doc-chip.is-active .futur-3d-doc-dot { background: #FFFFFF; }
+
+.futur-3d-inspector-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.futur-3d-btn-secondary,
+.futur-3d-btn-primary {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: none;
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+.futur-3d-btn-secondary {
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+}
+.futur-3d-btn-primary {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+.futur-3d-btn-secondary:active,
+.futur-3d-btn-primary:active {
+  transform: scale(0.97);
+}
+
+.batch-footer-import-btn {
+  height: 38px;
+  padding: 0 20px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-blue);
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+}
+.batch-footer-import-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.batch-footer-import-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.batch-footer-import-btn.is-hidden {
+  opacity: 0;
+  transform: scale(0.92);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fiche-overdrive-flame,
+  .fiche-progress-big-flame {
+    animation: none;
+  }
 }

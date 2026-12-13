@@ -1016,7 +1016,8 @@ function getNavStateLabel(state) {
     missions: "Carnet d'enquête",
     staging: "Bac à Sable",
     tools: "Outils & Utilitaires",
-    analysis: "Analyse"
+    analysis: "Analyse",
+    futur: "FUTUR"
   };
   const toolTitles = {
     'cat-origins': "Origines & Mobilité",
@@ -1493,7 +1494,8 @@ const TOOLBAR_VIEW_META = {
   missions:      { icon: 'search',           label: 'Recherche' },
   staging:       { icon: 'search',           label: 'Recherche' },
   tools:         { icon: 'wrench',           label: 'Outils' },
-  analysis:      { icon: 'activity',         label: 'Analyse' }
+  analysis:      { icon: 'activity',         label: 'Analyse' },
+  futur:         { icon: 'layers',           label: 'FUTUR' }
 };
 
 function updateToolbarMenuPill(viewName, customLabel = null) {
@@ -1835,6 +1837,7 @@ let activeSettingsSubpage = null;
 const SETTINGS_SUBPAGE_TITLES = {
   trees: 'Arbres & Sessions',
   appearance: 'Liquid Glass',
+  analysis: 'Analyse',
   ai: 'Transcription IA',
   'ai-local': 'IA Locale Hors Ligne',
   gemini: 'Clé API Gemini',
@@ -1842,6 +1845,117 @@ const SETTINGS_SUBPAGE_TITLES = {
   sync: 'Synchronisation',
   guide: 'Guide & Confidentialité'
 };
+
+const ANALYSIS_DATA_SOURCE_KEY = 'empreinte_analysis_source_v1';
+
+function getAnalysisDataSource() {
+  try {
+    const v = localStorage.getItem(ANALYSIS_DATA_SOURCE_KEY);
+    if (v === 'GEDCOM' || v === 'VERIFIED') return v;
+  } catch (_) {}
+  return 'VERIFIED';
+}
+
+function syncAnalysisSourceSettingsUI() {
+  const mode = getAnalysisDataSource();
+  const isVer = mode === 'VERIFIED';
+  const valEl = document.getElementById('settings-cat-val-analysis');
+  if (valEl) valEl.textContent = isVer ? 'Arbre vérifié' : 'GEDCOM';
+
+  const btnVer = document.getElementById('btn-analysis-source-verified');
+  const btnGed = document.getElementById('btn-analysis-source-gedcom');
+  const chkVer = document.getElementById('check-analysis-source-verified');
+  const chkGed = document.getElementById('check-analysis-source-gedcom');
+  if (btnVer) btnVer.setAttribute('aria-checked', isVer ? 'true' : 'false');
+  if (btnGed) btnGed.setAttribute('aria-checked', !isVer ? 'true' : 'false');
+  if (chkVer) chkVer.classList.toggle('hidden', !isVer);
+  if (chkGed) chkGed.classList.toggle('hidden', isVer);
+}
+
+function setAnalysisDataSource(source) {
+  const next = (source === 'GEDCOM') ? 'GEDCOM' : 'VERIFIED';
+  try { localStorage.setItem(ANALYSIS_DATA_SOURCE_KEY, next); } catch (_) {}
+  syncAnalysisSourceSettingsUI();
+
+  if (typeof analysisPedigreeNodes !== 'undefined') analysisPedigreeNodes = [];
+  if (typeof paletteBuiltSignature !== 'undefined') paletteBuiltSignature = '';
+  if (typeof currentView !== 'undefined' && currentView === 'analysis' && typeof renderAnalysisView === 'function') {
+    renderAnalysisView();
+  }
+  if (typeof showToast === 'function') {
+    showToast(next === 'GEDCOM' ? 'Analyse : données GEDCOM actives' : 'Analyse : fiches vérifiées actives');
+  }
+}
+window.getAnalysisDataSource = getAnalysisDataSource;
+window.setAnalysisDataSource = setAnalysisDataSource;
+window.syncAnalysisSourceSettingsUI = syncAnalysisSourceSettingsUI;
+
+function getAnalysisSourceDataset() {
+  const mode = getAnalysisDataSource();
+  const rawPeople = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+  const rawSources = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources : [];
+  const rawEdges = (typeof db !== 'undefined' && Array.isArray(db.edges)) ? db.edges : [];
+  const sosaMap = (typeof calculateAllSosaNumbers === 'function') ? calculateAllSosaNumbers() : new Map();
+
+  let people = [];
+  if (mode === 'GEDCOM') {
+    // Uniquement les données issues du fichier GEDCOM / JSON (jamais les fiches temporaires ou créées hors GEDCOM)
+    rawPeople.forEach(p => {
+      if (!p) return;
+      if (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE') return;
+      if (!p.gedcomOrigin && p.dataOrigin === 'USER_UNVERIFIED') return;
+      const g = p.gedcomOrigin || p;
+      const sosaVal = sosaMap.get(p.id) || p.sosa || g.sosa || null;
+      people.push({
+        ...g,
+        id: p.id,
+        sosa: sosaVal,
+        fatherId: g.fatherId !== undefined ? g.fatherId : p.fatherId,
+        motherId: g.motherId !== undefined ? g.motherId : p.motherId,
+        spouseIds: Array.isArray(g.spouseIds) ? g.spouseIds : (Array.isArray(p.spouseIds) ? p.spouseIds : []),
+        events: Array.isArray(g.events) ? g.events : []
+      });
+    });
+  } else {
+    // Uniquement les fiches vérifiées GPS de l'app (et leurs événements vérifiés GPS)
+    rawPeople.forEach(p => {
+      if (!p) return;
+      const isVer = (typeof isPersonEnqueteVerified === 'function') ? isPersonEnqueteVerified(p) : false;
+      if (!isVer) return;
+      const evs = Array.isArray(p.events)
+        ? p.events.filter(ev => (typeof isEventGpsVerified === 'function') ? isEventGpsVerified(ev) : true)
+        : [];
+      const sosaVal = sosaMap.get(p.id) || p.sosa || null;
+      people.push({
+        ...p,
+        sosa: sosaVal,
+        events: evs
+      });
+    });
+  }
+
+  const allowedIds = new Set(people.map(p => p.id));
+  // Nettoyer les liens familiaux pour qu'ils ne pointent que vers le périmètre actif
+  people = people.map(p => ({
+    ...p,
+    fatherId: (p.fatherId && allowedIds.has(p.fatherId)) ? p.fatherId : null,
+    motherId: (p.motherId && allowedIds.has(p.motherId)) ? p.motherId : null,
+    spouseIds: (Array.isArray(p.spouseIds) ? p.spouseIds : []).filter(sid => allowedIds.has(sid))
+  }));
+
+  const sources = rawSources.filter(s =>
+    !Array.isArray(s.personIds) || s.personIds.length === 0
+      ? mode === 'GEDCOM'
+      : s.personIds.some(pid => allowedIds.has(pid))
+  );
+  const edges = rawEdges.filter(e => {
+    const srcId = e.sourcePersonId || e.source_person_id || e.from;
+    const dstId = e.targetPersonId || e.target_person_id || e.to;
+    return srcId && dstId && allowedIds.has(srcId) && allowedIds.has(dstId);
+  });
+
+  return { mode, people, sources, edges, allowedIds };
+}
 
 const SYNC_TARGET_LABELS = {
   gdrive: 'Google Drive',
@@ -2777,6 +2891,9 @@ function openSettingsSubpage(catId) {
   if (catId === 'trees' && typeof renderSettingsSessionCard === 'function') {
     renderSettingsSessionCard();
   }
+  if (catId === 'analysis' && typeof syncAnalysisSourceSettingsUI === 'function') {
+    syncAnalysisSourceSettingsUI();
+  }
   if (catId === 'appearance' && typeof syncDesktopSidebarStyleUI === 'function') {
     syncDesktopSidebarStyleUI();
   }
@@ -2915,6 +3032,7 @@ function openSettingsSidebar() {
   try { if (typeof closeSettingsSubpage === 'function') closeSettingsSubpage(); } catch (_) {}
   try { if (typeof renderSettingsTreesList === 'function') renderSettingsTreesList(); } catch (_) {}
   try { if (typeof syncDesktopSidebarStyleUI === 'function') syncDesktopSidebarStyleUI(); } catch (_) {}
+  try { if (typeof syncAnalysisSourceSettingsUI === 'function') syncAnalysisSourceSettingsUI(); } catch (_) {}
 
   // Sur Desktop macOS 27 (vue scindée 2 colonnes), restaurer la dernière catégorie consultée (par défaut 'trees')
   if (document.documentElement.classList.contains('platform-desktop')) {
@@ -3209,6 +3327,11 @@ function applyDeviceColorScheme(isDark) {
       MapEngine.refreshTheme();
     }
   } catch (e) {}
+  try {
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') {
+      Futur3DEngine.refresh();
+    }
+  } catch (e) {}
   if (window.lucide) lucide.createIcons();
 }
 
@@ -3373,12 +3496,12 @@ function switchView(viewName, addToHistory = true) {
     pushNavState({ view: viewName, subView: sub });
   }
 
-  ['dashboard', 'search', 'tree', 'consanguinity', 'directory', 'sources', 'fiche-directory', 'places', 'stats', 'missions', 'staging', 'tools', 'analysis'].forEach(v => {
+  ['dashboard', 'search', 'tree', 'consanguinity', 'directory', 'sources', 'fiche-directory', 'places', 'stats', 'missions', 'staging', 'tools', 'analysis', 'futur'].forEach(v => {
     const el = document.getElementById(`view-${v}`);
     if (el) el.classList.add('hidden');
   });
 
-  ['dashboard', 'search', 'tree', 'fiche', 'sources', 'tools', 'analysis', 'settings'].forEach(v => {
+  ['dashboard', 'search', 'tree', 'fiche', 'sources', 'tools', 'analysis', 'futur', 'settings'].forEach(v => {
     const btn = document.getElementById(`nav-${v}`);
     if (btn) {
       btn.classList.remove('active');
@@ -3417,7 +3540,8 @@ function switchView(viewName, addToHistory = true) {
     missions: "Carnet d'enquête",
     staging: "Bac à Sable",
     tools: "Outils & Utilitaires",
-    analysis: "Analyse"
+    analysis: "Analyse",
+    futur: "FUTUR"
   };
 
   const mainWord = document.getElementById('title-main-word');
@@ -3517,6 +3641,13 @@ function switchView(viewName, addToHistory = true) {
   else if (viewName === 'staging') renderStagingView();
   else if (viewName === 'tools') renderToolsView();
   else if (viewName === 'analysis') renderAnalysisView();
+
+  if (viewName !== 'futur' && window.Futur3DEngine && typeof Futur3DEngine.unmount === 'function') {
+    Futur3DEngine.unmount();
+  }
+  else if (viewName === 'futur' && window.Futur3DEngine && typeof Futur3DEngine.mount === 'function') {
+    requestAnimationFrame(() => Futur3DEngine.mount());
+  }
 
   // Replier le survol si un onglet est sélectionné
   const sb = document.getElementById('left-sidebar');
@@ -3953,11 +4084,42 @@ function setTreeDepth(val) {
   }
 }
 
+function _extractPersonLifeYear(p, kind) {
+  if (!p) return '';
+  const grabYear = (val) => {
+    if (val === undefined || val === null) return '';
+    const m = String(val).match(/\b(1[4-9]\d{2}|20\d{2})\b/);
+    return m ? m[1] : '';
+  };
+  const isBirth = kind === 'birth';
+  // 1. Brouillon / Acte d'enquête si disponible
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function') {
+    const dr = enqueteDrafts[getEnqueteDraftKey(p.id, isBirth ? 'birth' : 'death')];
+    if (dr) {
+      const y = grabYear(dr.year || dr.date || (dr.extraction && dr.extraction.actDate));
+      if (y) return y;
+    }
+  }
+  // 2. Événements de la personne (GEDCOM ou GPS)
+  if (Array.isArray(p.events)) {
+    const matchRe = isBirth ? /(naiss|bapt|birth)/i : /(déc|dec|inhum|sépul|sepul|death|burial)/i;
+    const ev = p.events.find(e => e && matchRe.test(String(e.type || '')));
+    if (ev) {
+      const y = grabYear(ev.year || ev.date || (ev.extraction && ev.extraction.actDate));
+      if (y) return y;
+    }
+  }
+  // 3. Champs directs (fiches temporaires / imports rapides)
+  return grabYear(isBirth ? p.birthDate : p.deathDate);
+}
+
 function getPersonLifeSpan(p) {
-  const b = p.events.find(e => e.type === 'Naissance')?.year || '';
-  const d = p.events.find(e => e.type === 'Décès')?.year || '';
-  if (!b && !d) return 'Dates n.c.';
-  return `${b || '...'} – ${d || '...'}`;
+  const b = _extractPersonLifeYear(p, 'birth');
+  const d = _extractPersonLifeYear(p, 'death');
+  if (!b && !d) return p && p.is_living ? 'Vivant' : 'Dates n.c.';
+  if (b && d) return `${b} – ${d}`;
+  if (b) return p && p.is_living ? `${b} – Vivant` : `${b} – ?`;
+  return `? – ${d}`;
 }
 
 function getPersonMainPlace(p) {
@@ -12957,59 +13119,139 @@ function _ficheShortLabel(full) {
   return s.length <= 5 ? s : `${s.slice(0, 4)}.`;
 }
 
+function _computeActGpsProgress(p, actKey) {
+  if (!p) return { ratio: 0, done: false, inProgress: false, statusText: 'À faire' };
+  if (actKey === 'death' && p.is_living) {
+    return { ratio: 1, done: true, inProgress: false, statusText: 'Vivant' };
+  }
+  if (actKey === 'marriage' && p.is_single) {
+    return { ratio: 1, done: true, inProgress: false, statusText: 'Célibataire' };
+  }
+
+  const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+    ? (() => { const ev = findEnqueteEvent(p, actKey); return isEnqueteEventVerified(ev) ? ev : null; })()
+    : null;
+  if (verEv) {
+    return { ratio: 1, done: true, inProgress: false, statusText: 'Vérifié' };
+  }
+
+  // Brouillon actif saisi par l'utilisateur (jamais gonflé par le GEDCOM brut non vérifié)
+  const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(p.id, actKey) : `${p.id}::${actKey}`;
+  const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
+  if (!draft) {
+    return { ratio: 0, done: false, inProgress: false, statusText: 'À faire' };
+  }
+
+  const ext = (draft.extraction && typeof draft.extraction === 'object') ? draft.extraction : {};
+  let score = 0;
+  const hasScan = Array.isArray(draft.sourceFiles) && draft.sourceFiles.length > 0;
+  const hasCote = !!(String(draft.sources || '').trim() || String(ext.supportType || '').trim() || String(ext.folioOrView || '').trim());
+  const hasDate = !!(String(draft.date || '').trim() || String(ext.actDate || '').trim());
+  const hasPlace = !!(String(draft.place || '').trim() || String(ext.exactAddress || '').trim() || String(ext.communeModern || '').trim());
+
+  if (hasScan) score += 0.25;
+  if (hasCote) score += 0.10;
+  if (hasDate) score += 0.15;
+  if (hasPlace) score += 0.10;
+
+  // Champs principaux selon le type d'acte
+  const coreKeyMap = {
+    birth: ['subjectLastName', 'subjectFirstName', 'subjectGender', 'fatherLastName', 'motherLastName'],
+    marriage: ['groomLastName', 'groomFirstName', 'brideLastName', 'brideFirstName', 'fatherLastName'],
+    death: ['subjectLastName', 'subjectFirstName', 'ageAtDeath', 'deceasedResidence', 'fatherLastName'],
+    other: ['documentNature', 'subjectLastName', 'subjectFirstName', 'documentSummary', 'transcription']
+  };
+  const keysToCheck = coreKeyMap[actKey] || coreKeyMap.other;
+  const filledCore = keysToCheck.filter(k => String(ext[k] || '').trim().length > 0).length;
+  score += Math.min(0.20, (filledCore / keysToCheck.length) * 0.20);
+
+  const hasWitnessOrParents = !!(
+    ext.fatherLastName || ext.motherLastName || ext.declarantLastName ||
+    ext.witness1Name || ext.officiantName || (Array.isArray(draft.fanMembers) && draft.fanMembers.length > 0)
+  );
+  if (hasWitnessOrParents) score += 0.05;
+
+  const hasVerdictOrTranscript = !!(String(draft.gpsVerdict || '').trim() || String(ext.transcription || '').trim());
+  if (hasVerdictOrTranscript) score += 0.05;
+
+  const ratio = Math.min(0.90, Math.max(0, score));
+  if (ratio > 0) {
+    return { ratio, done: false, inProgress: true, statusText: 'En cours' };
+  }
+  return { ratio: 0, done: false, inProgress: false, statusText: 'À faire' };
+}
+
 function computePersonFicheProgress(p) {
-  const events = Array.isArray(p && p.events) ? p.events : [];
   const actDefs = [
-    { key: 'birth',    label: 'Naissance', icon: 'baby',            colorCls: 'is-blue',   match: t => t.includes('naiss') || t.includes('bapt') },
-    { key: 'marriage', label: 'Mariages',  icon: 'heart-handshake', colorCls: 'is-pink',   match: t => t.includes('mari') || t.includes('union') },
-    { key: 'death',    label: 'Décès',     icon: 'flame',           colorCls: 'is-orange', match: t => t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul') },
-    { key: 'other',    label: 'Autres',    icon: 'archive',         colorCls: 'is-purple', match: t => !t.includes('naiss') && !t.includes('bapt') && !t.includes('mari') && !t.includes('union') && !t.includes('déc') && !t.includes('dec') && !t.includes('inhum') && !t.includes('sépul') }
+    { key: 'birth',    label: 'Naissance', icon: 'baby',            colorCls: 'is-blue',   isBonus: false },
+    { key: 'marriage', label: 'Mariages',  icon: 'heart-handshake', colorCls: 'is-pink',   isBonus: false },
+    { key: 'death',    label: 'Décès',     icon: 'flame',           colorCls: 'is-orange', isBonus: false },
+    { key: 'other',    label: 'Autres',    icon: 'archive',         colorCls: 'is-purple', isBonus: true }
   ];
   const actStatuses = actDefs.map(def => {
-    const matched = events.filter(ev => def.match(String(ev.type || '').toLowerCase()));
-    const hasDocOnEvent = matched.some(ev =>
-      (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) ||
-      !!ev.mediaUrl || !!(ev.sources || ev.source) ||
-      ev.proof === 'DIRECT' || ev.proof === 'PROVEN'
-    );
-    const hasDocOnDraft = (typeof getEnqueteWorkingEvent === 'function')
-      ? (() => {
-          try {
-            const w = getEnqueteWorkingEvent(p, def.key);
-            return !!(w && ((Array.isArray(w.sourceFiles) && w.sourceFiles.length > 0) || !!w.mediaUrl || !!(w.sources || w.source)));
-          } catch (_) { return false; }
-        })()
-      : false;
-    const hasDraftOrInfo = matched.some(ev => ev.date || ev.place) || (typeof getEnqueteWorkingEvent === 'function'
-      ? (() => {
-          try {
-            const w = getEnqueteWorkingEvent(p, def.key);
-            return !!(w && (w.date || w.place));
-          } catch (_) { return false; }
-        })()
-      : false);
-    const isLivingDeathOk = (def.key === 'death' && !!p.is_living);
-    const isSingleMarriageOk = (def.key === 'marriage' && !!p.is_single);
-    const hasDocument = hasDocOnEvent || hasDocOnDraft || isLivingDeathOk || isSingleMarriageOk;
-    const statusText = isLivingDeathOk
-      ? 'Vivant'
-      : isSingleMarriageOk
-        ? 'Célibataire'
-        : (hasDocument ? 'Vérifié' : (hasDraftOrInfo ? 'En cours' : 'À faire'));
-    return { ...def, done: hasDocument, inProgress: !hasDocument && hasDraftOrInfo, statusText };
+    const st = _computeActGpsProgress(p, def.key);
+    return { ...def, ...st };
   });
+
   const isSelfProfile = !!(p && p.isSelfInTree);
-  const birthStatus = actStatuses.find(st => st.key === 'birth');
-  let pct;
-  if (isSelfProfile) {
-    pct = (birthStatus && birthStatus.done) ? 100 : (birthStatus && birthStatus.inProgress ? 50 : 0);
-  } else {
-    const score = actStatuses.reduce((acc, st) => acc + (st.done ? 1 : (st.inProgress ? 0.5 : 0)), 0);
-    pct = Math.round((score / actStatuses.length) * 100);
+  const birthSt = actStatuses.find(st => st.key === 'birth');
+  const marSt = actStatuses.find(st => st.key === 'marriage');
+  const deathSt = actStatuses.find(st => st.key === 'death');
+  const otherSt = actStatuses.find(st => st.key === 'other');
+
+  const coreBasePct = isSelfProfile
+    ? (birthSt ? birthSt.ratio * 100 : 0)
+    : (((birthSt ? birthSt.ratio : 0) + (marSt ? marSt.ratio : 0) + (deathSt ? deathSt.ratio : 0)) / 3) * 100;
+
+  // « Autres » en bonus (+25% max) -> permet de dépasser 100% (jusqu'à 125%) avec flammes !
+  const bonusPct = otherSt ? Math.round(otherSt.ratio * 25) : 0;
+  const pct = Math.round(coreBasePct) + bonusPct;
+  const isOverdrive = pct > 100;
+
+  const color = isOverdrive
+    ? 'var(--apple-orange)'
+    : (pct >= 75 ? 'var(--apple-green)' : (pct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)'));
+  const tier = isOverdrive
+    ? 'Complet · Bonus GPS'
+    : (pct >= 100 ? 'Complet GPS' : (pct >= 75 ? 'Avancé' : (pct >= 25 ? 'En cours' : 'À explorer')));
+
+  return { actStatuses, pct, corePct: Math.round(coreBasePct), bonusPct, isOverdrive, color, tier };
+}
+
+function refreshFicheProgressLive(person) {
+  const p = person || ((typeof db !== 'undefined' && db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null);
+  if (!p) return;
+  if (typeof activeFichePersonId !== 'undefined' && activeFichePersonId && p.id !== activeFichePersonId) return;
+
+  const prog = computePersonFicheProgress(p);
+  const miniBtn = document.getElementById('fiche-mini-progress-btn');
+  if (miniBtn) {
+    miniBtn.classList.toggle('is-overdrive', prog.isOverdrive);
+    const svgSlot = miniBtn.querySelector('.fiche-mini-progress-svg-slot');
+    const pctEl = miniBtn.querySelector('.fiche-dayrise-pct');
+    const flameEl = miniBtn.querySelector('.fiche-overdrive-flame');
+    if (svgSlot) svgSlot.innerHTML = buildDayriseRadialTicksSvg(prog.pct, 17, 10, 1.9, prog.color);
+    if (pctEl) pctEl.textContent = `${prog.pct}%`;
+    if (flameEl) flameEl.classList.toggle('hidden', !prog.isOverdrive);
   }
-  const color = pct >= 75 ? 'var(--apple-green)' : (pct >= 25 ? 'var(--apple-blue)' : 'var(--apple-orange)');
-  const tier = pct >= 100 ? 'Complet' : (pct >= 75 ? 'Avancé' : (pct >= 25 ? 'En cours' : 'À explorer'));
-  return { actStatuses, pct, color, tier };
+
+  // Mettre à jour aussi la feuille modale Progression si elle est ouverte
+  const sheetOv = document.getElementById('fiche-progress-modal-overlay');
+  if (sheetOv) {
+    const bigSlot = sheetOv.querySelector('.fiche-big-progress-svg-slot');
+    const numEl = sheetOv.querySelector('.fiche-progress-gauge-num');
+    const tierEl = sheetOv.querySelector('.fiche-progress-tier');
+    const flameBig = sheetOv.querySelector('.fiche-progress-big-flame');
+    const wrapEl = sheetOv.querySelector('.fiche-progress-gauge-wrap');
+    if (wrapEl) wrapEl.classList.toggle('is-overdrive', prog.isOverdrive);
+    if (bigSlot) bigSlot.innerHTML = buildDayriseRadialTicksSvg(prog.pct, 196, 28, 4.8, prog.color);
+    if (numEl) numEl.textContent = `${prog.pct}`;
+    if (tierEl) {
+      tierEl.textContent = prog.tier;
+      tierEl.style.color = prog.color;
+    }
+    if (flameBig) flameBig.classList.toggle('hidden', !prog.isOverdrive);
+  }
 }
 
 function toggleFichePersonFlag(flagName) {
@@ -13060,7 +13302,7 @@ function toggleFicheProgressSheet(forceState) {
   }
   const p = (db && db.people) ? db.people.find(x => x.id === activeFichePersonId) : null;
   if (!p) return;
-  const { pct, color, tier } = computePersonFicheProgress(p);
+  const { pct, color, tier, isOverdrive, actStatuses, bonusPct } = computePersonFicheProgress(p);
   const bigSvg = buildDayriseRadialTicksSvg(pct, 196, 28, 4.8, color);
 
   const existing = document.getElementById('fiche-progress-modal-overlay');
@@ -13071,23 +13313,36 @@ function toggleFicheProgressSheet(forceState) {
   ov.setAttribute('role', 'dialog');
   ov.setAttribute('aria-modal', 'true');
   ov.onclick = (e) => { if (e.target === ov) closeFicheProgressModal(); };
+  const breakdownHtml = actStatuses.map(st => {
+    const stPct = st.isBonus ? `+${Math.round(st.ratio * 25)}%` : `${Math.round(st.ratio * 100)}%`;
+    const badgeCls = st.done ? 'is-done' : (st.inProgress ? 'is-progress' : 'is-todo');
+    return `
+      <div class="fiche-progress-breakdown-row">
+        <span class="fiche-progress-breakdown-lbl">${st.isBonus ? 'Bonus · ' : ''}${st.label}</span>
+        <span class="fiche-progress-breakdown-val ${badgeCls}">${st.statusText} · ${stPct}</span>
+      </div>
+    `;
+  }).join('');
   ov.innerHTML = `
     <div class="fiche-progress-sheet" onclick="event.stopPropagation()">
       <div class="fiche-progress-grabber" aria-hidden="true"></div>
       <div class="fiche-progress-modal-head">
-        <span class="fiche-progress-modal-title">Progression</span>
+        <span class="fiche-progress-modal-title">Progression GPS</span>
         <button type="button" onclick="closeFicheProgressModal()" class="fiche-progress-close-btn" aria-label="Fermer">
           <i data-lucide="x" class="w-4 h-4 stroke-[2.2]"></i>
         </button>
       </div>
-      <div class="fiche-progress-gauge-wrap is-large">
-        ${bigSvg}
+      <div class="fiche-progress-gauge-wrap is-large ${isOverdrive ? 'is-overdrive' : ''}">
+        <span class="fiche-big-progress-svg-slot">${bigSvg}</span>
         <div class="fiche-progress-gauge-center">
-          <span class="fiche-progress-gauge-num">${pct}</span><span class="fiche-progress-gauge-pct">%</span>
+          <span class="fiche-progress-big-flame ${isOverdrive ? '' : 'hidden'}" aria-hidden="true">
+            <i data-lucide="flame" class="w-6 h-6 stroke-[2.1]"></i>
+          </span>
+          <div><span class="fiche-progress-gauge-num">${pct}</span><span class="fiche-progress-gauge-pct">%</span></div>
         </div>
       </div>
       <div class="fiche-progress-tier" style="color:${color};">${tier}</div>
-      <p class="fiche-progress-sub">Avancement des actes vérifiés (Naissance, Mariage, Décès, Autres) pour cette fiche.</p>
+      <div class="fiche-progress-breakdown">${breakdownHtml}</div>
     </div>
   `;
   document.body.appendChild(ov);
@@ -13167,6 +13422,67 @@ function _auditCompareNames(aLast, aFirst, bLast, bFirst) {
   return { level: worst, lastLevel, firstLevel, lastSim, firstSim };
 }
 
+function _auditNormCommune(raw) {
+  if (!raw) return '';
+  let s = String(raw).trim();
+  if (!s) return '';
+  // Retirer code postal / INSEE / parenthèses départementales
+  const firstPart = s.split(',')[0].trim();
+  const clean = firstPart
+    .replace(/\b\d{5}\b/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/^\s*(?:commune|paroisse|ville|village|hameau|lieu-dit)\s+(?:de|d'|du|des)\s+/i, '')
+    .trim();
+  return _auditNormStr(clean);
+}
+
+function _auditExtractDeptCode(raw) {
+  if (!raw) return '';
+  const s = String(raw);
+  const cp = s.match(/\b((?:0[1-9]|[1-8]\d|9[0-5])\d{3})\b/);
+  if (cp) return cp[1].slice(0, 2);
+  const paren = s.match(/\(\s*(0[1-9]|[1-8]\d|9[0-5]|2A|2B)\s*\)/i);
+  if (paren) return paren[1].toUpperCase();
+  const low = _auditNormStr(s);
+  if (typeof FR_HISTORICAL_DEPT_MAP !== 'undefined' && Array.isArray(FR_HISTORICAL_DEPT_MAP)) {
+    for (const row of FR_HISTORICAL_DEPT_MAP) {
+      if (low.includes(_auditNormStr(row.oldDept)) || low.includes(_auditNormStr(row.modernDept))) {
+        return String(row.code || '').toUpperCase();
+      }
+    }
+  }
+  return '';
+}
+
+function _auditComparePlaces(a, b) {
+  const ca = _auditNormCommune(a);
+  const cb = _auditNormCommune(b);
+  if (!ca || !cb) return 'skip';
+  if (ca === cb || ca.includes(cb) || cb.includes(ca)) return 'exact';
+  const sim = _auditStrSim(ca, cb);
+  if (sim >= 0.80) return 'exact';
+  const da = _auditExtractDeptCode(a);
+  const dbCode = _auditExtractDeptCode(b);
+  if (da && dbCode && da === dbCode) return 'same-dept';
+  return 'diff';
+}
+
+function _auditNormGender(raw) {
+  const s = _auditNormStr(raw);
+  if (!s) return '';
+  if (s === 'm' || s.startsWith('masc') || s.startsWith('homm') || s === 'garcon') return 'M';
+  if (s === 'f' || s.startsWith('fem') || s === 'fille') return 'F';
+  return '';
+}
+
+function _auditSocialTier(occRaw) {
+  const s = _auditNormStr(occRaw);
+  if (!s) return 0;
+  if (/\b(journalier|journaliere|manoeuvre|domestique|servante|valet|brassier|indigent|mendiant|ouvrier agricole)\b/.test(s)) return 1;
+  if (/\b(notaire|magistrat|juge|avocat|medecin|docteur|chirurgien|prefet|ingenieur|officier superieur|colonel|general|comte|marquis|baron|seigneur|conseiller du roi)\b/.test(s)) return 4;
+  return 2;
+}
+
 function _auditAgeTolerance(year) {
   if (!year || year < 1800) return 3;
   if (year < 1870) return 2;
@@ -13204,29 +13520,47 @@ function runPersonIntraFicheAudit(p) {
     if (!hasContent) return;
 
     const actDate = _auditParseDate(ext.actDate || ev.date);
+    const eventDate = _auditParseDate(ev.date || ext.actDate);
     let subjLast = ext.subjectLastName || '';
     let subjFirst = ext.subjectFirstName || '';
     let subjAge = _auditParseAge(ext.subjectAge || (def.key === 'death' ? ext.ageAtDeath : ''));
-    let subjBirth = _auditParseDate(ext.subjectBirthDate || (def.key === 'death' ? ext.deceasedBirthDate : '') || (def.key === 'birth' ? (ext.actDate || ev.date) : ''));
+    let subjBirth = _auditParseDate(ext.subjectBirthDate || (def.key === 'death' ? ext.deceasedBirthDate : '') || (def.key === 'birth' ? (ev.date || ext.actDate) : ''));
+    let subjBirthPlace = ext.subjectBirthPlace || (def.key === 'death' ? ext.deceasedBirthPlace : '') || (def.key === 'birth' ? (ev.place || ext.communeModern || '') : '');
+    let subjGender = _auditNormGender(ext.subjectGender);
+    let subjResidence = ext.deceasedResidence || ext.exactAddress || ev.place || '';
+    let subjOccupation = ext.subjectOccupation || ext.deceasedOccupation || '';
+    let spouseName = ext.deceasedSpouseName || '';
+    let maritalStatus = ext.maritalStatusAtDeath || '';
 
     let fLast = ext.fatherLastName || '', fFirst = ext.fatherFirstName || '';
     let fAge = _auditParseAge(ext.fatherAge), fBirth = _auditParseDate(ext.fatherBirthDate), fDeath = _auditParseDate(ext.fatherDeathDate);
     let fAlive = ext.fatherAliveChoice || '';
+    let fRes = ext.fatherResidence || '', fOcc = ext.fatherOccupation || '';
 
     let mLast = ext.motherLastName || '', mFirst = ext.motherFirstName || '';
     let mAge = _auditParseAge(ext.motherAge), mBirth = _auditParseDate(ext.motherBirthDate), mDeath = _auditParseDate(ext.motherDeathDate);
     let mAlive = ext.motherAliveChoice || '';
+    let mRes = ext.motherResidence || '', mOcc = ext.motherOccupation || '';
 
     // Cas spécifique Mariage : choisir l'époux/épouse correspondant au sujet (par sexe ou similarité)
-    if (def.key === 'marriage' && (!subjLast && !subjFirst)) {
+    if (def.key === 'marriage') {
       const gScore = _auditCompareNames(p.lastName, p.firstName, ext.groomLastName, ext.groomFirstName);
       const bScore = _auditCompareNames(p.lastName, p.firstName, ext.brideLastName, ext.brideFirstName);
       const useBride = (p.gender === 'F') || (p.gender !== 'M' && bScore.level !== 'skip' && bScore.lastSim > gScore.lastSim);
       const side = useBride ? 'bride' : 'groom';
-      subjLast = ext[`${side}LastName`] || '';
-      subjFirst = ext[`${side}FirstName`] || '';
+      const otherSide = useBride ? 'groom' : 'bride';
+      if (!subjGender) subjGender = useBride ? 'F' : 'M';
+      if (!subjLast && !subjFirst) {
+        subjLast = ext[`${side}LastName`] || '';
+        subjFirst = ext[`${side}FirstName`] || '';
+      }
       subjAge = subjAge ?? _auditParseAge(ext[`${side}Age`]);
       subjBirth = subjBirth || _auditParseDate(ext[`${side}BirthDate`]);
+      if (!subjBirthPlace) subjBirthPlace = ext[`${side}BirthPlace`] || '';
+      if (!subjResidence) subjResidence = ext[`${side}Residence`] || '';
+      if (!subjOccupation) subjOccupation = ext[`${side}Occupation`] || '';
+      spouseName = spouseName || [ext[`${otherSide}FirstName`], ext[`${otherSide}LastName`]].filter(Boolean).join(' ').trim();
+      maritalStatus = maritalStatus || ext[`${side}PriorStatus`] || 'Marié(e)';
       if (!fLast && !fFirst) {
         fLast = ext[`${side}FatherLastName`] || '';
         fFirst = ext[`${side}FatherFirstName`] || '';
@@ -13234,6 +13568,8 @@ function runPersonIntraFicheAudit(p) {
         fBirth = fBirth || _auditParseDate(ext[`${side}FatherBirthDate`]);
         fDeath = fDeath || _auditParseDate(ext[`${side}FatherDeathDate`]);
         fAlive = fAlive || ext[`${side}FatherAliveChoice`] || '';
+        fRes = fRes || ext[`${side}FatherResidence`] || '';
+        fOcc = fOcc || ext[`${side}FatherOccupation`] || '';
       }
       if (!mLast && !mFirst) {
         mLast = ext[`${side}MotherLastName`] || '';
@@ -13242,6 +13578,8 @@ function runPersonIntraFicheAudit(p) {
         mBirth = mBirth || _auditParseDate(ext[`${side}MotherBirthDate`]);
         mDeath = mDeath || _auditParseDate(ext[`${side}MotherDeathDate`]);
         mAlive = mAlive || ext[`${side}MotherAliveChoice`] || '';
+        mRes = mRes || ext[`${side}MotherResidence`] || '';
+        mOcc = mOcc || ext[`${side}MotherOccupation`] || '';
       }
     }
 
@@ -13251,13 +13589,32 @@ function runPersonIntraFicheAudit(p) {
       orderRank: def.orderRank,
       stateLabel: draft ? 'En quarantaine' : 'Vérifié GPS',
       actDate,
+      eventDate,
+      actDateRepublican: ext.actDateRepublican || '',
+      place: ev.place || '',
+      communeModern: ext.communeModern || '',
       subjLast,
       subjFirst,
       subjAge,
       subjBirth,
-      father: { last: fLast, first: fFirst, age: fAge, birth: fBirth, death: fDeath, alive: fAlive },
-      mother: { last: mLast, first: mFirst, age: mAge, birth: mBirth, death: mDeath, alive: mAlive },
+      subjBirthPlace,
+      subjGender,
+      subjResidence,
+      subjOccupation,
+      spouseName,
+      maritalStatus,
+      sigPrimary: ext.sigPrimary || '',
+      marginal: {
+        marriageDate: _auditParseDate(ext.marginalMarriageDate),
+        marriagePlace: ext.marginalMarriagePlace || '',
+        marriageSpouse: ext.marginalMarriageSpouse || '',
+        deathDate: _auditParseDate(ext.marginalDeathDate),
+        deathPlace: ext.marginalDeathPlace || ''
+      },
+      father: { last: fLast, first: fFirst, age: fAge, birth: fBirth, death: fDeath, alive: fAlive, residence: fRes, occupation: fOcc },
+      mother: { last: mLast, first: mFirst, age: mAge, birth: mBirth, death: mDeath, alive: mAlive, residence: mRes, occupation: mOcc },
       uncertainFields: Array.isArray(ext.aiUncertainFields) ? ext.aiUncertainFields : [],
+      scanNames: Array.isArray(ev.sourceFiles) ? ev.sourceFiles.map(sf => String(sf && sf.name || '').trim()).filter(Boolean) : [],
       hasSource: !!((ev.sourceFiles && ev.sourceFiles.length) || (ev.sources && ev.sources.trim()))
     });
   });
@@ -13450,6 +13807,155 @@ function runPersonIntraFicheAudit(p) {
     addCheck('pass', 'Parents', 'Filiation parentale cohérente', 'Noms, prénoms, âges et statuts des parents concordent sur les actes.');
   }
 
+  // 5b. Lieux croisés (lieu de naissance & bassin de vie)
+  const refBirthPlace = (birthDoc && (birthDoc.place || birthDoc.communeModern)) || p.birthPlace || '';
+  let placeChecksDone = 0;
+  docs.forEach(d => {
+    if (d.key === 'birth' || !d.subjBirthPlace || !refBirthPlace) return;
+    const cmpOrig = _auditComparePlaces(refBirthPlace, d.subjBirthPlace);
+    const cmpMod = birthDoc && birthDoc.communeModern ? _auditComparePlaces(birthDoc.communeModern, d.subjBirthPlace) : 'diff';
+    if (cmpOrig === 'diff' && cmpMod === 'diff') {
+      addCheck('warning', 'Lieux', `${d.label} : lieu de naissance différent`, `Indique « ${d.subjBirthPlace} » alors que la naissance de référence est « ${refBirthPlace} ».`);
+    }
+    placeChecksDone++;
+  });
+  // Comparer résidences des parents entre actes
+  ['father', 'mother'].forEach(rk => {
+    const rLabel = rk === 'father' ? 'Père' : 'Mère';
+    const resDocs = docs.filter(d => d[rk] && d[rk].residence);
+    for (let i = 0; i < resDocs.length; i++) {
+      for (let j = i + 1; j < resDocs.length; j++) {
+        const cmpR = _auditComparePlaces(resDocs[i][rk].residence, resDocs[j][rk].residence);
+        if (cmpR === 'diff') {
+          const d1 = _auditExtractDeptCode(resDocs[i][rk].residence);
+          const d2 = _auditExtractDeptCode(resDocs[j][rk].residence);
+          if (d1 && d2 && d1 !== d2) {
+            addCheck('warning', 'Lieux', `${rLabel} : changement de département`, `Domicile « ${resDocs[i][rk].residence} » (${resDocs[i].label}) vs « ${resDocs[j][rk].residence} » (${resDocs[j].label}).`);
+          }
+        }
+        placeChecksDone++;
+      }
+    }
+  });
+  if (placeChecksDone > 0 && !checks.some(c => c.category === 'Lieux' && (c.level === 'error' || c.level === 'warning'))) {
+    addCheck('pass', 'Lieux', 'Lieux et bassins de vie cohérents', 'Les communes de naissance et résidences concordent entre les documents.');
+  }
+
+  // 5c. Cohérence du sexe
+  const genderedDocs = docs.filter(d => d.subjGender);
+  const pGenderNorm = _auditNormGender(p.gender);
+  if (genderedDocs.length > 0) {
+    let genderConflict = false;
+    genderedDocs.forEach(d => {
+      if (pGenderNorm && d.subjGender !== pGenderNorm) {
+        addCheck('error', 'Sexe', `${d.label} : sexe incompatible avec la fiche`, `L'acte indique ${d.subjGender === 'M' ? 'Masculin' : 'Féminin'} alors que la fiche est ${pGenderNorm === 'M' ? 'Masculin' : 'Féminin'}.`);
+        genderConflict = true;
+      }
+    });
+    for (let i = 0; i < genderedDocs.length; i++) {
+      for (let j = i + 1; j < genderedDocs.length; j++) {
+        if (genderedDocs[i].subjGender !== genderedDocs[j].subjGender) {
+          addCheck('error', 'Sexe', `Sexe contradictoire (${genderedDocs[i].label} ↔ ${genderedDocs[j].label})`, `Risque d'homonyme ou d'erreur d'affectation d'acte.`);
+          genderConflict = true;
+        }
+      }
+    }
+    if (!genderConflict && genderedDocs.length >= 2) {
+      addCheck('pass', 'Sexe', 'Sexe concordant sur tous les actes', `Cohérent sur ${genderedDocs.length} document(s).`);
+    }
+  }
+
+  // 5d. Mentions marginales ↔ Actes complets
+  if (birthDoc && birthDoc.marginal) {
+    const mg = birthDoc.marginal;
+    if (mg.marriageDate && marriageDoc && marriageDoc.actDate) {
+      if (Math.abs(mg.marriageDate.year - marriageDoc.actDate.year) > 1 || (mg.marriageDate.sortKey !== marriageDoc.actDate.sortKey && mg.marriageDate.month && marriageDoc.actDate.month)) {
+        addCheck('warning', 'Mentions marginales', 'Mariage en marge ≠ acte de mariage', `Mention marginale : ${mg.marriageDate.raw} vs acte de mariage : ${marriageDoc.actDate.raw}.`);
+      } else {
+        addCheck('pass', 'Mentions marginales', 'Mention marginale de mariage confirmée', `Concordance exacte avec l'acte de mariage (${marriageDoc.actDate.raw}).`);
+      }
+    }
+    if (mg.deathDate && deathDoc && deathDoc.actDate) {
+      if (mg.deathDate.sortKey !== deathDoc.actDate.sortKey) {
+        addCheck('warning', 'Mentions marginales', 'Décès en marge ≠ acte de décès', `Mention marginale : ${mg.deathDate.raw} vs acte de décès : ${deathDoc.actDate.raw}.`);
+      } else {
+        addCheck('pass', 'Mentions marginales', 'Mention marginale de décès confirmée', `Concordance exacte avec l'acte de décès (${deathDoc.actDate.raw}).`);
+      }
+    }
+  }
+
+  // 5e. État matrimonial & conjoint (Mariage ↔ Décès)
+  if (marriageDoc && deathDoc) {
+    const deathStat = _auditNormStr(deathDoc.maritalStatus);
+    if (/\bcelibataire\b/.test(deathStat)) {
+      addCheck('error', 'État matrimonial', 'Déclaré célibataire au décès malgré un mariage', `L'acte de décès mentionne « ${deathDoc.maritalStatus} » alors qu'un acte de mariage existe.`);
+    } else if (marriageDoc.spouseName && deathDoc.spouseName) {
+      const mParts = marriageDoc.spouseName.split(/\s+/);
+      const dParts = deathDoc.spouseName.split(/\s+/);
+      const cmpSp = _auditCompareNames(mParts[mParts.length - 1], mParts[0], dParts[dParts.length - 1], dParts[0]);
+      if (cmpSp.level === 'error' && !/\b(remari|secondes?\s+noces|veuf|veuve)\b/i.test(deathDoc.maritalStatus)) {
+        addCheck('warning', 'État matrimonial', 'Conjoint différent entre Mariage et Décès', `Mariage : « ${marriageDoc.spouseName} » vs Décès : « ${deathDoc.spouseName} » (remariage ou homonyme ?).`);
+      }
+    }
+  }
+
+  // 5f. Évolution de l'alphabétisation (signatures dans le temps)
+  const sigDocs = docs.filter(d => d.actDate && d.sigPrimary).sort((a, b) => a.actDate.sortKey - b.actDate.sortKey);
+  let signedEarlierDoc = null;
+  sigDocs.forEach(d => {
+    const sLow = _auditNormStr(d.sigPrimary);
+    const didSign = /\boui\b|\bsigne\b/.test(sLow) && !/ne sait|non signe|illisible/.test(sLow);
+    const cannotSign = /ne sait/.test(sLow);
+    if (didSign && !signedEarlierDoc) signedEarlierDoc = d;
+    if (cannotSign && signedEarlierDoc) {
+      addCheck('warning', 'Signatures', `Savait signer sur ${signedEarlierDoc.label}, puis « ne sait signer » sur ${d.label}`, `Signal fréquent d'homonymie (sauf grand âge ou infirmité).`);
+    }
+  });
+
+  // 5g. Continuité des professions & statut social
+  const occDocs = docs.filter(d => d.subjOccupation);
+  for (let i = 0; i < occDocs.length; i++) {
+    for (let j = i + 1; j < occDocs.length; j++) {
+      const t1 = _auditSocialTier(occDocs[i].subjOccupation);
+      const t2 = _auditSocialTier(occDocs[j].subjOccupation);
+      if (t1 > 0 && t2 > 0 && Math.abs(t1 - t2) >= 3) {
+        addCheck('warning', 'Profession', `Rupture de statut social (${occDocs[i].label} ↔ ${occDocs[j].label})`, `« ${occDocs[i].subjOccupation} » vs « ${occDocs[j].subjOccupation} » — vérifiez qu'il ne s'agit pas d'un homonyme.`);
+      }
+    }
+  }
+
+  // 5h. Intégrité des actes (délai déclaration, date républicaine, doublons de scans)
+  const seenScans = new Map();
+  docs.forEach(d => {
+    // Cohérence date républicaine <-> grégorienne
+    if (d.actDateRepublican && d.actDate && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+      const mathGreg = convertRepublicanDateTextToJJMMAAAA(d.actDateRepublican);
+      if (mathGreg && d.actDate.raw && _auditNormStr(mathGreg) !== _auditNormStr(d.actDate.raw)) {
+        addCheck('error', 'Intégrité acte', `${d.label} : erreur de conversion républicaine`, `« ${d.actDateRepublican} » correspond au ${mathGreg}, pas au ${d.actDate.raw}.`);
+      }
+    }
+    // Délai de déclaration > 5 jours sur naissance civile post-1792
+    if (d.key === 'birth' && d.eventDate && d.actDate && d.eventDate.year >= 1793 && d.eventDate.day && d.actDate.day) {
+      const dtEv = new Date(d.eventDate.year, (d.eventDate.month || 1) - 1, d.eventDate.day);
+      const dtAct = new Date(d.actDate.year, (d.actDate.month || 1) - 1, d.actDate.day);
+      const delayDays = Math.round((dtAct - dtEv) / 86400000);
+      if (delayDays < 0) {
+        addCheck('error', 'Intégrité acte', 'Acte dressé avant la naissance', `Acte du ${d.actDate.raw} antérieur à la naissance du ${d.eventDate.raw}.`);
+      } else if (delayDays > 5) {
+        addCheck('warning', 'Intégrité acte', `Déclaration tardive (${delayDays} jours)`, `Naissance le ${d.eventDate.raw}, acte dressé le ${d.actDate.raw} (jugement ou inversion de dates ?).`);
+      }
+    }
+    // Doublons de fichiers scans sur plusieurs onglets
+    d.scanNames.forEach(sn => {
+      const lowSn = sn.toLowerCase();
+      if (seenScans.has(lowSn)) {
+        addCheck('warning', 'Intégrité acte', `Même scan rattaché à ${seenScans.get(lowSn)} et ${d.label}`, `Fichier « ${sn} » présent sur deux actes distincts.`);
+      } else {
+        seenScans.set(lowSn, d.label);
+      }
+    });
+  });
+
   // 6. Qualité des scans / incertitudes IA
   docs.forEach(d => {
     if (d.uncertainFields.length > 0) {
@@ -13613,28 +14119,69 @@ function runPersonLineageChainAudit(p) {
     };
   }
 
+  const getPersonActRecord = (person, actKey) => {
+    if (!person) return null;
+    const dKey = typeof getEnqueteDraftKey === 'function' ? getEnqueteDraftKey(person.id, actKey) : `${person.id}::${actKey}`;
+    const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
+    const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+      ? (() => { const ev = findEnqueteEvent(person, actKey); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
+    const ev = verEv || draft;
+    if (!ev) return null;
+    return { ev, ext: (ev.extraction && typeof ev.extraction === 'object') ? ev.extraction : {}, isVerified: !!verEv };
+  };
+
   const getPersonBirthYear = (person) => {
-    const bDraft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function')
-      ? enqueteDrafts[getEnqueteDraftKey(person.id, 'birth')] : null;
-    const bVer = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
-      ? (() => { const ev = findEnqueteEvent(person, 'birth'); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
-    const ev = bVer || bDraft;
-    const d = ev ? _auditParseDate((ev.extraction && ev.extraction.actDate) || ev.date) : null;
+    const rec = getPersonActRecord(person, 'birth');
+    const d = rec ? _auditParseDate((rec.ext && rec.ext.actDate) || rec.ev.date) : null;
     if (d) return d.year;
     const fb = _auditParseDate(person.birthDate);
     return fb ? fb.year : null;
   };
 
   const getPersonDeathYear = (person) => {
-    const dDraft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function')
-      ? enqueteDrafts[getEnqueteDraftKey(person.id, 'death')] : null;
-    const dVer = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
-      ? (() => { const ev = findEnqueteEvent(person, 'death'); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
-    const ev = dVer || dDraft;
-    const d = ev ? _auditParseDate((ev.extraction && ev.extraction.actDate) || ev.date) : null;
+    const rec = getPersonActRecord(person, 'death');
+    const d = rec ? _auditParseDate((rec.ext && rec.ext.actDate) || rec.ev.date) : null;
     if (d) return d.year;
     const fb = _auditParseDate(person.deathDate);
     return fb ? fb.year : null;
+  };
+
+  const collectPersonPlaces = (person) => {
+    const out = [];
+    if (person.birthPlace) out.push(person.birthPlace);
+    if (person.deathPlace) out.push(person.deathPlace);
+    ['birth', 'marriage', 'death', 'other'].forEach(k => {
+      const rec = getPersonActRecord(person, k);
+      if (!rec) return;
+      if (rec.ev.place) out.push(rec.ev.place);
+      if (rec.ext.communeModern) out.push(rec.ext.communeModern);
+      if (rec.ext.deceasedResidence) out.push(rec.ext.deceasedResidence);
+      if (rec.ext.groomResidence) out.push(rec.ext.groomResidence);
+      if (rec.ext.brideResidence) out.push(rec.ext.brideResidence);
+    });
+    return out.filter(Boolean);
+  };
+
+  const collectFanSignatures = (person) => {
+    const set = new Set();
+    ['birth', 'marriage', 'death', 'other'].forEach(k => {
+      const rec = getPersonActRecord(person, k);
+      if (!rec) return;
+      const ext = rec.ext;
+      const pushName = (ln, fn) => {
+        const key = `${_auditNormStr(ln)}|${_auditNormStr(fn)}`.trim();
+        if (key.length > 3 && !key.startsWith('|')) set.add(key);
+      };
+      pushName(ext.declarantLastName, ext.declarantFirstName);
+      pushName(ext.declarant2LastName, ext.declarant2FirstName);
+      pushName(ext.godfatherLastName, ext.godfatherFirstName);
+      pushName(ext.godmotherLastName, ext.godmotherFirstName);
+      for (let w = 1; w <= 4; w++) pushName(ext[`witness${w}Name`], ext[`witness${w}FirstName`]);
+      if (Array.isArray(rec.ev.fanMembers)) {
+        rec.ev.fanMembers.forEach(fm => pushName(fm && fm.lastName, fm && fm.firstName));
+      }
+    });
+    return set;
   };
 
   const roleParts = [];
@@ -13647,32 +14194,52 @@ function runPersonLineageChainAudit(p) {
 
     const isFather = child.fatherId === parent.id;
     const roleWord = isFather ? 'père' : 'mère';
+    const otherParentId = isFather ? child.motherId : child.fatherId;
+    const otherParent = otherParentId ? peopleMap.get(otherParentId) : null;
     roleParts.push(i === 0 ? (isFather ? 'Père' : 'Mère') : (isFather ? 'du père' : 'de la mère'));
 
-    // Chercher les actes de filiation de l'enfant (Naissance d'abord, puis Mariage / Décès)
+    // 1. Collecter tous les actes de filiation de l'enfant citant ce parent
     const rolePrefix = isFather ? 'father' : 'mother';
+    const otherRolePrefix = isFather ? 'mother' : 'father';
     let bestAct = null;
+    let childActOtherParentName = null;
+    const childParentAgeClaims = [];
+    const childParentPlaces = [];
+
     ['birth', 'marriage', 'death', 'other'].forEach(actKey => {
-      if (bestAct && bestAct.isVerified) return;
-      const dKey = typeof getEnqueteDraftKey === 'function' ? getEnqueteDraftKey(child.id, actKey) : `${child.id}::${actKey}`;
-      const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
-      const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
-        ? (() => { const ev = findEnqueteEvent(child, actKey); return isEnqueteEventVerified(ev) ? ev : null; })() : null;
-      const ev = verEv || draft;
-      if (!ev || !ev.extraction) return;
-      const ext = ev.extraction;
+      const rec = getPersonActRecord(child, actKey);
+      if (!rec) return;
+      const ext = rec.ext;
       let pLast = ext[`${rolePrefix}LastName`] || '';
       let pFirst = ext[`${rolePrefix}FirstName`] || '';
+      let pAge = _auditParseAge(ext[`${rolePrefix}Age`]);
+      let pBirth = _auditParseDate(ext[`${rolePrefix}BirthDate`]);
+      let pRes = ext[`${rolePrefix}Residence`] || '';
+      let oLast = ext[`${otherRolePrefix}LastName`] || '';
+      let oFirst = ext[`${otherRolePrefix}FirstName`] || '';
+
       if (actKey === 'marriage' && !pLast && !pFirst) {
         const side = child.gender === 'F' ? 'bride' : 'groom';
         pLast = ext[`${side}${isFather ? 'Father' : 'Mother'}LastName`] || '';
         pFirst = ext[`${side}${isFather ? 'Father' : 'Mother'}FirstName`] || '';
+        pAge = pAge ?? _auditParseAge(ext[`${side}${isFather ? 'Father' : 'Mother'}Age`]);
+        pBirth = pBirth || _auditParseDate(ext[`${side}${isFather ? 'Father' : 'Mother'}BirthDate`]);
+        pRes = pRes || ext[`${side}${isFather ? 'Father' : 'Mother'}Residence`] || '';
+        oLast = oLast || ext[`${side}${isFather ? 'Mother' : 'Father'}LastName`] || '';
+        oFirst = oFirst || ext[`${side}${isFather ? 'Mother' : 'Father'}FirstName`] || '';
       }
-      if (pLast || pFirst) {
+
+      const actD = _auditParseDate(ext.actDate || rec.ev.date);
+      if (pBirth) childParentAgeClaims.push({ actKey, impliedBirthYear: pBirth.year });
+      else if (pAge !== null && actD) childParentAgeClaims.push({ actKey, impliedBirthYear: actD.year - pAge });
+      if (pRes) childParentPlaces.push(pRes);
+      if (!childActOtherParentName && (oLast || oFirst)) childActOtherParentName = { last: oLast, first: oFirst };
+
+      if ((pLast || pFirst) && (!bestAct || (!bestAct.isVerified && rec.isVerified))) {
         bestAct = {
           actKey,
           actLabel: (typeof ENQUETE_PILL_META !== 'undefined' && ENQUETE_PILL_META[actKey]) ? ENQUETE_PILL_META[actKey].label : actKey,
-          isVerified: !!verEv,
+          isVerified: rec.isVerified,
           pLast,
           pFirst
         };
@@ -13680,20 +14247,61 @@ function runPersonLineageChainAudit(p) {
     });
 
     const issues = [];
+    const warnings = [];
+    const bonuses = [];
     let linkStatus = 'unverified';
 
     if (bestAct) {
       const cmp = _auditCompareNames(parent.lastName, parent.firstName, bestAct.pLast, bestAct.pFirst);
       if (cmp.level === 'error') {
-        issues.push(`L'acte (${bestAct.actLabel}) cite « ${bestAct.pFirst} ${bestAct.pLast} » au lieu de « ${parent.firstName || ''} ${parent.lastName || ''} ».`);
+        issues.push(`Filiation : l'acte (${bestAct.actLabel}) cite « ${bestAct.pFirst} ${bestAct.pLast} » au lieu de « ${parent.firstName || ''} ${parent.lastName || ''} ».`);
         linkStatus = 'broken';
       } else {
         linkStatus = bestAct.isVerified ? 'verified' : 'draft';
-        if (cmp.level === 'warn') issues.push(`Variante orthographique notable sur ${bestAct.actLabel} (« ${bestAct.pFirst} ${bestAct.pLast} »).`);
+        if (cmp.level === 'warn') warnings.push(`Variante orthographique sur ${bestAct.actLabel} (« ${bestAct.pFirst} ${bestAct.pLast} »).`);
       }
     }
 
-    // Cohérence biologique / chronologique
+    // 2. TEST DU COUPLE (anti-homonyme majeur) : l'acte de mariage du parent correspond-il à l'autre parent de l'enfant ?
+    const parentMarRec = getPersonActRecord(parent, 'marriage');
+    if (parentMarRec) {
+      const mExt = parentMarRec.ext;
+      const gCmp = _auditCompareNames(parent.lastName, parent.firstName, mExt.groomLastName, mExt.groomFirstName);
+      const bCmp = _auditCompareNames(parent.lastName, parent.firstName, mExt.brideLastName, mExt.brideFirstName);
+      const parentIsBride = (parent.gender === 'F') || (!isFather) || (bCmp.level !== 'skip' && bCmp.lastSim > gCmp.lastSim);
+      const spouseSide = parentIsBride ? 'groom' : 'bride';
+      const spLast = mExt[`${spouseSide}LastName`] || '';
+      const spFirst = mExt[`${spouseSide}FirstName`] || '';
+      const expectedOtherLast = (otherParent && otherParent.lastName) || (childActOtherParentName && childActOtherParentName.last) || '';
+      const expectedOtherFirst = (otherParent && otherParent.firstName) || (childActOtherParentName && childActOtherParentName.first) || '';
+
+      if ((spLast || spFirst) && (expectedOtherLast || expectedOtherFirst)) {
+        const cmpCouple = _auditCompareNames(expectedOtherLast, expectedOtherFirst, spLast, spFirst);
+        if (cmpCouple.level === 'error') {
+          const priorStatus = _auditNormStr(`${mExt.groomPriorStatus || ''} ${mExt.bridePriorStatus || ''}`);
+          if (/\b(veuf|veuve|remari|divorc)\b/.test(priorStatus)) {
+            warnings.push(`Remariage possible : le mariage de ${parent.firstName || ''} cite « ${spFirst} ${spLast} » au lieu de « ${expectedOtherFirst} ${expectedOtherLast} ».`);
+          } else {
+            issues.push(`HOMONYME PROBABLE (Test du couple) : l'acte de mariage du ${roleWord} unit ${parent.firstName || ''} à « ${spFirst} ${spLast} », incompatible avec l'autre parent « ${expectedOtherFirst} ${expectedOtherLast} ».`);
+            linkStatus = 'broken';
+          }
+        } else {
+          bonuses.push(`Couple confirmé (${spFirst} ${spLast})`);
+        }
+      }
+      // Mariage du parent postérieur à la naissance de l'enfant (hors légitimation)
+      const pMarDate = _auditParseDate(mExt.actDate || parentMarRec.ev.date);
+      const cBirthRec = getPersonActRecord(child, 'birth');
+      const cBirthDate = cBirthRec ? _auditParseDate(cBirthRec.ext.actDate || cBirthRec.ev.date) : _auditParseDate(child.birthDate);
+      if (pMarDate && cBirthDate && pMarDate.year > cBirthDate.year + 1) {
+        const hasLegit = !!(mExt.childrenLegitimation || (cBirthRec && /naturel|legitim/i.test(cBirthRec.ext.filiationStatus || '')));
+        if (!hasLegit) {
+          warnings.push(`Mariage du ${roleWord} (${pMarDate.year}) postérieur à la naissance de l'enfant (${cBirthDate.year}) sans mention de légitimation.`);
+        }
+      }
+    }
+
+    // 3. Cohérence biologique & Recoupement d'âge (enfant ↔ parent)
     const pBirthY = getPersonBirthYear(parent);
     const cBirthY = getPersonBirthYear(child);
     const pDeathY = getPersonDeathYear(parent);
@@ -13705,18 +14313,126 @@ function runPersonLineageChainAudit(p) {
         linkStatus = 'broken';
       }
     }
-    if (pDeathY && cBirthY && pDeathY < cBirthY - 1) {
+    if (pDeathY && cBirthY && pDeathY < (isFather ? cBirthY - 1 : cBirthY)) {
       issues.push(`${isFather ? 'Père' : 'Mère'} décédé(e) en ${pDeathY}, avant la naissance de l'enfant (${cBirthY}).`);
       linkStatus = 'broken';
+    }
+    if (pBirthY && childParentAgeClaims.length > 0) {
+      childParentAgeClaims.forEach(cl => {
+        const diff = Math.abs(cl.impliedBirthYear - pBirthY);
+        if (diff > 5) {
+          issues.push(`Âge du ${roleWord} incompatible : l'acte de l'enfant suggère une naissance vers ${cl.impliedBirthYear} vs ${pBirthY} sur la fiche du ${roleWord} (écart ${diff} ans — homonyme ?).`);
+          linkStatus = 'broken';
+        } else if (diff > 2) {
+          warnings.push(`Écart d'âge de ${diff} ans pour le ${roleWord} entre sa fiche (${pBirthY}) et l'acte de l'enfant (~${cl.impliedBirthYear}).`);
+        }
+      });
+    }
+
+    // 4. Recoupement sur 2 générations (grands-parents)
+    const gpFather = parent.fatherId ? peopleMap.get(parent.fatherId) : null;
+    const gpMother = parent.motherId ? peopleMap.get(parent.motherId) : null;
+    ['birth', 'marriage', 'death'].forEach(pk => {
+      const pRec = getPersonActRecord(parent, pk);
+      if (!pRec) return;
+      const ext = pRec.ext;
+      let pfL = ext.fatherLastName || '', pfF = ext.fatherFirstName || '';
+      let pmL = ext.motherLastName || '', pmF = ext.motherFirstName || '';
+      if (pk === 'marriage' && !pfL && !pmL) {
+        const side = parent.gender === 'F' ? 'bride' : 'groom';
+        pfL = ext[`${side}FatherLastName`] || ''; pfF = ext[`${side}FatherFirstName`] || '';
+        pmL = ext[`${side}MotherLastName`] || ''; pmF = ext[`${side}MotherFirstName`] || '';
+      }
+      if (gpFather && (pfL || pfF)) {
+        const cmpGp = _auditCompareNames(gpFather.lastName, gpFather.firstName, pfL, pfF);
+        if (cmpGp.level === 'error') {
+          issues.push(`Grands-parents : l'acte (${pk}) de ${parent.firstName || ''} cite « ${pfF} ${pfL} » ≠ grand-père « ${gpFather.firstName || ''} ${gpFather.lastName || ''} ».`);
+          linkStatus = 'broken';
+        }
+      }
+      if (gpMother && (pmL || pmF)) {
+        const cmpGm = _auditCompareNames(gpMother.lastName, gpMother.firstName, pmL, pmF);
+        if (cmpGm.level === 'error') {
+          issues.push(`Grands-parents : l'acte (${pk}) de ${parent.firstName || ''} cite « ${pmF} ${pmL} » ≠ grand-mère « ${gpMother.firstName || ''} ${gpMother.lastName || ''} ».`);
+          linkStatus = 'broken';
+        }
+      }
+    });
+
+    // 5. Recoupement géographique (bassin de vie parent ↔ enfant)
+    const parentPlaces = collectPersonPlaces(parent);
+    if (parentPlaces.length > 0 && childParentPlaces.length > 0) {
+      let anyGeoMatch = false;
+      for (const pp of parentPlaces) {
+        for (const cp of childParentPlaces) {
+          const cmpGeo = _auditComparePlaces(pp, cp);
+          if (cmpGeo === 'exact' || cmpGeo === 'same-dept') { anyGeoMatch = true; break; }
+        }
+        if (anyGeoMatch) break;
+      }
+      if (!anyGeoMatch) {
+        const pDepts = new Set(parentPlaces.map(_auditExtractDeptCode).filter(Boolean));
+        const cDepts = new Set(childParentPlaces.map(_auditExtractDeptCode).filter(Boolean));
+        if (pDepts.size > 0 && cDepts.size > 0) {
+          warnings.push(`Bassin de vie distinct : lieux du ${roleWord} (${Array.from(pDepts).join('/')}) sans recoupement avec son domicile sur l'acte de l'enfant (${Array.from(cDepts).join('/')}).`);
+        }
+      } else {
+        bonuses.push('Bassin de vie concordant');
+      }
+    }
+
+    // 6. Cohérence de la fratrie (autres enfants du même parent)
+    const siblings = db.people.filter(x => x && x.id !== child.id && ((isFather && x.fatherId === parent.id) || (!isFather && x.motherId === parent.id)));
+    if (siblings.length > 0 && cBirthY) {
+      const cBirthRec = getPersonActRecord(child, 'birth');
+      const cBirthD = cBirthRec ? _auditParseDate(cBirthRec.ext.actDate || cBirthRec.ev.date) : _auditParseDate(child.birthDate);
+      if (cBirthD && cBirthD.month && cBirthD.day) {
+        const cMs = new Date(cBirthD.year, cBirthD.month - 1, cBirthD.day).getTime();
+        siblings.forEach(sib => {
+          const sRec = getPersonActRecord(sib, 'birth');
+          const sD = sRec ? _auditParseDate(sRec.ext.actDate || sRec.ev.date) : _auditParseDate(sib.birthDate);
+          if (sD && sD.month && sD.day) {
+            const sMs = new Date(sD.year, sD.month - 1, sD.day).getTime();
+            const diffDays = Math.abs(Math.round((cMs - sMs) / 86400000));
+            if (diffDays >= 3 && diffDays < 230) {
+              issues.push(`Fratrie impossible : ${child.firstName || 'Enfant'} (${cBirthD.raw}) et ${sib.firstName || 'frère/sœur'} (${sD.raw}) nés à ${diffDays} jours d'écart (hors jumeaux).`);
+              linkStatus = 'broken';
+            }
+          }
+        });
+      }
+    }
+
+    // 7. Preuve par le Cercle FAN + Détecteur global d'homonymes dans la base
+    const parentFan = collectFanSignatures(parent);
+    const childFan = collectFanSignatures(child);
+    let sharedFanCount = 0;
+    parentFan.forEach(tok => { if (childFan.has(tok)) sharedFanCount++; });
+    if (sharedFanCount > 0) {
+      bonuses.push(`${sharedFanCount} témoin(s) FAN en commun`);
+    }
+
+    const homonyms = db.people.filter(cand => {
+      if (!cand || cand.id === parent.id) return false;
+      const cmpH = _auditCompareNames(parent.lastName, parent.firstName, cand.lastName, cand.firstName);
+      if (cmpH.level !== 'exact' && cmpH.level !== 'tolerated') return false;
+      const candBY = getPersonBirthYear(cand);
+      if (pBirthY && candBY && Math.abs(pBirthY - candBY) > 15) return false;
+      return true;
+    });
+    if (homonyms.length > 0) {
+      warnings.push(`Homonyme dans votre base (${homonyms.length}) : vigilance requise sur les actes de ${parent.firstName || ''} ${parent.lastName || ''}.`);
     }
 
     const parentName = `${parent.lastName || ''} ${parent.firstName || ''}`.trim() || 'Inconnu';
     const childName = `${child.lastName || ''} ${child.firstName || ''}`.trim() || 'Inconnu';
-    let detailText = issues.length > 0
-      ? issues.join(' ')
+    const allNotes = [...issues, ...warnings];
+    const bonusSuffix = bonuses.length > 0 ? ` · ✓ ${bonuses.join(' · ')}` : '';
+    let detailText = allNotes.length > 0
+      ? `${allNotes.join(' ')}${bonusSuffix}`
       : bestAct
-        ? `${bestAct.isVerified ? 'Prouvé GPS' : 'En quarantaine'} via ${bestAct.actLabel} de ${childName}.`
-        : `Lien issu uniquement du GEDCOM/arbre (aucun acte de filiation extrait sur ${childName}).`;
+        ? `${bestAct.isVerified ? 'Prouvé GPS' : 'En quarantaine'} via ${bestAct.actLabel} de ${childName}${bonusSuffix}.`
+        : `Lien issu uniquement du GEDCOM/arbre (aucun acte de filiation extrait sur ${childName})${bonusSuffix}.`;
 
     links.push({
       parentId: parent.id,
@@ -13839,18 +14555,24 @@ function toggleFicheLineageSheet(forceState) {
 // ============================================================================
 let batchImportState = { scans: [], jsons: [], items: [] };
 
-function closeBatchImportModal() {
+function closeBatchImportModal(morphToFutur = false) {
   const ov = document.getElementById('batch-import-modal-overlay');
   if (ov) {
-    ov.classList.remove('is-open');
-    setTimeout(() => ov.remove(), 260);
+    if (morphToFutur) {
+      ov.classList.add('is-morphing-to-futur');
+      setTimeout(() => ov.remove(), 720);
+    } else {
+      ov.classList.remove('is-open');
+      setTimeout(() => ov.remove(), 260);
+    }
   }
 }
 
 function _batchMapActKey(rawType) {
   const s = _auditNormStr(rawType);
+  if (/recens|matricul|militair|notari|contrat|testament|inventair|table decennal|livret|passeport|naturalis|electoral|presse|faire-part|faire part/.test(s)) return 'other';
   if (/naiss|baptem|birth/.test(s)) return 'birth';
-  if (/mariag|union|contract|ban|marriage/.test(s)) return 'marriage';
+  if (/mariag|union|ban|marriage/.test(s)) return 'marriage';
   if (/dec|sepult|inhum|death|burial/.test(s)) return 'death';
   return 'other';
 }
@@ -13861,7 +14583,9 @@ function _batchFindBestPerson(ext) {
   const sFirst = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '';
   if (!sLast && !sFirst) return { person: null, score: 0 };
 
-  const actDate = _auditParseDate(ext.actDate || ext.subjectBirthDate || ext.deceasedBirthDate);
+  const actKey = _batchMapActKey(ext.actType || ext.typeActe || ext.documentNature || ext.type);
+  const actDate = _auditParseDate(ext.date || ext.actDate || ext.subjectBirthDate || ext.deceasedBirthDate);
+  const margDeath = _auditParseDate(ext.marginalDeathDate);
   let best = null;
   let bestScore = 0;
 
@@ -13872,13 +14596,28 @@ function _batchFindBestPerson(ext) {
     if (cmp.lastLevel === 'exact') score += 0.12;
     if (cmp.firstLevel === 'exact' || cmp.firstLevel === 'tolerated') score += 0.08;
 
-    // Bonus/malus date si disponible
-    const candBirth = _auditParseDate(cand.birthDate);
-    if (candBirth && actDate && _batchMapActKey(ext.documentNature || ext.actType) === 'birth') {
-      const diff = Math.abs(candBirth.year - actDate.year);
-      if (diff <= 1) score += 0.25;
-      else if (diff > 5) score -= 0.35;
+    // Bonus/malus par années de naissance et décès (lit events GEDCOM/GPS + champs directs -> départage les homonymes)
+    const candBirthYStr = typeof _extractPersonLifeYear === 'function' ? _extractPersonLifeYear(cand, 'birth') : '';
+    const candDeathYStr = typeof _extractPersonLifeYear === 'function' ? _extractPersonLifeYear(cand, 'death') : '';
+    const candBirthY = candBirthYStr ? parseInt(candBirthYStr, 10) : null;
+    const candDeathY = candDeathYStr ? parseInt(candDeathYStr, 10) : null;
+
+    if (candBirthY && actDate && actKey === 'birth') {
+      const diff = Math.abs(candBirthY - actDate.year);
+      if (diff <= 1) score += 0.28;
+      else if (diff <= 3) score += 0.08;
+      else if (diff > 5) score -= 0.40;
+    } else if (candDeathY && actDate && actKey === 'death') {
+      const diff = Math.abs(candDeathY - actDate.year);
+      if (diff <= 1) score += 0.28;
+      else if (diff > 5) score -= 0.40;
     }
+    if (candDeathY && margDeath) {
+      const diffD = Math.abs(candDeathY - margDeath.year);
+      if (diffD <= 1) score += 0.18;
+      else if (diffD > 5) score -= 0.25;
+    }
+
     if (score > bestScore) {
       bestScore = score;
       best = cand;
@@ -13940,20 +14679,112 @@ function analyzeBatchImportItems() {
 
   const pushJsonPayload = (rawText, fileNameHint = '') => {
     if (!rawText) return;
-    let obj = null;
-    try {
-      const cleaned = rawText.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-      obj = JSON.parse(cleaned);
-    } catch (_) {
-      if (typeof parseEnqueteAiJsonRaw === 'function') {
-        try { obj = parseEnqueteAiJsonRaw(rawText); } catch (_) {}
-      }
+    let obj = (typeof parseEnqueteAiJsonRaw === 'function') ? parseEnqueteAiJsonRaw(rawText) : null;
+    if (!obj) {
+      try {
+        const cleaned = (typeof repairAiJsonString === 'function')
+          ? repairAiJsonString(rawText)
+          : rawText.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+        obj = JSON.parse(cleaned);
+      } catch (_) {}
     }
     if (!obj) return;
+
+    const splitPrincipalName = (rawFull) => {
+      const s = String(rawFull || '').trim();
+      if (!s) return { last: '', first: '' };
+      const toks = s.split(/\s+/);
+      const upperPart = [];
+      const restPart = [];
+      toks.forEach(tk => {
+        if (tk.length >= 2 && tk === tk.toUpperCase() && /[A-ZÀ-Ÿ]/.test(tk) && restPart.length === 0) {
+          upperPart.push(tk);
+        } else {
+          restPart.push(tk);
+        }
+      });
+      if (upperPart.length > 0) return { last: upperPart.join(' '), first: restPart.join(' ') };
+      if (toks.length >= 2) return { last: toks[toks.length - 1], first: toks.slice(0, -1).join(' ') };
+      return { last: s, first: '' };
+    };
+
+    const flattenActNode = (actItem, parentObj) => {
+      const rawExt = (actItem && actItem.extraction && typeof actItem.extraction === 'object')
+        ? actItem.extraction
+        : actItem;
+      const arch = (rawExt && rawExt.archive && typeof rawExt.archive === 'object') ? rawExt.archive : ((parentObj && parentObj.archive) || {});
+      const main = (rawExt && rawExt.actePrincipal && typeof rawExt.actePrincipal === 'object') ? rawExt.actePrincipal : ((parentObj && parentObj.actePrincipal) || rawExt || {});
+      const parents = (rawExt && rawExt.filiationParents && typeof rawExt.filiationParents === 'object') ? rawExt.filiationParents : ((parentObj && parentObj.filiationParents) || {});
+      const comp = (rawExt && rawExt.comparantsEtTemoins && typeof rawExt.comparantsEtTemoins === 'object') ? rawExt.comparantsEtTemoins : ((parentObj && parentObj.comparantsEtTemoins) || {});
+      const sigs = (rawExt && rawExt.signatures && typeof rawExt.signatures === 'object') ? rawExt.signatures : ((parentObj && parentObj.signatures) || {});
+      const marg = (rawExt && rawExt.mentionsMarginales && typeof rawExt.mentionsMarginales === 'object') ? rawExt.mentionsMarginales : ((parentObj && parentObj.mentionsMarginales) || {});
+
+      const flat = Object.assign({}, arch, main, parents, comp, sigs, marg);
+      const actTypeLabel = (actItem && (actItem.type || actItem.typeActe)) || flat.documentNature || flat.actType || flat.type || '';
+      if (actTypeLabel && !flat.actType) {
+        flat.actType = actTypeLabel;
+      }
+      if (!flat.subjectLastName && !flat.groomLastName && !flat.brideLastName && actItem && actItem.personnesPrincipales) {
+        const sp = splitPrincipalName(actItem.personnesPrincipales);
+        if (sp.last) flat.subjectLastName = sp.last;
+        if (sp.first && !flat.subjectFirstName) flat.subjectFirstName = sp.first;
+      }
+      if (!flat.actDate && flat.date) flat.actDate = flat.date;
+      if (!flat.actDate && actItem && actItem.date) flat.actDate = actItem.date;
+      if (!flat.actDate && flat.actDateRepublican && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+        const conv = convertRepublicanDateTextToJJMMAAAA(flat.actDateRepublican);
+        if (conv) flat.actDate = conv;
+      }
+      if (flat.actDate && typeof normalizeEnqueteDateJJMMAAAA === 'function') {
+        flat.actDate = normalizeEnqueteDateJJMMAAAA(flat.actDate);
+      }
+      if (flat.subjectLastName) flat.subjectLastName = String(flat.subjectLastName).trim().toLocaleUpperCase('fr-FR');
+      if (flat.subjectFirstName && typeof formatEnqueteProperFirstName === 'function') {
+        flat.subjectFirstName = formatEnqueteProperFirstName(flat.subjectFirstName);
+      }
+      if (flat.groomLastName) flat.groomLastName = String(flat.groomLastName).trim().toLocaleUpperCase('fr-FR');
+      if (flat.groomFirstName && typeof formatEnqueteProperFirstName === 'function') {
+        flat.groomFirstName = formatEnqueteProperFirstName(flat.groomFirstName);
+      }
+      if (flat.brideLastName) flat.brideLastName = String(flat.brideLastName).trim().toLocaleUpperCase('fr-FR');
+      if (flat.brideFirstName && typeof formatEnqueteProperFirstName === 'function') {
+        flat.brideFirstName = formatEnqueteProperFirstName(flat.brideFirstName);
+      }
+
+      const structuredPayload = (rawExt && (rawExt.archive || rawExt.actePrincipal || rawExt.filiationParents || rawExt.comparantsEtTemoins))
+        ? {
+            inventaireActes: parentObj && parentObj.inventaireActes ? parentObj.inventaireActes : undefined,
+            archive: arch,
+            actePrincipal: main,
+            filiationParents: parents,
+            comparantsEtTemoins: comp,
+            signatures: sigs,
+            mentionsMarginales: marg,
+            autresPersonnesFAN: Array.isArray(rawExt.autresPersonnesFAN) ? rawExt.autresPersonnesFAN : (Array.isArray(parentObj && parentObj.autresPersonnesFAN) ? parentObj.autresPersonnesFAN : []),
+            champsIncertains: Array.isArray(rawExt.champsIncertains) ? rawExt.champsIncertains : (Array.isArray(parentObj && parentObj.champsIncertains) ? parentObj.champsIncertains : []),
+            zonesSurlignage: (rawExt.zonesSurlignage && typeof rawExt.zonesSurlignage === 'object') ? rawExt.zonesSurlignage : ((parentObj && parentObj.zonesSurlignage) || {}),
+            gpsVerdict: rawExt.gpsVerdict || (parentObj && parentObj.gpsVerdict) || ''
+          }
+        : flat;
+
+      return { ext: flat, rawPayload: structuredPayload, actTypeHint: actTypeLabel };
+    };
+
+    if (obj.inventaireActes && Array.isArray(obj.inventaireActes.listeTousLesActes) && obj.inventaireActes.listeTousLesActes.length > 0) {
+      obj.inventaireActes.listeTousLesActes.forEach(item => {
+        if (item && typeof item === 'object') {
+          const built = flattenActNode(item, obj);
+          extractedList.push({ ext: built.ext, rawPayload: built.rawPayload, actTypeHint: built.actTypeHint, rawText, fileNameHint });
+        }
+      });
+      return;
+    }
+
     const arr = Array.isArray(obj) ? obj : (Array.isArray(obj.acts) ? obj.acts : [obj]);
     arr.forEach(item => {
       if (item && typeof item === 'object') {
-        extractedList.push({ ext: item.extraction && typeof item.extraction === 'object' ? item.extraction : item, rawText, fileNameHint });
+        const built = flattenActNode(item, obj);
+        extractedList.push({ ext: built.ext, rawPayload: built.rawPayload, actTypeHint: built.actTypeHint, rawText, fileNameHint });
       }
     });
   };
@@ -13982,7 +14813,7 @@ function analyzeBatchImportItems() {
       usedScanIdx.add(idx);
       scan = batchImportState.scans[idx];
     }
-    const actKey = _batchMapActKey(entry.ext.documentNature || entry.ext.actType || entry.ext.type);
+    const actKey = _batchMapActKey(entry.actTypeHint || entry.ext.documentNature || entry.ext.actType || entry.ext.type);
     const match = _batchFindBestPerson(entry.ext);
     const confPct = Math.round((match.score || 0) * 100);
     items.push({
@@ -13991,6 +14822,7 @@ function analyzeBatchImportItems() {
       expanded: confPct > 0,
       roleSide: 'subject',
       ext: entry.ext,
+      rawPayload: entry.rawPayload || entry.ext,
       scan,
       actKey,
       targetPersonId: match.person ? match.person.id : '__TEMP__',
@@ -14209,11 +15041,15 @@ function renderBatchImportPreview() {
     ].filter(Boolean);
 
     const wheelChoices = [
-      { id: '__TEMP__', label: '+ Créer une fiche temporaire' },
-      ...sortedPeople.map(p => ({
-        id: p.id,
-        label: `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}${p.birthDate ? ` (${p.birthDate})` : ''}`.trim()
-      }))
+      { id: '__TEMP__', label: subj && !/^Acte #\d+$/.test(subj) ? `+ Fiche temporaire : ${subj}` : '+ Créer une fiche temporaire' },
+      ...sortedPeople.map(p => {
+        const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(p) : '';
+        const spanTxt = span && span !== 'Dates n.c.' ? ` (${span})` : '';
+        return {
+          id: p.id,
+          label: `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}${spanTxt}`.trim()
+        };
+      })
     ];
     const selectedOptIdx = Math.max(0, wheelChoices.findIndex(c => c.id === it.targetPersonId));
 
@@ -14283,26 +15119,37 @@ function commitBatchImportItems() {
 
   let tempCreated = 0;
   let attached = 0;
+  const importedEntries = [];
 
   items.forEach((it, idx) => {
     let person = null;
     if (it.targetPersonId === '__TEMP__') {
-      const sLast = (it.ext.subjectLastName || it.ext.groomLastName || it.ext.brideLastName || 'INCONNU').toUpperCase();
-      const sFirst = it.ext.subjectFirstName || it.ext.groomFirstName || it.ext.brideFirstName || 'À identifier';
+      const rawLast = it.ext.subjectLastName || it.ext.groomLastName || it.ext.brideLastName || 'INCONNU';
+      const rawFirst = it.ext.subjectFirstName || it.ext.groomFirstName || it.ext.brideFirstName || 'À identifier';
+      const sLast = String(rawLast).trim().toLocaleUpperCase('fr-FR');
+      const sFirst = (typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(rawFirst) : String(rawFirst).trim();
+      const rawGender = String(it.ext.subjectGender || '').trim().toLowerCase();
+      const normGender = /^f/.test(rawGender) ? 'F' : (/^(m|h)/.test(rawGender) ? 'M' : '');
+      const actDateNorm = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(it.ext.actDate || it.ext.date || '') : (it.ext.actDate || '');
+      const explicitBirth = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(it.ext.subjectBirthDate || it.ext.deceasedBirthDate || '') : '';
+      // RÈGLE ABSOLUE : ne jamais déduire une date de naissance à partir d'un âge
+      const safeBirthDate = it.actKey === 'birth'
+        ? actDateNorm
+        : (/^\d{2}\/\d{2}\/\d{4}$/.test(explicitBirth) ? explicitBirth : '');
       const newId = `temp-${Date.now()}-${idx}`;
       person = {
         id: newId,
         lastName: sLast,
         firstName: sFirst,
-        gender: it.ext.subjectGender === 'F' ? 'F' : (it.ext.subjectGender === 'M' ? 'M' : ''),
-        birthDate: it.actKey === 'birth' ? (it.ext.actDate || '') : (it.ext.subjectBirthDate || ''),
-        birthPlace: it.actKey === 'birth' ? (it.ext.communeArrondissement || it.ext.exactAddress || '') : '',
-        deathDate: it.actKey === 'death' ? (it.ext.actDate || '') : '',
+        gender: normGender,
+        birthDate: safeBirthDate,
+        birthPlace: it.actKey === 'birth' ? (it.ext.communeArrondissement || it.ext.exactAddress || it.ext.place || '') : (it.ext.subjectBirthPlace || it.ext.deceasedBirthPlace || ''),
+        deathDate: it.actKey === 'death' ? actDateNorm : '',
         isTemporary: true,
         quarantined: true,
         dataSource: 'QUARANTINE_TEMP',
         provenance: 'QUARANTINE',
-        events: {}
+        events: []
       };
       db.people.push(person);
       tempCreated++;
@@ -14313,16 +15160,22 @@ function commitBatchImportItems() {
 
     const draft = ensureEnqueteDraft(person, it.actKey);
     if (!draft) return;
-    if (it.ext.actDate) draft.date = it.ext.actDate;
-    if (it.ext.communeArrondissement || it.ext.exactAddress) {
-      draft.place = it.ext.communeArrondissement || it.ext.exactAddress;
+    const prevSourceFiles = Array.isArray(draft.sourceFiles) ? draft.sourceFiles.slice() : [];
+    const payloadObj = it.rawPayload || it.ext;
+    if (payloadObj && typeof applyEnqueteAiJsonToDraft === 'function') {
+      applyEnqueteAiJsonToDraft(person, it.actKey, JSON.stringify(payloadObj), true);
+    } else {
+      if (it.ext.actDate) draft.date = it.ext.actDate;
+      if (it.ext.communeArrondissement || it.ext.exactAddress) {
+        draft.place = it.ext.communeArrondissement || it.ext.exactAddress;
+      }
+      if (it.ext.cote || it.ext.supportType) {
+        draft.sources = [it.ext.supportType, it.ext.cote].filter(Boolean).join(' · ');
+      }
+      draft.extraction = Object.assign({}, draft.extraction || {}, it.ext);
     }
-    if (it.ext.cote || it.ext.supportType) {
-      draft.sources = [it.ext.supportType, it.ext.cote].filter(Boolean).join(' · ');
-    }
-    draft.extraction = Object.assign({}, draft.extraction || {}, it.ext);
+    draft.sourceFiles = prevSourceFiles;
     if (it.scan) {
-      draft.sourceFiles = Array.isArray(draft.sourceFiles) ? draft.sourceFiles : [];
       draft.sourceFiles.push({
         id: `sf-${Date.now()}-${idx}`,
         name: it.scan.name,
@@ -14332,58 +15185,70 @@ function commitBatchImportItems() {
       });
     }
     attached++;
+    importedEntries.push({ personId: person.id, actKey: it.actKey });
   });
 
   if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
   if (typeof syncDataToBackend === 'function') syncDataToBackend();
   if (typeof renderSourcesView === 'function') renderSourcesView();
   if (typeof renderPersonFiche === 'function' && activeFichePersonId) renderPersonFiche();
-  closeBatchImportModal();
+  const isOnFutur = typeof currentView !== 'undefined' && currentView === 'futur' && window.Futur3DEngine && typeof Futur3DEngine.animateIncomingDocuments === 'function';
+  if (isOnFutur) {
+    closeBatchImportModal(true);
+    Futur3DEngine.animateIncomingDocuments(importedEntries);
+  } else {
+    closeBatchImportModal(false);
+  }
   if (typeof showToast === 'function') {
     showToast(`${attached} acte(s) importé(s) en quarantaine${tempCreated ? ` · ${tempCreated} fiche(s) temporaire(s) créée(s)` : ''}`);
   }
 }
 
 function buildBatchGenericAiPrompt() {
-  return `Tu es un paléographe et généalogiste expert. Analyse le(s) scan(s) d'acte(s) fourni(s) et retourne UNIQUEMENT un tableau JSON valide (sans texte autour) avec un objet par acte :
-[
-  {
-    "documentNature": "Naissance | Mariage | Décès | Autre",
-    "actDate": "JJ/MM/AAAA",
-    "subjectLastName": "NOM EN MAJUSCULES",
-    "subjectFirstName": "Prénoms dans l'ordre de l'acte",
-    "subjectGender": "M | F",
-    "subjectAge": "",
-    "subjectBirthDate": "JJ/MM/AAAA",
-    "communeArrondissement": "Commune, arrondissement, département",
-    "exactAddress": "Adresse ou lieu-dit",
-    "supportType": "Registre d'état civil | Paroissial | Notaire | Autre",
-    "cote": "Cote archivistique si visible",
-    "fatherLastName": "NOM EN MAJUSCULES",
-    "fatherFirstName": "",
-    "fatherAge": "",
-    "motherLastName": "NOM EN MAJUSCULES",
-    "motherFirstName": "",
-    "motherAge": "",
-    "groomLastName": "",
-    "groomFirstName": "",
-    "brideLastName": "",
-    "brideFirstName": "",
-    "transcription": "Transcription fidèle de l'acte"
+  if (typeof buildEnquetePerfectAiPrompt === 'function') {
+    return buildEnquetePerfectAiPrompt(null, 'all', null);
   }
-]`;
+  return '';
+}
+
+function downloadAiPromptTextFile(promptText, fileName = 'Empreinte_Prompt_Extraction.txt') {
+  if (!promptText) return;
+  try {
+    const blob = new Blob([promptText], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { a.remove(); } catch (_) {}
+      try { URL.revokeObjectURL(url); } catch (_) {}
+    }, 250);
+  } catch (_) {}
+}
+
+function downloadBatchAiPrompt() {
+  const promptText = buildBatchGenericAiPrompt();
+  downloadAiPromptTextFile(promptText, 'Empreinte_Prompt_Extraction.txt');
+  if (typeof showToast === 'function') {
+    showToast('Fichier Empreinte_Prompt_Extraction.txt téléchargé · Joignez-le avec vos scans dans Google IA');
+  }
 }
 
 async function copyBatchAiPrompt(openGoogle = false) {
-  const promptText = buildBatchGenericAiPrompt();
+  const shortInstruction = 'Applique intégralement toutes les règles du fichier prompt joint (Empreinte_Prompt_Extraction.txt) au(x) document(s) scanné(s) joint(s), sans aucune hallucination. OBLIGATOIRE : omets toutes les clés vides ("", [], {}) et renvoie un JSON compact dans un seul bloc de code.';
+  const textToCopy = openGoogle ? shortInstruction : buildBatchGenericAiPrompt();
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(promptText);
+      await navigator.clipboard.writeText(textToCopy);
     }
   } catch (_) {}
   if (openGoogle) {
     window.open('https://www.google.com/search?udm=50', '_blank', 'noopener');
-    if (typeof showToast === 'function') showToast('Prompt copié · Collez (Ctrl+V) et glissez vos scans dans Google IA');
+    if (typeof showToast === 'function') {
+      showToast('Instruction courte copiée · Glissez Empreinte_Prompt_Extraction.txt + vos scans dans Google IA');
+    }
   } else if (typeof showToast === 'function') {
     showToast('Prompt multi-actes copié');
   }
@@ -14407,7 +15272,6 @@ function openBatchImportModal() {
         </button>
         <h2 class="batch-header-title">Dépôt de document</h2>
         <div class="batch-header-right">
-          <button type="button" id="batch-import-commit-btn" onclick="commitBatchImportItems()" disabled class="batch-header-import-btn is-hidden">Importer</button>
           <button type="button" onclick="closeBatchImportModal()" title="Fermer" aria-label="Fermer" class="macos-round-btn batch-header-round-btn shrink-0">
             <i data-lucide="x" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
           </button>
@@ -14438,9 +15302,10 @@ function openBatchImportModal() {
         <!-- ÉTAPE 2 : COPIER PROMPT + GOOGLE IA + COLLER JSON -->
         <section id="batch-step-2" class="batch-step-section">
           <div class="batch-step-center space-y-4">
-            <div class="flex items-center justify-center gap-3">
-              <button type="button" onclick="copyBatchAiPrompt(false)" class="batch-prompt-pill cursor-pointer">
-                <span>Copier le prompt</span>
+            <div class="flex items-center justify-center gap-3 flex-wrap">
+              <button type="button" onclick="downloadBatchAiPrompt()" class="batch-prompt-pill cursor-pointer inline-flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5 stroke-[2.1]"></i>
+                <span>Télécharger le prompt</span>
               </button>
               <button type="button" onclick="copyBatchAiPrompt(true)" class="enquete-google-ai-btn cursor-pointer" style="height:36px;padding:0 16px;">
                 <span>Google IA</span>
@@ -14457,8 +15322,9 @@ function openBatchImportModal() {
             <div id="batch-import-preview-list" class="space-y-3">
               <p class="text-[13px] text-[#86868B] text-center py-8">En attente de scans ou de JSON.</p>
             </div>
-            <div class="pt-4 pb-2 flex justify-start">
+            <div class="pt-4 pb-6 flex items-center justify-between gap-3">
               <button type="button" onclick="closeBatchImportModal()" class="ios27-modal-btn-cancel">Annuler</button>
+              <button type="button" id="batch-import-commit-btn" onclick="commitBatchImportItems()" disabled class="batch-footer-import-btn is-hidden">Importer</button>
             </div>
           </div>
         </section>
@@ -14592,7 +15458,8 @@ function buildDayriseRadialTicksSvg(pct, size = 18, segCount = 12, strokeW = 2.1
   const cy = size / 2;
   const rIn = size * 0.27;
   const rOut = size * 0.45;
-  const lit = Math.round((Math.max(0, Math.min(100, pct)) / 100) * segCount);
+  const isOverdrive = pct > 100;
+  const lit = isOverdrive ? segCount : Math.round((Math.max(0, Math.min(100, pct)) / 100) * segCount);
   const startAngle = -225;
   const sweep = 270;
   let lines = '';
@@ -14604,7 +15471,12 @@ function buildDayriseRadialTicksSvg(pct, size = 18, segCount = 12, strokeW = 2.1
     const x2 = (cx + Math.cos(rad) * rOut).toFixed(2);
     const y2 = (cy + Math.sin(rad) * rOut).toFixed(2);
     const isOn = i < lit;
-    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isOn ? activeColor : 'currentColor'}" stroke-opacity="${isOn ? '1' : '0.22'}" stroke-width="${strokeW}" stroke-linecap="round"/>`;
+    let segColor = activeColor;
+    if (isOverdrive) {
+      const ratio = i / Math.max(1, segCount - 1);
+      segColor = ratio > 0.62 ? 'var(--apple-red)' : (ratio > 0.28 ? 'var(--apple-orange)' : 'var(--apple-yellow)');
+    }
+    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${isOn ? segColor : 'currentColor'}" stroke-opacity="${isOn ? '1' : '0.22'}" stroke-width="${strokeW}" stroke-linecap="round"/>`;
   }
   return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" fill="none" aria-hidden="true">${lines}</svg>`;
 }
@@ -15736,8 +16608,9 @@ function _buildFicheHeroHtml(p, displayFullName, genSosaText, progressData, deta
   return `
     <div class="fiche-v2-hero is-centered">
       <div class="fiche-v2-line1">
-        <button type="button" onclick="toggleFicheProgressSheet(true)" class="fiche-dayrise-progress-btn cursor-pointer" title="Voir la progression">
-          ${miniProgressSvg}
+        <button type="button" id="fiche-mini-progress-btn" onclick="toggleFicheProgressSheet(true)" class="fiche-dayrise-progress-btn ${progressData.isOverdrive ? 'is-overdrive' : ''} cursor-pointer" title="Voir la progression GPS">
+          <span class="fiche-mini-progress-svg-slot inline-flex items-center">${miniProgressSvg}</span>
+          <span class="fiche-overdrive-flame ${progressData.isOverdrive ? '' : 'hidden'}" aria-hidden="true"><i data-lucide="flame" class="w-3.5 h-3.5 stroke-[2.2]"></i></span>
           <span class="fiche-dayrise-pct">${progressData.pct}%</span>
           <span class="fiche-dayrise-lbl">progrès</span>
         </button>
@@ -17538,6 +18411,9 @@ function renderEnqueteBody(person, key) {
           <textarea id="enquete-pill-ai-prompt-${key}" rows="6" readonly spellcheck="false" onclick="event.stopPropagation(); this.select();" oncopy="markEnquetePillPromptCopied('${key}')" class="enquete-prompt-textarea is-faded">${escapeEnqueteAttr(promptText)}</textarea>
         </div>
         <div class="flex items-center justify-end gap-2 flex-wrap">
+          <button type="button" onclick="downloadEnquetePillPrompt(event, '${key}')" title="Télécharger le prompt (.txt)" aria-label="Télécharger le prompt" class="enquete-copy-icon-btn cursor-pointer">
+            <i data-lucide="download" class="w-4 h-4 stroke-[2]"></i>
+          </button>
           <button type="button" id="enquete-pill-paste-btn-${key}" onclick="copyEnquetePillPrompt(event, '${key}')" title="Copier le prompt" aria-label="Copier le prompt" class="enquete-copy-icon-btn cursor-pointer">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
@@ -18009,6 +18885,7 @@ function refreshEnqueteValidationBar(person, key) {
   if (!person) return;
   refreshEnqueteStatusGlyphs(person, key);
   renderEnqueteDotPopover(person, key);
+  if (typeof refreshFicheProgressLive === 'function') refreshFicheProgressLive(person);
   if (typeof updateEnqueteSheetBackBtn === 'function') updateEnqueteSheetBackBtn();
 }
 
@@ -18912,6 +19789,19 @@ function updateEnqueteExtractionField(key, field, value) {
     draft.extraction = {};
   }
   draft.extraction[field] = value;
+
+  if (field === 'actDateRepublican' && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+    const gregDate = convertRepublicanDateTextToJJMMAAAA(value);
+    if (gregDate) {
+      draft.extraction.actDate = gregDate;
+      if (!draft.date) {
+        const parsedGreg = parseEnqueteDateInput(gregDate);
+        draft.date = parsedGreg.storedDate || gregDate;
+        draft.year = parsedGreg.year || null;
+      }
+    }
+  }
+
   saveEnqueteDraftsToStorage();
   updateEnqueteDots(p);
   refreshEnqueteValidationBar(p, key);
@@ -18939,17 +19829,6 @@ function closeEnquetePill() {
     if (slot) slot.classList.remove('is-collapsed');
     if (capsule) capsule.classList.remove('is-expanded');
     if (dropdown) dropdown.classList.remove('is-open');
-  });
-}
-
-if (typeof document !== 'undefined') {
-  document.addEventListener('click', function(e) {
-    if (!activeEnquetePill) return;
-    if (!e.target || !e.target.isConnected) return;
-    const container = document.getElementById('enquete-pills-container');
-    if (container && !container.contains(e.target)) {
-      closeEnquetePill();
-    }
   });
 }
 
@@ -19723,8 +20602,8 @@ function switchPhotoIndicationsPeriod(periodKey) {
 }
 
 const ENQUETE_DATE_FIELDS = new Set([
-  '__date', 'date', 'actDate', 'baptismDate', 'burialDate', 'deceasedBirthDate',
-  'transcriptionDate', 'probateDate', 'contractDate',
+  '__date', 'date', 'actDate', 'baptismDate', 'burialDate', 'deceasedBirthDate', 'subjectBirthDate',
+  'transcriptionDate', 'probateDate', 'contractDate', 'notaryRegistryDate',
   'groomBirthDate', 'brideBirthDate',
   'fatherBirthDate', 'fatherDeathDate', 'motherBirthDate', 'motherDeathDate',
   'brideFatherBirthDate', 'brideFatherDeathDate', 'brideMotherBirthDate', 'brideMotherDeathDate',
@@ -19739,16 +20618,112 @@ const ENQUETE_LASTNAME_FIELDS = new Set([
   'witness1Name', 'witness2Name', 'witness3Name', 'witness4Name'
 ]);
 
+const ENQUETE_FIRSTNAME_FIELDS = new Set([
+  'subjectFirstName', 'subjectChosenName', 'groomFirstName', 'brideFirstName',
+  'fatherFirstName', 'motherFirstName', 'brideFatherFirstName', 'brideMotherFirstName',
+  'declarantFirstName', 'declarant2FirstName',
+  'godfatherFirstName', 'godmotherFirstName',
+  'witness1FirstName', 'witness2FirstName', 'witness3FirstName', 'witness4FirstName',
+  'officiantName', 'contractNotaryName', 'notaryName', 'householdHeadName',
+  'groomPriorSpouse', 'bridePriorSpouse', 'deceasedSpouseName',
+  'marginalMarriageSpouse', 'marginalPacsPartner'
+]);
+
+const ENQUETE_POSTAL_CODE_FIELDS = new Set(['communePostalCode']);
+const ENQUETE_INSEE_CODE_FIELDS = new Set(['communeInseeCode']);
+
+// Formatage strict des prénoms : chaque mot, prénom composé et particule commence par une MAJUSCULE,
+// sans JAMAIS altérer l'orthographe ni les accents / graphies régionales (breton, normand, corse, etc.)
+function formatEnqueteProperFirstName(raw) {
+  const s = String(raw || '').trim().replace(/\s{2,}/g, ' ');
+  if (!s) return '';
+  return s.replace(/(^|[\s\-''’/])(\p{L})(\p{L}*)/gu, (_, sep, first, rest) => {
+    // Si un segment est un patronyme déjà entièrement en MAJUSCULES dans un champ mixte (ex: "Jean DUPONT" dans marginalMarriageSpouse),
+    // on préserve le patronyme majuscule ; sinon première lettre capitale + reste en minuscules.
+    const isAllCapsSurname = rest.length >= 2 && first === first.toLocaleUpperCase('fr-FR') && rest === rest.toLocaleUpperCase('fr-FR');
+    if (isAllCapsSurname) return sep + first + rest;
+    return sep + first.toLocaleUpperCase('fr-FR') + rest.toLocaleLowerCase('fr-FR');
+  });
+}
+
+// Conversion mathématique EXACTE d'une date du calendrier républicain français (An I à XIV) en JJ/MM/AAAA
+function convertRepublicanDateTextToJJMMAAAA(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\b1er\b/g, '1').replace(/\b(\d+)(?:e|eme)\b/g, '$1');
+  const repMonths = [
+    'vendemiaire', 'brumaire', 'frimaire', 'nivose', 'pluviose', 'ventose',
+    'germinal', 'floreal', 'prairial', 'messidor', 'thermidor', 'fructidor'
+  ];
+  const romanToInt = (tok) => {
+    const t = String(tok || '').trim().toUpperCase();
+    if (/^\d{1,2}$/.test(t)) return parseInt(t, 10);
+    const map = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12, XIII: 13, XIV: 14 };
+    return map[t] || null;
+  };
+  let monthIdx = -1;
+  let day = null;
+  let repYear = null;
+
+  const mStd = norm.match(/\b(\d{1,2})\s+(vendemiaire|brumaire|frimaire|nivose|pluviose|ventose|germinal|floreal|prairial|messidor|thermidor|fructidor)\s+(?:de\s+l['’]?\s*)?(?:an\s+)?([ivx]+|\d{1,2})\b/i);
+  if (mStd) {
+    day = parseInt(mStd[1], 10);
+    monthIdx = repMonths.indexOf(mStd[2].toLowerCase());
+    repYear = romanToInt(mStd[3]);
+  } else {
+    const mComp = norm.match(/\b(\d)\s*(?:jour\s+)?(?:complementaire|sans[\s-]?culottide)\w*\s+(?:de\s+l['’]?\s*)?(?:an\s+)?([ivx]+|\d{1,2})\b/i);
+    if (mComp) {
+      day = parseInt(mComp[1], 10);
+      monthIdx = 12;
+      repYear = romanToInt(mComp[2]);
+    }
+  }
+  if (monthIdx < 0 || !day || !repYear) return '';
+  if (monthIdx < 12 && (day < 1 || day > 30)) return '';
+  if (monthIdx === 12 && (day < 1 || day > 6)) return '';
+  const starts = (typeof REP_YEAR_STARTS !== 'undefined') ? REP_YEAR_STARTS : {
+    1: '1792-09-22', 2: '1793-09-22', 3: '1794-09-22', 4: '1795-09-23', 5: '1796-09-22',
+    6: '1797-09-22', 7: '1798-09-22', 8: '1799-09-23', 9: '1800-09-23', 10: '1801-09-23',
+    11: '1802-09-23', 12: '1803-09-24', 13: '1804-09-23', 14: '1805-09-23'
+  };
+  const startStr = starts[repYear];
+  if (!startStr) return '';
+  const startDate = new Date(startStr + 'T00:00:00Z');
+  const dayOffset = monthIdx * 30 + (day - 1);
+  const target = new Date(startDate.getTime() + dayOffset * 86400000);
+  const dd = String(target.getUTCDate()).padStart(2, '0');
+  const mm = String(target.getUTCMonth() + 1).padStart(2, '0');
+  const yyyy = String(target.getUTCFullYear());
+  return `${dd}/${mm}/${yyyy}`;
+}
+
+function _isValidCalendarDMY(d, m, y) {
+  if (!Number.isInteger(d) || !Number.isInteger(m) || !Number.isInteger(y)) return false;
+  if (y < 1400 || y > new Date().getFullYear() + 1 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === (m - 1) && dt.getUTCDate() === d;
+}
+
 function normalizeEnqueteDateJJMMAAAA(raw) {
   const s = String(raw || '').trim();
   if (!s) return '';
-  // ISO AAAA-MM-JJ
+  // 0. Calendrier républicain (An I – XIV) -> conversion mathématique exacte
+  const repConv = convertRepublicanDateTextToJJMMAAAA(s);
+  if (repConv) return repConv;
+  // 1. ISO AAAA-MM-JJ
   const iso = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
-  if (iso) return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}/${iso[1]}`;
-  // JJ/MM/AAAA ou J-M-AAAA ou J.M.AAAA
+  if (iso) {
+    const y = parseInt(iso[1], 10), m = parseInt(iso[2], 10), d = parseInt(iso[3], 10);
+    if (_isValidCalendarDMY(d, m, y)) return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  }
+  // 2. JJ/MM/AAAA ou J-M-AAAA ou J.M.AAAA
   const dmy = s.match(/^(\d{1,2})[/.\-\s](\d{1,2})[/.\-\s](\d{4})$/);
-  if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
-  // Mois textuel français/GEDCOM (ex: "1er mars 1892", "14 7bre 1785", "ABT 5 JAN 1850")
+  if (dmy) {
+    const d = parseInt(dmy[1], 10), m = parseInt(dmy[2], 10), y = parseInt(dmy[3], 10);
+    if (_isValidCalendarDMY(d, m, y)) return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  }
+  // 3. Mois textuel français/GEDCOM (ex: "1er mars 1892", "14 7bre 1785", "ABT 5 JAN 1850")
   const monthsMap = {
     janvier: '01', janv: '01', jan: '01',
     fevrier: '02', fevr: '02', fev: '02', feb: '02',
@@ -19769,7 +20744,10 @@ function normalizeEnqueteDateJJMMAAAA(raw) {
   if (txt) {
     const mk = txt[2].replace(/\./g, '');
     const mm = monthsMap[mk] || monthsMap[mk.slice(0, 4)] || monthsMap[mk.slice(0, 3)];
-    if (mm) return `${txt[1].padStart(2, '0')}/${mm}/${txt[3]}`;
+    if (mm) {
+      const d = parseInt(txt[1], 10), m = parseInt(mm, 10), y = parseInt(txt[3], 10);
+      if (_isValidCalendarDMY(d, m, y)) return `${String(d).padStart(2, '0')}/${mm}/${y}`;
+    }
   }
   return s;
 }
@@ -19778,7 +20756,23 @@ function normalizeEnqueteFieldValue(field, val) {
   const s = String(val === undefined || val === null ? '' : val).trim();
   if (!s) return '';
   if (ENQUETE_DATE_FIELDS.has(field)) return normalizeEnqueteDateJJMMAAAA(s);
+  if (field === 'eventTime' && typeof formatEnqueteTimeToHHMM === 'function') return formatEnqueteTimeToHHMM(s);
   if (ENQUETE_LASTNAME_FIELDS.has(field)) return s.toLocaleUpperCase('fr-FR');
+  if (ENQUETE_FIRSTNAME_FIELDS.has(field)) return formatEnqueteProperFirstName(s);
+  if (field === 'subjectGender') {
+    const low = s.toLowerCase();
+    if (low === 'm' || low === 'h' || low.startsWith('masc') || low === 'homme' || low === 'garçon' || low === 'garcon') return 'Masculin';
+    if (low === 'f' || low.startsWith('fém') || low.startsWith('fem') || low === 'femme' || low === 'fille') return 'Féminin';
+    return s;
+  }
+  if (ENQUETE_POSTAL_CODE_FIELDS.has(field)) {
+    const digits = s.replace(/\s+/g, '');
+    return /^\d{5}$/.test(digits) ? digits : '';
+  }
+  if (ENQUETE_INSEE_CODE_FIELDS.has(field)) {
+    const code = s.replace(/\s+/g, '').toUpperCase();
+    return /^(?:\d{5}|2[AB]\d{3})$/.test(code) ? code : '';
+  }
   return s;
 }
 
@@ -19840,9 +20834,27 @@ function updatePhotoIndicationsField(actKey, field, value) {
     draft.extraction = {};
   }
   draft.extraction[field] = value;
+
+  // Conversion mathématique automatique si l'utilisateur saisit une date républicaine
+  if (field === 'actDateRepublican' && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+    const gregDate = convertRepublicanDateTextToJJMMAAAA(value);
+    if (gregDate) {
+      draft.extraction.actDate = gregDate;
+      const actDateEl = document.querySelector('#search-person-photo-indications-page input[data-enquete-field="actDate"]');
+      if (actDateEl && actDateEl.value !== gregDate) actDateEl.value = gregDate;
+      if (!draft.date) {
+        const parsedGreg = parseEnqueteDateInput(gregDate);
+        draft.date = parsedGreg.storedDate || gregDate;
+        draft.year = parsedGreg.year || null;
+        const mainDateEl = document.querySelector('#search-person-photo-indications-page input[data-enquete-field="__date"]');
+        if (mainDateEl && !mainDateEl.value) mainDateEl.value = gregDate;
+      }
+    }
+  }
+
   saveEnqueteDraftsToStorage();
   updateEnqueteDots(p);
-  refreshEnqueteValidationBar(p, key);
+  refreshEnqueteValidationBar(p, actKey);
 }
 
 let photoPageAiPanelOpen = {}; // { [personId::key]: boolean }
@@ -20223,6 +21235,441 @@ function formatEnqueteTimeLiveInput(el) {
   return out;
 }
 
+const ENQUETE_PLACE_FIELD_RE = /^(__place|exactAddress|communeModern|bansPlaces|transcriptionCommune|notaryPlace|recruitmentOffice|militaryResidences|.*(Place|Residence|Parish))$/;
+let _enquetePlaceAcState = { timer: null, reqId: 0, inputEl: null, actKey: '', field: '', items: [], activeIdx: -1 };
+
+// Correspondance officielle des anciens départements, provinces d'Ancien Régime et communes historiques de France
+const FR_HISTORICAL_DEPT_MAP = {
+  '91': { histDept: 'Seine-et-Oise', until: 1968, province: 'Île-de-France' },
+  '95': { histDept: 'Seine-et-Oise', until: 1968, province: 'Île-de-France' },
+  '78': { histDept: 'Seine-et-Oise', until: 1968, province: 'Île-de-France' },
+  '92': { histDept: 'Seine', until: 1968, province: 'Île-de-France' },
+  '93': { histDept: 'Seine', until: 1968, province: 'Île-de-France' },
+  '94': { histDept: 'Seine', until: 1968, province: 'Île-de-France' },
+  '75': { histDept: 'Seine', until: 1968, province: 'Île-de-France' },
+  '22': { histDept: 'Côtes-du-Nord', until: 1990, province: 'Bretagne' },
+  '29': { histDept: 'Finistère', until: 1790, province: 'Bretagne' },
+  '35': { histDept: 'Ille-et-Vilaine', until: 1790, province: 'Bretagne' },
+  '56': { histDept: 'Morbihan', until: 1790, province: 'Bretagne' },
+  '44': { histDept: 'Loire-Inférieure', until: 1957, province: 'Bretagne' },
+  '76': { histDept: 'Seine-Inférieure', until: 1955, province: 'Normandie' },
+  '14': { histDept: 'Calvados', until: 1790, province: 'Normandie' },
+  '27': { histDept: 'Eure', until: 1790, province: 'Normandie' },
+  '50': { histDept: 'Manche', until: 1790, province: 'Normandie' },
+  '61': { histDept: 'Orne', until: 1790, province: 'Normandie' },
+  '17': { histDept: 'Charente-Inférieure', until: 1941, province: 'Aunis / Saintonge' },
+  '64': { histDept: 'Basses-Pyrénées', until: 1969, province: 'Béarn / Pays Basque' },
+  '04': { histDept: 'Basses-Alpes', until: 1970, province: 'Provence' },
+  '2A': { histDept: 'Corse', until: 1976, province: 'Corse' },
+  '2B': { histDept: 'Corse', until: 1976, province: 'Corse' },
+  '67': { histDept: 'Bas-Rhin', until: 1790, province: 'Alsace' },
+  '68': { histDept: 'Haut-Rhin', until: 1790, province: 'Alsace' },
+  '57': { histDept: 'Moselle', until: 1790, province: 'Lorraine' },
+  '54': { histDept: 'Meurthe', until: 1871, province: 'Lorraine' },
+  '59': { histDept: 'Nord', until: 1790, province: 'Flandre / Hainaut' },
+  '62': { histDept: 'Pas-de-Calais', until: 1790, province: 'Artois / Picardie' }
+};
+
+function _getActiveExtractionYear(actKey) {
+  const p = (typeof db !== 'undefined' && Array.isArray(db.people))
+    ? db.people.find(x => x.id === selectedSearchPersonId)
+    : null;
+  if (!p || !actKey) return null;
+  const ev = typeof getEnqueteWorkingEvent === 'function' ? getEnqueteWorkingEvent(p, actKey) : null;
+  if (!ev) return null;
+  if (ev.year) return Number(ev.year);
+  const m = String(ev.date || (ev.extraction && ev.extraction.actDate) || '').match(/\d{4}/);
+  return m ? parseInt(m[0], 10) : null;
+}
+
+function _formatStandardAddressParts({ houseNumber, street, city, postcode, department, region, country }) {
+  const parts = [];
+  const pushClean = (val) => {
+    const s = String(val || '').trim();
+    if (!s) return;
+    const norm = s.toLowerCase();
+    if (parts.some(p => p.toLowerCase() === norm)) return;
+    parts.push(s);
+  };
+  pushClean(houseNumber);
+  pushClean(street);
+  pushClean(city);
+  pushClean(postcode);
+  pushClean(department);
+  pushClean(region);
+  pushClean(country || 'France');
+  return parts.join(', ');
+}
+
+function _buildHistoricalEquivalent({ houseNumber, street, city, deptCode, department, region, actYear, isFormerCommune }) {
+  const code = String(deptCode || '').toUpperCase();
+  const h = FR_HISTORICAL_DEPT_MAP[code];
+  const isAncienRegime = actYear && actYear < 1790;
+  let histDept = department || '';
+  let histRegion = region || '';
+  let eraNote = '';
+
+  if (isAncienRegime && h && h.province) {
+    histDept = h.province;
+    histRegion = 'Royaume de France';
+    eraNote = `Avant 1790 · Province : ${h.province}`;
+  } else if (h && (!actYear || actYear < h.until) && h.histDept !== department) {
+    histDept = h.histDept;
+    eraNote = `Avant ${h.until} · Ancien département : ${h.histDept}`;
+  } else if (isFormerCommune) {
+    eraNote = 'Ancienne commune / village délégué';
+  } else if (h && h.province && !actYear) {
+    histDept = h.histDept !== department ? h.histDept : h.province;
+    eraNote = h.histDept !== department ? `Avant ${h.until} (${h.histDept})` : `Province historique : ${h.province}`;
+  } else {
+    return null;
+  }
+
+  const label = _formatStandardAddressParts({
+    houseNumber,
+    street,
+    city,
+    postcode: '', // Pas de code postal sur les lieux historiques d'avant 1964
+    department: histDept,
+    region: histRegion,
+    country: 'France'
+  });
+  return { label, subLabel: eraNote, group: 'historical' };
+}
+
+function _formatBanFeatureToStandardAddress(feat, actYear = null) {
+  if (!feat || !feat.properties) return null;
+  const props = feat.properties;
+  const ctxParts = String(props.context || '').split(',').map(s => s.trim()).filter(Boolean);
+  const deptCode = ctxParts[0] || '';
+  const department = ctxParts.length >= 2 ? ctxParts[1] : '';
+  const region = ctxParts.length >= 3 ? ctxParts[2] : '';
+  let houseNumber = props.housenumber || '';
+  let street = props.street || '';
+  if (!street && (props.type === 'street' || props.type === 'locality') && props.name && props.name !== props.city) {
+    street = props.name;
+  }
+  const city = props.city || props.municipality || (props.type === 'municipality' ? props.name : '') || '';
+  const postcode = props.postcode || '';
+  const inseeCode = props.citycode || '';
+  const formatted = _formatStandardAddressParts({
+    houseNumber,
+    street,
+    city,
+    postcode,
+    department,
+    region,
+    country: 'France'
+  });
+  if (!formatted) return null;
+  const subParts = [];
+  if (postcode) subParts.push(`CP ${postcode}`);
+  if (inseeCode) subParts.push(`INSEE ${inseeCode}`);
+  const hist = _buildHistoricalEquivalent({ houseNumber, street, city, deptCode, department, region, actYear, isFormerCommune: false });
+  return {
+    modern: {
+      label: formatted,
+      subLabel: subParts.join(' · ') || 'Équivalent actuel',
+      group: 'modern',
+      city,
+      postcode,
+      inseeCode,
+      district: props.district || ''
+    },
+    historical: hist ? { ...hist, city, postcode, inseeCode, district: props.district || '' } : null
+  };
+}
+
+function _formatGeoCommuneToPair(c, actYear = null) {
+  if (!c || !c.nom) return null;
+  const isFormer = c.type === 'commune-deleguee' || c.type === 'commune-associee';
+  const deptCode = c.codeDepartement || (c.departement && c.departement.code) || (c.code ? String(c.code).slice(0, 2) : '');
+  const department = (c.departement && c.departement.nom) ? c.departement.nom : '';
+  const region = (c.region && c.region.nom) ? c.region.nom : '';
+  const postcode = (Array.isArray(c.codesPostaux) && c.codesPostaux[0]) ? c.codesPostaux[0] : '';
+  const inseeCode = c.code || '';
+  const formatted = _formatStandardAddressParts({
+    city: c.nom,
+    postcode,
+    department,
+    region,
+    country: 'France'
+  });
+  if (!formatted) return null;
+  const subParts = [];
+  if (postcode) subParts.push(`CP ${postcode}`);
+  if (inseeCode) subParts.push(`INSEE ${inseeCode}`);
+  if (isFormer) subParts.push('Ancienne commune / déléguée');
+  const hist = _buildHistoricalEquivalent({ city: c.nom, deptCode, department, region, actYear, isFormerCommune: isFormer });
+  return {
+    modern: {
+      label: formatted,
+      subLabel: subParts.join(' · ') || 'Commune actuelle',
+      group: isFormer ? 'historical' : 'modern',
+      city: c.nom,
+      postcode,
+      inseeCode,
+      district: ''
+    },
+    historical: hist ? { ...hist, city: c.nom, postcode, inseeCode, district: '' } : null
+  };
+}
+
+function _formatNominatimItemToStandardAddress(item) {
+  if (!item || !item.address) return null;
+  const a = item.address;
+  const city = a.city || a.town || a.village || a.municipality || a.hamlet || '';
+  const department = a.county || a.state_district || '';
+  const region = a.state || a.region || '';
+  const postcode = a.postcode || '';
+  const formatted = _formatStandardAddressParts({
+    houseNumber: a.house_number || '',
+    street: a.road || a.pedestrian || a.residential || '',
+    city,
+    postcode,
+    department,
+    region,
+    country: a.country || ''
+  });
+  return formatted ? {
+    label: formatted,
+    subLabel: postcode ? `CP ${postcode}` : 'Équivalent actuel',
+    group: 'modern',
+    city,
+    postcode,
+    inseeCode: '',
+    district: a.suburb || a.city_district || ''
+  } : null;
+}
+
+async function fetchStandardAddressSuggestions(rawQuery, limit = 6, actYear = null) {
+  const q = String(rawQuery || '').trim();
+  if (q.length < 2) return [];
+  const histResults = [];
+  const modernResults = [];
+  const seen = new Set();
+
+  const pushUnique = (targetArr, obj) => {
+    if (!obj || !obj.label) return;
+    const k = `${obj.group}|${obj.label.toLowerCase()}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    targetArr.push(obj);
+  };
+
+  // 1. Lieux historiques déjà utilisés dans l'arbre (offline + respect total des noms bretons/normands/corses)
+  const qNorm = q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (typeof db !== 'undefined' && Array.isArray(db.people)) {
+    const localSeen = new Set();
+    for (const p of db.people) {
+      if (!p || !Array.isArray(p.events)) continue;
+      for (const ev of p.events) {
+        const pl = String((ev && ev.place) || '').trim();
+        if (!pl || localSeen.has(pl.toLowerCase())) continue;
+        const plNorm = pl.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        if (plNorm.includes(qNorm)) {
+          localSeen.add(pl.toLowerCase());
+          pushUnique(histResults, { label: pl, subLabel: "Déjà présent dans l'arbre (graphie d'origine)", group: 'historical', city: pl.split(/[,(]/)[0].trim(), postcode: '', inseeCode: '', district: '' });
+          if (histResults.length >= 2) break;
+        }
+      }
+      if (histResults.length >= 2) break;
+    }
+  }
+
+  // 2. API Adresse BAN (adresses exactes + CP + code INSEE citycode) + API Geo (communes actuelles ET anciennes/déléguées)
+  const [banResp, geoResp] = await Promise.all([
+    fetch(`https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(q)}&limit=${limit}`).then(r => r.ok ? r.json() : null).catch(() => null),
+    fetch(`https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(q.split(',')[0].trim())}&type=commune-actuelle,commune-deleguee,arrondissement-municipal&fields=nom,code,codesPostaux,codeDepartement,departement,region,type&boost=population&limit=${limit}`).then(r => r.ok ? r.json() : null).catch(() => null)
+  ]);
+
+  if (banResp && Array.isArray(banResp.features)) {
+    banResp.features.forEach(f => {
+      const pair = _formatBanFeatureToStandardAddress(f, actYear);
+      if (!pair) return;
+      if (pair.historical) pushUnique(histResults, pair.historical);
+      pushUnique(modernResults, pair.modern);
+    });
+  }
+
+  if (Array.isArray(geoResp)) {
+    geoResp.forEach(c => {
+      const pair = _formatGeoCommuneToPair(c, actYear);
+      if (!pair) return;
+      if (pair.historical) pushUnique(histResults, pair.historical);
+      if (pair.modern.group === 'historical') pushUnique(histResults, pair.modern);
+      else pushUnique(modernResults, pair.modern);
+    });
+  }
+
+  // 3. Fallback international OpenStreetMap Nominatim si rien trouvé en France
+  if (modernResults.length === 0 && histResults.length === 0) {
+    try {
+      const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&accept-language=fr&limit=${limit}&q=${encodeURIComponent(q)}`);
+      if (resp.ok) {
+        const list = await resp.json();
+        (Array.isArray(list) ? list : []).forEach(it => pushUnique(modernResults, _formatNominatimItemToStandardAddress(it)));
+      }
+    } catch (_) {}
+  }
+
+  return [...histResults.slice(0, 4), ...modernResults.slice(0, limit)];
+}
+
+function closeEnquetePlaceAutocomplete() {
+  if (_enquetePlaceAcState.timer) {
+    clearTimeout(_enquetePlaceAcState.timer);
+    _enquetePlaceAcState.timer = null;
+  }
+  const menu = document.getElementById('enquete-place-ac-menu');
+  if (menu) menu.remove();
+  _enquetePlaceAcState.items = [];
+  _enquetePlaceAcState.activeIdx = -1;
+}
+
+function _positionEnquetePlaceMenu(menu, inputEl) {
+  if (!menu || !inputEl || !inputEl.isConnected) return;
+  const row = inputEl.closest('.enquete-photo-row') || inputEl;
+  const rect = row.getBoundingClientRect();
+  const menuW = Math.min(Math.max(rect.width - 40, 300), 480, window.innerWidth - 24);
+  menu.style.width = `${menuW}px`;
+  const left = Math.max(12, Math.min(rect.right - 20 - menuW, window.innerWidth - menuW - 12));
+  menu.style.left = `${left}px`;
+  const spaceBelow = window.innerHeight - rect.bottom - 12;
+  if (spaceBelow < 200 && rect.top > 240) {
+    menu.style.top = 'auto';
+    menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+  } else {
+    menu.style.bottom = 'auto';
+    menu.style.top = `${rect.bottom + 4}px`;
+  }
+}
+
+function _renderEnquetePlaceAutocompleteMenu() {
+  const { inputEl, items, activeIdx } = _enquetePlaceAcState;
+  if (!inputEl || !inputEl.isConnected || !items.length) {
+    closeEnquetePlaceAutocomplete();
+    return;
+  }
+  let menu = document.getElementById('enquete-place-ac-menu');
+  if (!menu) {
+    menu = document.createElement('div');
+    menu.id = 'enquete-place-ac-menu';
+    menu.className = 'enquete-place-ac-menu no-print';
+    menu.setAttribute('role', 'listbox');
+    document.body.appendChild(menu);
+  }
+  const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  let html = '';
+  let lastGroup = '';
+  items.forEach((it, idx) => {
+    const grp = it.group === 'historical' ? 'historical' : 'modern';
+    if (grp !== lastGroup) {
+      lastGroup = grp;
+      html += `<div class="enquete-place-ac-group-title">${grp === 'historical' ? "À l'époque de l'acte (avant)" : 'Équivalent actuel (maintenant)'}</div>`;
+    }
+    html += `
+      <button type="button" role="option" aria-selected="${idx === activeIdx ? 'true' : 'false'}"
+              class="enquete-place-ac-item ${idx === activeIdx ? 'is-active' : ''}"
+              onmousedown="event.preventDefault(); selectEnquetePlaceSuggestion(${idx})">
+        <i data-lucide="${grp === 'historical' ? 'history' : 'map-pin'}"></i>
+        <span>
+          <span>${esc(it.label)}</span>
+          ${it.subLabel ? `<span class="enquete-place-ac-sub">${esc(it.subLabel)}</span>` : ''}
+        </span>
+      </button>
+    `;
+  });
+  menu.innerHTML = html;
+  _positionEnquetePlaceMenu(menu, inputEl);
+  if (window.lucide) { try { lucide.createIcons({ root: menu }); } catch (_) {} }
+}
+
+function _syncRelatedPlaceCodesOnSelect(actKey, field, chosen) {
+  if (!chosen) return;
+  if (field === '__place' || field === 'exactAddress' || field === 'communeModern') {
+    const setFieldAndDom = (targetField, val) => {
+      if (!val) return;
+      updatePhotoIndicationsField(actKey, targetField, val);
+      const inp = document.querySelector(`#search-person-photo-indications-page input[data-enquete-field="${targetField}"]`);
+      if (inp) inp.value = val;
+    };
+    if (chosen.postcode) setFieldAndDom('communePostalCode', chosen.postcode);
+    if (chosen.inseeCode) setFieldAndDom('communeInseeCode', chosen.inseeCode);
+    if (chosen.district) setFieldAndDom('communeArrondissement', chosen.district);
+    if (field === '__place' && chosen.group === 'modern' && chosen.city) {
+      setFieldAndDom('communeModern', chosen.label);
+    }
+  }
+}
+
+function selectEnquetePlaceSuggestion(idx) {
+  const st = _enquetePlaceAcState;
+  const chosen = st.items && st.items[idx];
+  if (!chosen || !st.inputEl) {
+    closeEnquetePlaceAutocomplete();
+    return;
+  }
+  st.inputEl.value = chosen.label;
+  updatePhotoIndicationsField(st.actKey, st.field, chosen.label);
+  _syncRelatedPlaceCodesOnSelect(st.actKey, st.field, chosen);
+  closeEnquetePlaceAutocomplete();
+}
+window.selectEnquetePlaceSuggestion = selectEnquetePlaceSuggestion;
+
+function handleEnquetePlaceAutocompleteInput(inputEl, actKey, field) {
+  if (!inputEl) return;
+  const val = String(inputEl.value || '').trim();
+  _enquetePlaceAcState.inputEl = inputEl;
+  _enquetePlaceAcState.actKey = actKey;
+  _enquetePlaceAcState.field = field;
+  if (_enquetePlaceAcState.timer) clearTimeout(_enquetePlaceAcState.timer);
+  if (val.length < 3) {
+    closeEnquetePlaceAutocomplete();
+    return;
+  }
+  const reqId = ++_enquetePlaceAcState.reqId;
+  const actYear = _getActiveExtractionYear(actKey);
+  _enquetePlaceAcState.timer = setTimeout(async () => {
+    const items = await fetchStandardAddressSuggestions(val, 6, actYear);
+    if (reqId !== _enquetePlaceAcState.reqId) return;
+    if (document.activeElement !== inputEl) return;
+    _enquetePlaceAcState.items = items;
+    _enquetePlaceAcState.activeIdx = items.length ? 0 : -1;
+    _renderEnquetePlaceAutocompleteMenu();
+  }, 240);
+}
+window.handleEnquetePlaceAutocompleteInput = handleEnquetePlaceAutocompleteInput;
+
+function handleEnquetePlaceAutocompleteKeydown(event, inputEl, actKey, field) {
+  const menu = document.getElementById('enquete-place-ac-menu');
+  if (!menu || !_enquetePlaceAcState.items.length) return;
+  if (event.key === 'ArrowDown') {
+    event.preventDefault();
+    _enquetePlaceAcState.activeIdx = (_enquetePlaceAcState.activeIdx + 1) % _enquetePlaceAcState.items.length;
+    _renderEnquetePlaceAutocompleteMenu();
+  } else if (event.key === 'ArrowUp') {
+    event.preventDefault();
+    _enquetePlaceAcState.activeIdx = (_enquetePlaceAcState.activeIdx - 1 + _enquetePlaceAcState.items.length) % _enquetePlaceAcState.items.length;
+    _renderEnquetePlaceAutocompleteMenu();
+  } else if (event.key === 'Enter' && _enquetePlaceAcState.activeIdx >= 0) {
+    event.preventDefault();
+    selectEnquetePlaceSuggestion(_enquetePlaceAcState.activeIdx);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeEnquetePlaceAutocomplete();
+  }
+}
+window.handleEnquetePlaceAutocompleteKeydown = handleEnquetePlaceAutocompleteKeydown;
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('enquete-place-ac-menu');
+  if (!menu) return;
+  if (menu.contains(e.target)) return;
+  if (_enquetePlaceAcState.inputEl && e.target === _enquetePlaceAcState.inputEl) return;
+  closeEnquetePlaceAutocomplete();
+});
+
 function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', infoTooltipHtml = '', isLocked = false, uncertainSet = null) {
   const lockAttrs = isLocked ? 'disabled readonly tabindex="-1"' : '';
   const lockInputCls = isLocked ? 'opacity-40 select-none pointer-events-none cursor-default' : '';
@@ -20262,6 +21709,25 @@ function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', in
       </div>
     `;
   };
+
+  if (field === 'documentNature') {
+    return renderSelectRow([
+      { value: '', label: 'Non renseigné' },
+      { value: 'Recensement de population', label: 'Recensement de population', aliases: ['Recensement'] },
+      { value: 'Fiche matricule militaire', label: 'Fiche matricule militaire', aliases: ['Matricule militaire', 'Registre matricule'] },
+      { value: 'Acte notarié (Vente / Bail / Partage)', label: 'Acte notarié (Vente / Bail / Partage)', aliases: ['Acte notarié'] },
+      { value: 'Contrat de mariage (Notaire)', label: 'Contrat de mariage (Notaire)' },
+      { value: 'Testament / Inventaire après décès', label: 'Testament / Inventaire après décès', aliases: ['Testament', 'Inventaire après décès'] },
+      { value: 'Table décennale', label: 'Table décennale', aliases: ['Tables décennales'] },
+      { value: 'Livret de famille', label: 'Livret de famille' },
+      { value: 'Passeport / Permis de séjour', label: 'Passeport / Permis de séjour', aliases: ['Passeport'] },
+      { value: 'Acte de naturalisation', label: 'Acte de naturalisation', aliases: ['Naturalisation'] },
+      { value: 'Liste électorale / Rôle fiscal', label: 'Liste électorale / Rôle fiscal', aliases: ['Liste électorale'] },
+      { value: 'Dossier d\'assistance / Pupille / Tutelle', label: 'Dossier d\'assistance / Pupille / Tutelle' },
+      { value: 'Article de presse / Faire-part', label: 'Article de presse / Faire-part', aliases: ['Presse', 'Faire-part'] },
+      { value: 'Autre document', label: 'Autre document', aliases: ['Autre'] }
+    ], displayVal);
+  }
 
   if (field === 'subjectGender') {
     return renderSelectRow([
@@ -20313,11 +21779,17 @@ function renderPhotoFieldInput(actKey, label, field, value, placeholder = '', in
     ? `formatEnqueteDateLiveInput(this);`
     : (isTimeField ? `formatEnqueteTimeLiveInput(this);` : '');
   const inputModeAttr = (isDateField || isTimeField) ? 'inputmode="numeric"' : '';
+  const isPlaceField = !isLocked && ENQUETE_PLACE_FIELD_RE.test(field);
+  const placeOnInput = isPlaceField ? ` handleEnquetePlaceAutocompleteInput(this, '${actKey}', '${fieldSafe}');` : '';
+  const placeOnKeydown = isPlaceField ? `onkeydown="handleEnquetePlaceAutocompleteKeydown(event, this, '${actKey}', '${fieldSafe}')"` : '';
+  const placeOnBlur = isPlaceField
+    ? `formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this); setTimeout(() => { if (_enquetePlaceAcState.inputEl === this) closeEnquetePlaceAutocomplete(); }, 180);`
+    : `formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this)`;
 
   return `
     <div data-enquete-field-wrap="${fieldSafe}" class="enquete-photo-row ${isUncertain ? 'is-uncertain' : ''}">
       <label class="enquete-photo-row-label ${lockLabelCls}">${uncertainDotHtml}<span>${label}</span>${infoTooltipHtml}</label>
-      <input type="text" data-enquete-field="${fieldSafe}" value="${escapeEnqueteAttr(displayVal)}" ${phAttr} ${inputModeAttr} ${lockAttrs} spellcheck="false" onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" onclick="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" oninput="${liveFmtCall} updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value)" onblur="formatPhotoFieldOnBlur('${actKey}', '${fieldSafe}', this)" class="enquete-photo-row-input ${extraInputCls} ${lockInputCls}" />
+      <input type="text" data-enquete-field="${fieldSafe}" value="${escapeEnqueteAttr(displayVal)}" ${phAttr} ${inputModeAttr} ${lockAttrs} autocomplete="off" spellcheck="false" onfocus="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" onclick="highlightEnqueteExtractionField('${actKey}', '${fieldSafe}', this.value)" ${placeOnKeydown} oninput="${liveFmtCall} updatePhotoIndicationsField('${actKey}', '${fieldSafe}', this.value);${placeOnInput}" onblur="${placeOnBlur}" class="enquete-photo-row-input ${extraInputCls} ${lockInputCls}" />
     </div>
   `;
 }
@@ -20354,15 +21826,12 @@ function renderPhotoParentAliveRow(actKey, prefix, isFem, aliveChoice, deathDate
 
   return `
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-      <div>
-        <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Statut</label>
-        <button type="button" role="switch" aria-checked="${isDeceased ? 'true' : 'false'}" onclick="toggleParentDeceased(event, '${actKey}', '${prefix}', false)" class="w-full px-3 py-1.5 rounded-[10px] bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.10] border border-black/[0.05] dark:border-white/[0.08] flex items-center justify-between gap-2 text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] transition-colors cursor-pointer select-none">
-          <span>${deceasedLabel}</span>
-          <span class="relative inline-flex items-center w-[34px] h-[20px] rounded-full transition-colors duration-200 shrink-0 ${isDeceased ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
-            <span class="inline-block w-[16px] h-[16px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${isDeceased ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
-          </span>
-        </button>
-      </div>
+      <button type="button" role="switch" aria-checked="${isDeceased ? 'true' : 'false'}" onclick="toggleParentDeceased(event, '${actKey}', '${prefix}', false)" class="enquete-photo-row enquete-photo-row-switch select-none">
+        <span class="enquete-photo-row-label">${deceasedLabel}</span>
+        <span class="relative inline-flex items-center w-[36px] h-[22px] rounded-full transition-colors duration-200 shrink-0 ${isDeceased ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-black/[0.16] dark:bg-white/[0.20]'}">
+          <span class="inline-block w-[18px] h-[18px] rounded-full bg-white shadow-sm transform transition-transform duration-200 ${isDeceased ? 'translate-x-[16px]' : 'translate-x-[2px]'}"></span>
+        </span>
+      </button>
       ${renderPhotoFieldInput(actKey, 'Date du décès', `${prefix}DeathDate`, isDeceased ? deathDateVal : '', '', '', deathFieldsLocked)}
       ${renderPhotoFieldInput(actKey, 'Lieu du décès', `${prefix}DeathPlace`, isDeceased ? deathPlaceVal : '', '', '', deathFieldsLocked)}
     </div>
@@ -20517,176 +21986,308 @@ function endPhotoCropDraw(event) {
 }
 
 function buildEnquetePerfectAiPrompt(person, key, ev) {
-  const refAct = HISTORICAL_ACT_REFERENTIAL[key] || HISTORICAL_ACT_REFERENTIAL.birth;
+  const isUniversal = (key === 'all' || !key);
+  const refAct = isUniversal
+    ? { title: 'TOUS TYPES D\'ACTES (Naissance, Mariage, Décès, Recensement, Fiche matricule militaire, Acte notarié, Passeport, Naturalisation, Livret de famille, Table décennale, Presse)' }
+    : (HISTORICAL_ACT_REFERENTIAL[key] || HISTORICAL_ACT_REFERENTIAL.birth);
 
-  let actSpecificSchema = '';
-  if (key === 'birth') {
-    actSpecificSchema = `    "subjectLastName": "NOM DE FAMILLE DE L'ENFANT EN MAJUSCULES",
-    "subjectFirstName": "Tous les prénoms de l'enfant dans l'ordre de l'acte",
-    "subjectChosenName": "Nom choisi / surnom éventuel ou vide",
-    "subjectGender": "Masculin ou Féminin",
-    "date": "Date de naissance au format JJ/MM/AAAA",
-    "eventTime": "Heure de naissance convertie au format 24h HH:MM (ex: 'cinq heures du soir' -> '17:00', 'dix heures et demie du matin' -> '10:30')",
-    "baptismDate": "Date du baptême au format JJ/MM/AAAA si mentionnée",
-    "place": "Commune / Paroisse / Seigneurie de naissance",
-    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement (ex: 5e arrondissement, Arrondissement de Brest) si mentionné",
-    "exactAddress": "Adresse exacte, rue, hameau, lieu-dit ou maternité",
-    "filiationStatus": "Légitime, Naturel ou Reconnu",
+  const commonPlaceSchema = `    "place": "Commune / Paroisse / Village EXACTEMENT tel qu'écrit dans l'acte (NE PAS franciser ni moderniser les noms bretons, normands, corses, occitans, basques, alsaciens, flamands...)",
+    "communeModern": "Nom actuel uniquement si explicitement mentionné sur le document, sinon \"\"",
+    "communePostalCode": "Code Postal La Poste (5 chiffres, ex: 91220) UNIQUEMENT s'il est imprimé/écrit sur le document, sinon \"\" (NE JAMAIS CONFONDRE AVEC LE CODE INSEE)",
+    "communeInseeCode": "Code INSEE officiel COG (5 caractères, ex: 91103 ou 2A004) UNIQUEMENT s'il est explicitement écrit sur le document, sinon \"\" (NE JAMAIS CONFONDRE AVEC LE CODE POSTAL)",
+    "communeArrondissement": "Arrondissement communal / Canton / Département historique tel qu'écrit dans l'acte (ex: Seine-et-Oise, Côtes-du-Nord, 5e arrondissement), sinon \"\"",
+    "exactAddress": "Adresse exacte, rue, numéro, hameau, lieu-dit ou hôpital/maternité tel qu'écrit dans l'acte"`;
+
+  const birthFields = `    "documentNature": "Naissance",
+    "subjectLastName": "NOM DE FAMILLE DE L'ENFANT EN MAJUSCULES (graphie exacte du scribe)",
+    "subjectFirstName": "Prénoms de l'enfant (Première Lettre De Chaque Mot/Particule En Majuscule)",
+    "subjectChosenName": "Nom choisi / surnom / dit (si mentionné, sinon \"\")",
+    "subjectGender": "Masculin ou Féminin ou \"\"",
+    "date": "Date réelle de naissance au format strict JJ/MM/AAAA (ex: si 'né hier', J-1 ; sinon \"\")",
+    "eventTime": "Heure de naissance au format strict 24h HH:MM (ex: 'cinq heures du soir' -> '17:00', sinon \"\")",
+    "baptismDate": "Date du baptême au format strict JJ/MM/AAAA si mentionnée, sinon \"\"",
+${commonPlaceSchema},
+    "filiationStatus": "Légitime | Naturel (non reconnu) | Naturel reconnu (père) | Naturel reconnu (mère) | Naturel reconnu (les deux parents) | Légitimé par mariage subséquent | Enfant trouvé / Abandonné | Adopté | \"\"",
     "socialStatus": "Qualité, statut social ou fiscal mentionné"`;
-  } else if (key === 'marriage') {
-    actSpecificSchema = `    "date": "Date du mariage au format JJ/MM/AAAA",
-    "eventTime": "Heure de célébration",
-    "place": "Commune / Paroisse de célébration",
-    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
-    "groomLastName": "NOM DE L'ÉPOUX EN MAJUSCULES",
-    "groomFirstName": "Prénoms de l'époux",
-    "groomBirthDate": "Date de naissance de l'époux (JJ/MM/AAAA)",
-    "groomAge": "Âge de l'époux",
-    "groomMajority": "Majeur ou Mineur",
-    "groomBirthPlace": "Lieu de naissance de l'époux",
+
+  const marriageFields = `    "documentNature": "Mariage",
+    "date": "Date du mariage au format strict JJ/MM/AAAA",
+    "eventTime": "Heure de célébration au format strict 24h HH:MM",
+${commonPlaceSchema},
+    "groomLastName": "NOM DE L'ÉPOUX EN MAJUSCULES (graphie exacte)",
+    "groomFirstName": "Prénoms de l'époux (Première Lettre En Majuscule)",
+    "groomBirthDate": "Date de naissance de l'époux UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
+    "groomAge": "Âge déclaré de l'époux (ex: 27 ans)",
+    "groomMajority": "Majeur ou Mineur ou \"\"",
+    "groomBirthPlace": "Lieu de naissance de l'époux (graphie exacte)",
     "groomOccupation": "Profession de l'époux",
-    "groomResidence": "Domicile de l'époux",
+    "groomResidence": "Domicile de l'époux (graphie exacte)",
     "groomOriginParish": "Paroisse d'origine de l'époux",
-    "groomPriorStatus": "Célibataire, Veuf ou Divorcé",
-    "groomPriorSpouse": "Nom et prénoms du précédent conjoint si veuf/divorcé",
-    "brideLastName": "NOM DE L'ÉPOUSE EN MAJUSCULES",
-    "brideFirstName": "Prénoms de l'épouse",
-    "brideBirthDate": "Date de naissance de l'épouse (JJ/MM/AAAA)",
-    "brideAge": "Âge de l'épouse",
-    "brideMajority": "Majeure ou Mineure",
-    "brideBirthPlace": "Lieu de naissance de l'épouse",
+    "groomPriorStatus": "Célibataire | Veuf | Divorcé | \"\"",
+    "groomPriorSpouse": "Prénoms NOM du précédent conjoint si veuf/divorcé",
+    "brideLastName": "NOM DE JEUNE FILLE DE L'ÉPOUSE EN MAJUSCULES (graphie exacte)",
+    "brideFirstName": "Prénoms de l'épouse (Première Lettre En Majuscule)",
+    "brideBirthDate": "Date de naissance de l'épouse UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
+    "brideAge": "Âge déclaré de l'épouse (ex: 24 ans)",
+    "brideMajority": "Majeure ou Mineure ou \"\"",
+    "brideBirthPlace": "Lieu de naissance de l'épouse (graphie exacte)",
     "brideOccupation": "Profession de l'épouse",
-    "brideResidence": "Domicile de l'épouse",
+    "brideResidence": "Domicile de l'épouse (graphie exacte)",
     "brideOriginParish": "Paroisse d'origine de l'épouse",
-    "bridePriorStatus": "Célibataire, Veuve ou Divorcée",
-    "bridePriorSpouse": "Nom et prénoms du précédent conjoint si veuve/divorcée",
+    "bridePriorStatus": "Célibataire | Veuve | Divorcée | \"\"",
+    "bridePriorSpouse": "Prénoms NOM du précédent conjoint si veuve/divorcée",
     "contractDate": "Date du contrat de mariage (JJ/MM/AAAA)",
-    "contractNotaryName": "Nom du notaire",
-    "contractNotaryPlace": "Lieu / étude du notaire",
+    "contractNotaryName": "Nom et prénoms du notaire",
+    "contractNotaryPlace": "Lieu / étude du notaire (graphie exacte)",
     "contractDowryRegime": "Montant de la dot ou régime matrimonial",
     "bansDates": "Dates de publication des bans",
     "bansPlaces": "Paroisses / communes de publication des bans",
     "dispensationInfo": "Dispense de consanguinité / affinité / bans",
     "parentalConsent": "Consentement des parents ou aïeux",
     "childrenLegitimation": "Enfants légitimés par ce mariage"`;
-  } else if (key === 'death') {
-    actSpecificSchema = `    "subjectLastName": "NOM DU DÉFUNT EN MAJUSCULES",
-    "subjectFirstName": "Prénoms du défunt",
-    "date": "Date du décès au format JJ/MM/AAAA",
-    "eventTime": "Heure du décès",
-    "place": "Commune / Paroisse du décès",
-    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
-    "exactAddress": "Adresse exacte, rue, hameau ou hôpital du décès",
+
+  const deathFields = `    "documentNature": "Décès",
+    "subjectLastName": "NOM DU DÉFUNT EN MAJUSCULES (nom de naissance pour une femme, graphie exacte)",
+    "subjectFirstName": "Prénoms du défunt (Première Lettre En Majuscule)",
+    "subjectGender": "Masculin ou Féminin ou \"\"",
+    "date": "Date réelle du décès au format strict JJ/MM/AAAA (ex: si 'décédé hier', J-1)",
+    "eventTime": "Heure du décès au format strict 24h HH:MM",
+${commonPlaceSchema},
+    "deathCause": "Cause ou circonstances du décès si mentionnées (maladie, accident, combat...)",
+    "militaryDeathMention": "Mention Mort pour la France / Jugement déclaratif / Acte transcrit",
     "burialDate": "Date d'inhumation / sépulture (JJ/MM/AAAA)",
-    "burialPlace": "Lieu d'inhumation / cimetière / église",
-    "ageAtDeath": "Âge déclaré au décès",
-    "deceasedBirthDate": "Date de naissance du défunt (JJ/MM/AAAA)",
-    "deceasedBirthPlace": "Lieu de naissance du défunt",
+    "burialPlace": "Lieu d'inhumation / cimetière / église (graphie exacte)",
+    "ageAtDeath": "Âge déclaré au décès (ex: 64 ans, 3 mois)",
+    "deceasedBirthDate": "Date de naissance du défunt UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis ageAtDeath",
+    "deceasedBirthPlace": "Lieu de naissance du défunt (graphie exacte)",
     "deceasedOccupation": "Profession du défunt",
-    "deceasedResidence": "Domicile du défunt",
-    "maritalStatusAtDeath": "Célibataire, Marié(e), Veuf/Veuve ou Divorcé(e)",
-    "deceasedSpouseName": "Nom et prénoms du conjoint (vivant ou prédécédé)",
+    "deceasedResidence": "Domicile du défunt (graphie exacte)",
+    "maritalStatusAtDeath": "Célibataire | Marié(e) | Veuf/Veuve | Divorcé(e) | \"\"",
+    "deceasedSpouseName": "Prénoms NOM du conjoint (vivant ou prédécédé)",
     "sacramentsReceived": "Sacrements reçus",
-    "transcriptionDate": "Date de transcription de l'acte",
-    "transcriptionCommune": "Commune de transcription",
-    "probateDate": "Date du testament ou inventaire après décès",
+    "transcriptionDate": "Date de transcription de l'acte (JJ/MM/AAAA)",
+    "transcriptionCommune": "Commune de transcription (graphie exacte)",
+    "probateDate": "Date du testament ou inventaire après décès (JJ/MM/AAAA)",
     "probateAndHeirs": "Héritiers, légataires ou tuteurs mentionnés"`;
-  } else {
-    actSpecificSchema = `    "documentNature": "Nature exacte de l'acte ou document (recensement, acte notarié, matricule...)",
-    "date": "Date du document au format JJ/MM/AAAA",
-    "place": "Commune / Paroisse / Seigneurie",
-    "communeArrondissement": "Arrondissement communal / chef-lieu d'arrondissement si mentionné",
-    "subjectLastName": "NOM DE LA PERSONNE PRINCIPALE EN MAJUSCULES",
-    "subjectFirstName": "Prénoms de la personne principale",
-    "exactAddress": "Adresse exacte, rue, hameau",
+
+  const otherFields = `    "documentNature": "Recensement de population | Fiche matricule militaire | Acte notarié (Vente / Bail / Partage) | Contrat de mariage (Notaire) | Testament / Inventaire après décès | Table décennale | Livret de famille | Passeport / Permis de séjour | Acte de naturalisation | Liste électorale / Rôle fiscal | Dossier d'assistance / Pupille / Tutelle | Article de presse / Faire-part | Autre document",
+    "date": "Date du document au format strict JJ/MM/AAAA",
+    "eventTime": "Heure au format strict 24h HH:MM si mentionnée",
+${commonPlaceSchema},
+    "subjectLastName": "NOM DE LA PERSONNE PRINCIPALE EN MAJUSCULES (graphie exacte)",
+    "subjectFirstName": "Prénoms de la personne principale (Première Lettre En Majuscule)",
+    "subjectGender": "Masculin ou Féminin ou \"\"",
+    "subjectBirthDate": "Date de naissance UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
+    "subjectBirthPlace": "Lieu de naissance si écrit (graphie exacte)",
+    "subjectAge": "Âge mentionné (ex: 42 ans)",
     "subjectOccupation": "Profession",
+    "subjectNationality": "Nationalité si mentionnée",
     "socialStatus": "Statut social ou fiscal",
-    "subjectAge": "Âge mentionné"`;
+    "censusYear": "[Recensement] Année du recensement (ex: 1906)",
+    "censusHouseNumber": "[Recensement] N° de maison / rue / quartier",
+    "censusHouseholdNumber": "[Recensement] N° de ménage / individu",
+    "householdHeadName": "[Recensement] Prénoms NOM du chef de ménage",
+    "relationToHouseholdHead": "[Recensement] Lien au chef de ménage (Chef, Épouse, Fils, Fille, Domestique, Pensionnaire...)",
+    "employerName": "[Recensement] Employeur / Patron / Exploitation",
+    "educationLevel": "[Recensement] Degré d'instruction",
+    "militaryClass": "[Militaire] Classe de recrutement (ex: 1914)",
+    "militaryMatricule": "[Militaire] Numéro matricule",
+    "recruitmentOffice": "[Militaire] Bureau de recrutement",
+    "militaryHeight": "[Militaire] Taille (ex: 1m68)",
+    "militaryHairEyes": "[Militaire] Cheveux et yeux",
+    "militaryDistinctiveMarks": "[Militaire] Signes particuliers / cicatrices",
+    "militaryInstructionLevel": "[Militaire] Degré d'instruction (0 à 5)",
+    "militaryCampaigns": "[Militaire] Campagnes, affectations, blessures",
+    "militaryDecorations": "[Militaire] Décorations / Citations",
+    "militaryResidences": "[Militaire] Résidences successives relevées",
+    "notaryActNature": "[Notaire] Nature (Vente, Bail, Partage, Inventaire, Testament, Tutelle, Procuration...)",
+    "notaryName": "[Notaire] Prénoms NOM du notaire",
+    "notaryPlace": "[Notaire] Étude / Commune du notaire",
+    "notaryRegistryDate": "[Notaire] Date d'enregistrement / insinuation (JJ/MM/AAAA)",
+    "notaryAmountOrProperty": "[Notaire] Biens, parcelles, montants ou clauses principales",
+    "documentSummary": "[Autre] Résumé factuel concis du document"`;
+
+  let actSpecificSchema = '';
+  if (key === 'birth') actSpecificSchema = birthFields;
+  else if (key === 'marriage') actSpecificSchema = marriageFields;
+  else if (key === 'death') actSpecificSchema = deathFields;
+  else if (key === 'other') actSpecificSchema = otherFields;
+  else {
+    // Mode universel (Dépôt en lot) : inclut les champs de Naissance, Mariage, Décès et Autres (Recensement, Militaire, Notaire)
+    actSpecificSchema = `    "documentNature": "Naissance | Mariage | Décès | Recensement de population | Fiche matricule militaire | Acte notarié (Vente / Bail / Partage) | Testament / Inventaire après décès | Table décennale | Livret de famille | Passeport / Permis de séjour | Acte de naturalisation | Liste électorale / Rôle fiscal | Article de presse / Faire-part | Autre document",
+    "date": "Date réelle de l'événement au format strict JJ/MM/AAAA (ou \"\")",
+    "eventTime": "Heure au format strict 24h HH:MM (ou \"\")",
+${commonPlaceSchema},
+    "subjectLastName": "NOM EN MAJUSCULES (Naissance/Décès/Autre)",
+    "subjectFirstName": "Prénoms (Première Lettre En Majuscule)",
+    "subjectChosenName": "Nom choisi / surnom",
+    "subjectGender": "Masculin | Féminin | \"\"",
+    "subjectBirthDate": "Date de naissance si explicitement écrite (JJ/MM/AAAA — JAMAIS calculée depuis l'âge)",
+    "subjectBirthPlace": "Lieu de naissance si écrit",
+    "subjectAge": "Âge mentionné (Naissance/Autre)",
+    "subjectOccupation": "Profession",
+    "subjectNationality": "Nationalité",
+    "baptismDate": "[Naissance] Date du baptême (JJ/MM/AAAA)",
+    "filiationStatus": "[Naissance] Légitime | Naturel (non reconnu) | Naturel reconnu (père) | Naturel reconnu (mère) | Naturel reconnu (les deux parents) | Légitimé par mariage subséquent | Enfant trouvé / Abandonné | Adopté | \"\"",
+    "socialStatus": "Statut social ou fiscal",
+    "groomLastName": "[Mariage] NOM DE L'ÉPOUX EN MAJUSCULES",
+    "groomFirstName": "[Mariage] Prénoms de l'époux",
+    "groomBirthDate": "[Mariage] Date de naissance (si écrite, JJ/MM/AAAA)",
+    "groomAge": "[Mariage] Âge",
+    "groomMajority": "[Mariage] Majeur | Mineur | \"\"",
+    "groomBirthPlace": "[Mariage] Lieu de naissance",
+    "groomOccupation": "[Mariage] Profession",
+    "groomResidence": "[Mariage] Domicile",
+    "groomOriginParish": "[Mariage] Paroisse d'origine",
+    "groomPriorStatus": "[Mariage] Célibataire | Veuf | Divorcé | \"\"",
+    "groomPriorSpouse": "[Mariage] Ancien conjoint",
+    "brideLastName": "[Mariage] NOM DE JEUNE FILLE DE L'ÉPOUSE EN MAJUSCULES",
+    "brideFirstName": "[Mariage] Prénoms de l'épouse",
+    "brideBirthDate": "[Mariage] Date de naissance (si écrite, JJ/MM/AAAA)",
+    "brideAge": "[Mariage] Âge",
+    "brideMajority": "[Mariage] Majeure | Mineure | \"\"",
+    "brideBirthPlace": "[Mariage] Lieu de naissance",
+    "brideOccupation": "[Mariage] Profession",
+    "brideResidence": "[Mariage] Domicile",
+    "brideOriginParish": "[Mariage] Paroisse d'origine",
+    "bridePriorStatus": "[Mariage] Célibataire | Veuve | Divorcée | \"\"",
+    "bridePriorSpouse": "[Mariage] Ancien conjoint",
+    "contractDate": "[Mariage] Date du contrat (JJ/MM/AAAA)",
+    "contractNotaryName": "[Mariage] Nom du notaire",
+    "contractNotaryPlace": "[Mariage] Étude du notaire",
+    "contractDowryRegime": "[Mariage] Dot / Régime",
+    "bansDates": "[Mariage] Dates des bans",
+    "bansPlaces": "[Mariage] Lieux des bans",
+    "dispensationInfo": "[Mariage] Dispense",
+    "parentalConsent": "[Mariage] Consentement parental",
+    "childrenLegitimation": "[Mariage] Enfants légitimés",
+    "deathCause": "[Décès] Cause / circonstances",
+    "militaryDeathMention": "[Décès] Mort pour la France / Jugement",
+    "burialDate": "[Décès] Date d'inhumation (JJ/MM/AAAA)",
+    "burialPlace": "[Décès] Lieu d'inhumation / cimetière",
+    "ageAtDeath": "[Décès] Âge déclaré au décès",
+    "deceasedBirthDate": "[Décès] Date de naissance (si écrite, JJ/MM/AAAA — JAMAIS calculée depuis l'âge)",
+    "deceasedBirthPlace": "[Décès] Lieu de naissance",
+    "deceasedOccupation": "[Décès] Profession",
+    "deceasedResidence": "[Décès] Domicile",
+    "maritalStatusAtDeath": "[Décès] État matrimonial",
+    "deceasedSpouseName": "[Décès] Conjoint",
+    "sacramentsReceived": "[Décès] Sacrements",
+    "transcriptionDate": "[Décès] Date de transcription (JJ/MM/AAAA)",
+    "transcriptionCommune": "[Décès] Commune de transcription",
+    "probateDate": "[Décès] Date testament / inventaire",
+    "probateAndHeirs": "[Décès] Héritiers / legs",
+    "censusYear": "[Recensement] Année",
+    "censusHouseNumber": "[Recensement] N° maison/rue",
+    "censusHouseholdNumber": "[Recensement] N° ménage",
+    "householdHeadName": "[Recensement] Chef de ménage",
+    "relationToHouseholdHead": "[Recensement] Lien au chef",
+    "employerName": "[Recensement] Employeur",
+    "educationLevel": "[Recensement] Instruction",
+    "militaryClass": "[Militaire] Classe",
+    "militaryMatricule": "[Militaire] N° matricule",
+    "recruitmentOffice": "[Militaire] Bureau de recrutement",
+    "militaryHeight": "[Militaire] Taille",
+    "militaryHairEyes": "[Militaire] Cheveux / yeux",
+    "militaryDistinctiveMarks": "[Militaire] Signes particuliers",
+    "militaryInstructionLevel": "[Militaire] Degré d'instruction",
+    "militaryCampaigns": "[Militaire] Campagnes / blessures",
+    "militaryDecorations": "[Militaire] Décorations",
+    "militaryResidences": "[Militaire] Résidences successives",
+    "notaryActNature": "[Notaire] Nature",
+    "notaryName": "[Notaire] Nom du notaire",
+    "notaryPlace": "[Notaire] Étude du notaire",
+    "notaryRegistryDate": "[Notaire] Date d'enregistrement (JJ/MM/AAAA)",
+    "notaryAmountOrProperty": "[Notaire] Biens / montants",
+    "documentSummary": "[Autre] Synthèse factuelle"`;
   }
 
-  const brideParentsSchema = key === 'marriage' ? `,
-    "brideFatherLastName": "NOM DU PÈRE DE L'ÉPOUSE",
+  const brideParentsSchema = (key === 'marriage' || isUniversal) ? `,
+    "brideFatherLastName": "NOM DU PÈRE DE L'ÉPOUSE EN MAJUSCULES",
     "brideFatherFirstName": "Prénoms du père de l'épouse",
-    "brideFatherBirthDate": "Date de naissance",
-    "brideFatherAge": "Âge",
+    "brideFatherBirthDate": "Date de naissance UNIQUEMENT si écrite (JJ/MM/AAAA)",
+    "brideFatherAge": "Âge déclaré",
     "brideFatherOccupation": "Profession",
-    "brideFatherBirthPlace": "Lieu de naissance",
-    "brideFatherResidence": "Domicile",
-    "brideFatherAliveChoice": "alive ou deceased (deceased si mentionné feu/défunt/décédé)",
-    "brideFatherDeathDate": "Date du décès si mentionnée",
-    "brideFatherDeathPlace": "Lieu du décès si mentionné",
-    "brideMotherLastName": "NOM DE JEUNE FILLE DE LA MÈRE DE L'ÉPOUSE",
+    "brideFatherBirthPlace": "Lieu de naissance (graphie exacte)",
+    "brideFatherResidence": "Domicile (graphie exacte)",
+    "brideFatherAliveChoice": "alive | deceased | \"\"",
+    "brideFatherDeathDate": "Date du décès si écrite (JJ/MM/AAAA)",
+    "brideFatherDeathPlace": "Lieu du décès si écrit (graphie exacte)",
+    "brideMotherLastName": "NOM DE JEUNE FILLE DE LA MÈRE DE L'ÉPOUSE EN MAJUSCULES",
     "brideMotherFirstName": "Prénoms de la mère de l'épouse",
-    "brideMotherBirthDate": "Date de naissance",
-    "brideMotherAge": "Âge",
+    "brideMotherBirthDate": "Date de naissance UNIQUEMENT si écrite (JJ/MM/AAAA)",
+    "brideMotherAge": "Âge déclaré",
     "brideMotherOccupation": "Profession",
-    "brideMotherBirthPlace": "Lieu de naissance",
-    "brideMotherResidence": "Domicile",
-    "brideMotherAliveChoice": "alive ou deceased (deceased si mentionnée feue/défunte/décédée)",
-    "brideMotherDeathDate": "Date du décès si mentionnée",
-    "brideMotherDeathPlace": "Lieu du décès si mentionné"` : '';
+    "brideMotherBirthPlace": "Lieu de naissance (graphie exacte)",
+    "brideMotherResidence": "Domicile (graphie exacte)",
+    "brideMotherAliveChoice": "alive | deceased | \"\"",
+    "brideMotherDeathDate": "Date du décès si écrite (JJ/MM/AAAA)",
+    "brideMotherDeathPlace": "Lieu du décès si écrit (graphie exacte)"` : '';
 
-  return `Tu es un paléographe-archiviste d'État spécialiste des actes français anciens (XVIe–XXe siècles : registres paroissiaux, état civil, actes notariés, recensements) et généalogiste certifié selon le standard GPS (Genealogical Proof Standard).
-Ta mission : transcrire et extraire en VASE CLOS ABSOLU le contenu du scan d'archive joint avec une FIABILITÉ DE 100 %, en te basant UNIQUEMENT sur ce qui est réellement écrit sur l'image.
-
-RÈGLE D'OR ABSOLUE : Mieux vaut une case vide "" qu'une information approximative, devinée ou erronée.
-
-======================================================================
-1. PROTOCOLE EN VASE CLOS (EXTRACTION AVEUGLE)
-======================================================================
-- Aucune personne cible et aucun fait préalable ne te sont communiqués : tu travailles strictement à l'aveugle, uniquement à partir du scan fourni.
-- Type de grille d'extraction attendue : ${refAct.title}.
-- Ne présuppose aucun nom, aucune date, aucun lieu ni aucun lien de parenté qui ne soit pas explicitement lisible sur l'image.
+  return `ROLE: Tu es un paléographe-archiviste d'État français (XVIe–XXIe siècles) et généalogiste certifié GPS (Genealogical Proof Standard).
+OBJECTIF: Extraire en VASE CLOS ABSOLU toutes les données factuelles lisibles sur le(s) scan(s) d'archive joint(s) dans un JSON strict, complet et 100 % exempt d'hallucination.
+TYPE DE GRILLE ATTENDUE: ${refAct.title}.
 
 ======================================================================
-2. MÉTHODE PALÉOGRAPHIQUE OBLIGATOIRE EN 5 PASSES
+RÈGLES ABSOLUES NON NÉGOCIABLES (STRICT CONTRACT)
 ======================================================================
-Procède mentalement dans cet ordre strict AVANT d'écrire le JSON final :
+1. ZÉRO HALLUCINATION (VASE CLOS):
+   - Extrais UNIQUEMENT ce qui est explicitement écrit et lisible sur le document fourni.
+   - Si un champ est absent ou illisible -> chaîne vide "".
+   - INTERDIT dans les champs structurés: null, "Inconnu", "Non mentionné", "N/A", "Probable", "Sans doute", "[?]", "[illisible]". Réserve "[?]" et "[illisible]" EXCLUSIVEMENT au champ "transcription".
 
-PASSE 1 — INVENTAIRE COMPLET & EXTRACTION ISOLÉE DE CHAQUE ACTE
-- Une page de registre comporte souvent plusieurs actes (haut/bas de page, page gauche/droite, mentions marginales).
-- Recense TOUS les actes complets visibles sur la vue dans "inventaireActes.listeTousLesActes" (mets "statut": "ACTE_CIBLE" sur le premier acte principal ou l'acte complet le plus lisible, et "HORS_CIBLE" sur les autres actes complets de la page afin que l'utilisateur choisisse ensuite librement lequel importer).
-- RÈGLE CRUCIALE — EXTRACTION COMPLÈTE PAR ACTE : pour CHAQUE acte listé dans "listeTousLesActes", remplis intégralement son sous-objet "extraction" (archive, actePrincipal, filiationParents, comparantsEtTemoins, signatures, mentionsMarginales, autresPersonnesFAN, gpsVerdict) en n'y mettant QUE les faits de CET acte précis. Ne mélange JAMAIS un témoin, une date, un parent ou une signature d'un acte voisin.
-- Pour alléger le JSON, tu peux omettre dans "extraction" les clés vides (ne garde que les champs réellement présents dans l'acte).
+2. ZÉRO ALTÉRATION DES NOMS PROPRES & TOPONYMES RÉGIONAUX:
+   - Recopie LETTRE PAR LETTRE l'orthographe exacte du scribe pour les patronymes, prénoms, paroisses, communes, villages, hameaux et lieux-dits.
+   - NE JAMAIS franciser, corriger, traduire ni moderniser les noms issus de langues régionales ou anciennes (breton, normand, corse, occitan, basque, alsacien, flamand, catalan, gallo, picard, francoprovençal...). Exemples: conserver "Ker...", "Plou...", "Sant'...", "Le Boulanger", "U...", "L'..." tels qu'écrits.
 
-PASSE 2 — DÉCHIFFRAGE PAR COMPARAISON DE LA MAIN DU SCRIBE
-- Déchiffre d'abord chaque acte ligne par ligne, mot à mot, dans "transcription".
-- Pour chaque mot difficile (lieu-dit, patronyme, prénom, profession), compare la forme de chaque lettre douteuse avec les mêmes lettres écrites ailleurs dans le même acte par le même rédacteur.
-- Tiens compte systématiquement des pièges de la cursive française ancienne :
-  • "s" long ("ſ") souvent confondu avec "f" ou "l" ;
-  • jambages identiques entre "u", "n", "m", "v", "i" ;
-  • finales cursives "r / t / c / e / s" ;
-  • abréviations classiques : 7bre (septembre), 8bre (octobre), 9bre (novembre), xbre (décembre), Sr (Sieur), Me (Maître), led. (ledit), dte (dite), f. (feu/feue), vve (veuve), lab. (laboureur) ;
-  • chiffres manuscrits anciens (1/7, 3/5, 4/9) : vérifie-les TOUJOURS avec les nombres écrits en toutes lettres dans le corps de l'acte.
+3. DISTINCTION STRICTE CODE POSTAL ≠ CODE INSEE:
+   - "communePostalCode" = Code Postal La Poste (5 chiffres, apparu après 1964) UNIQUEMENT s'il est imprimé/écrit sur l'acte ; sinon "".
+   - "communeInseeCode" = Code INSEE officiel COG (5 caractères, ex: "91103", "2A004") UNIQUEMENT s'il est explicitement écrit sur l'acte ; sinon "".
+   - INTERDICTION ABSOLUE d'inventer l'un ou l'autre, ou de mettre un code postal dans "communeInseeCode" (ou inversement).
 
-PASSE 3 — RECOUPEMENT CHRONOLOGIQUE & TOPONYMIQUE
-- DATES (CRITIQUE) : distingue toujours la date de RÉDACTION de l'acte (en tête : ex. "Du troisième jour de janvier 1815") de la date de l'ÉVÉNEMENT (ex. "né hier" = J-1 soit 02/01/1815, "avant-hier" = J-2, "ce jour" = J, "le douze du présent mois"). Convertis avec exactitude les dates du calendrier républicain (An I à XIV) en calendrier grégorien JJ/MM/AAAA.
-- HEURES : convertis l'heure mentionnée au format 24h strict HH:MM (ex. "cinq heures du soir" → "17:00", "dix heures et demie du matin" → "10:30", "midi" → "12:00", "minuit" → "00:00", "trois heures de relevée" → "15:00").
-- GRAPHIE FIDÈLE : conserve FIDÈLEMENT l'orthographe exacte des patronymes, prénoms et lieux telle qu'elle est écrite dans l'acte (seul le nom de famille est mis en MAJUSCULES). Ne modernise et ne corrige jamais un nom propre.
+4. ÂGE ≠ DATE DE NAISSANCE (INTERDICTION FORMELLE DE CALCULER):
+   - Si l'acte indique un âge (ex: "âgé de 34 ans", "décédé à 68 ans"), mets UNIQUEMENT cette valeur dans le champ "*Age" / "ageAtDeath" et laisse le champ "*BirthDate" STRICTEMENT VIDE "".
+   - NE JAMAIS soustraire l'âge à l'année de l'acte pour fabriquer une date de naissance.
 
-PASSE 4 — CONTRÔLE QUALITÉ 100 % (ZÉRO BRUIT DANS LES CASES)
-- Chaque champ structuré doit être 100 % prouvé par le texte du scan.
-- FORMATS OBLIGATOIRES : TOUTES les dates sans exception au format strict JJ/MM/AAAA (ex: "04/03/1892") ; TOUS les noms de famille en MAJUSCULES (ex: "LE BOULANGER").
-- CHAMPS INCERTAINS OU ILLISIBLES : si tu n'es pas sûr à 100 % de la lecture d'un champ ou si un mot est illisible/abîmé, ajoute la clé exacte de ce champ dans le tableau "champsIncertains" (ex: ["fatherLastName", "actDate"]) afin que l'application signale ce champ et sa section par une pastille rouge de vérification.
-- LOCALISATION VISUELLE (OPTIONNEL) : lorsque c'est possible, renseigne dans "zonesSurlignage" les coordonnées normalisées [yMin, xMin, yMax, xMax] (entiers de 0 à 1000) de chaque champ sur le scan pour permettre le surlignage interactif.
-- ZÉRO "[?]", ZÉRO "[illisible]" et ZÉRO hypothèse ("Probable", "Sans doute", "Peut-être") dans les cases structurées : réserve EXCLUSIVEMENT "[?]" et "[illisible]" au champ "transcription" ! Si un mot d'une case structurée reste vraiment illisible, laisse la case vide "" et ajoute sa clé dans "champsIncertains".
-- Pour "*AliveChoice" des parents : "deceased" uniquement si explicitement dit "feu/feue/défunt(e)/décédé(e)" dans l'acte ; "alive" si vivant/présent/consentant/cité sans mention de décès ; "" si non mentionné.
-- Pour "signatures" : laisse "" (chaîne vide) pour tout rôle inexistant ou non mentionné (n'écris jamais "Absent" partout ; utilise "Oui (signé)", "Ne sait signer" ou "Non signé" uniquement pour les personnes réellement présentes/citées).
-- Aucune photo ou image ne doit être générée : réponds EXCLUSIVEMENT par le bloc JSON strict ci-dessous.
+5. DATE DE RÉDACTION ≠ DATE DE L'ÉVÉNEMENT:
+   - "archive.actDate" = date d'écriture/déclaration en tête de l'acte (JJ/MM/AAAA).
+   - "actePrincipal.date" = date réelle de l'événement (ex: "né hier" = J-1, "avant-hier" = J-2, "ce jour" = J).
 
-PASSE 5 — ANALYSE GPS & CERCLE FAN (FRIENDS, ASSOCIATES, NEIGHBORS)
-- CERCLE FAN COMPLET : pour chaque déclarant, parrain, marraine et témoin, relève avec soin le hameau/lieu-dit exact (voisinage immédiat), la profession, les qualités honorifiques (Honorable homme, Sieur, Maître, Laboureur...) et la capacité à signer.
-- PERSONNES SECONDAIRES CACHÉES : si l'acte cite au détour d'une phrase d'autres individus (sage-femme / matrone, précédent conjoint, tuteur, curateur, propriétaire, voisin nommé hors témoins), liste-les dans "autresPersonnesFAN" (laisse [] s'il n'y en a aucun).
-- ANALYSE CRITIQUE GPS DANS "gpsVerdict" : structure ta conclusion GPS en 4 points concis basés UNIQUEMENT sur le document :
-  1) Qualification (Source originale ou dérivée · Information primaire ou secondaire · Preuve directe ou indirecte) ;
-  2) Cohérence interne (dates, âges, lieux, filiation et réseau FAN au sein de l'acte) ;
-  3) Anomalies matérielles éventuelles (rature, surcharge, lacune, encre pâle — ou "Aucune anomalie constatée") ;
-  4) Verdict de lisibilité.
+6. CALENDRIER RÉPUBLICAIN FRANÇAIS (An I à An XIV — 1792–1805):
+   - Si l'acte est daté en calendrier républicain, recopie la date républicaine EXACTE dans "archive.actDateRepublican" (ex: "12 Ventôse An VIII", "4e jour complémentaire An III").
+   - NE PAS faire de conversion mentale approximative : laisse "date" / "actDate" à "" si seule la date républicaine figure (le logiciel Empreinte effectue la conversion mathématique exacte). Si la date grégorienne est aussi écrite sur l'acte, recopie-la en JJ/MM/AAAA.
 
-======================================================================
-3. FORMAT DE RÉPONSE ATTENDU (JSON STRICT UNIQUEMENT)
-======================================================================
-Réponds uniquement par un bloc JSON valide respectant exactement ces clés (ne recopie jamais les descriptions ci-dessous : remplace-les par les valeurs extraites ou "") :
+7. NOM DE JEUNE FILLE ≠ NOM MARITAL:
+   - "motherLastName", "brideLastName", "brideMotherLastName" et "subjectLastName" (d'une défunte) = UNIQUEMENT le patronyme de naissance.
+   - Si l'acte écrit seulement "veuve DUPONT" ou "femme MARTIN" sans patronyme de naissance, laisse le champ patronyme VIDE "" et conserve la mention dans "transcription".
+
+8. FORMATAGE STRICT DES VALEURS:
+   - Dates: "JJ/MM/AAAA" strict (ex: "04/03/1892") ou "".
+   - Heures: "HH:MM" 24h strict (ex: "17:00", "00:30", "12:00") ou "".
+   - Noms de famille: TOUT EN MAJUSCULES (accents et graphie régionale conservés, ex: "LE BOULANGER", "KERVELLA").
+   - Prénoms: Première Lettre De Chaque Mot, Prénom Composé Et Particule En Majuscule (ex: "Jean-Marie", "Anne Marie", "De La Tour", "D'Arc").
+   - Sexe ("subjectGender"): strictement "Masculin" | "Féminin" | "".
+   - Statut parental ("*AliveChoice"): "deceased" UNIQUEMENT si dit explicitement feu/feue/défunt(e)/décédé(e) ; "alive" si vivant/présent/consentant ; sinon "".
+   - Signatures: "Oui (signé)" | "Ne sait signer" | "Non signé" | "" (jamais "Absent" pour un rôle inexistant).
+
+9. MULTI-ACTES, ACTES SUR 2 PAGES & PALÉOGRAPHIE:
+   - Recense CHAQUE acte distinct présent sur la vue dans "inventaireActes.listeTousLesActes[]", chacun avec son sous-objet "extraction" 100 % isolé (ne jamais mélanger deux actes voisins).
+   - Pour les recensements, mets chaque autre membre du foyer dans "autresPersonnesFAN[]".
+   - Si un acte est coupé sur 2 vues/pages, renseigne "archive.actContinuation" (ex: "Début d'acte — suite page suivante" ou "Suite et fin d'acte").
+   - Vérifie les chiffres manuscrits (1/7, 3/5, 4/9) avec les nombres écrits en toutes lettres, les "s" longs ("ſ"), les abréviations (7bre, 8bre, 9bre, xbre, Sr, Me, led., f., vve, lab.).
+
+10. ORDRE OBLIGATOIRE:
+    - Transcris d'abord intégralement l'acte mot à mot dans "archive.transcription", PUIS déduis chaque champ structuré exclusivement de cette transcription.
+
+11. CHAMPS INCERTAINS:
+    - Ajoute dans "champsIncertains[]" la clé JSON exacte de tout champ partiellement illisible ou douteux (ou [] si tout est sûr à 100 %).
+
+12. FORMAT DE SORTIE COMPACT (ANTI-TRONCATURE OBLIGATOIRE):
+    - Réponds EXCLUSIVEMENT par UN seul bloc JSON valide respectant les noms de clés exacts du schéma ci-dessous, sans aucun texte avant ni après.
+    - OBLIGATOIRE : OMETS TOUTES LES CLÉS VIDES (ne renvoie AUCUNE clé valant "", null, [] ou {}, ni aucun sous-objet vide) afin que la réponse reste courte et ne déborde jamais du bloc de code.
+    - NE JAMAIS laisser une clé sans valeur (ex: "cle":, est strictement interdit).
+    - N'inclus PAS de champ "zonesSurlignage".
+    - Garde "gpsVerdict" concis (2 phrases maximum).
 
 \`\`\`json
 {
@@ -20696,138 +22297,137 @@ Réponds uniquement par un bloc JSON valide respectant exactement ces clés (ne 
     "listeTousLesActes": [
       {
         "position": "Ex: Page de gauche, acte n° 3",
-        "typeActe": "${refAct.title}",
+        "typeActe": "Naissance | Mariage | Décès | Recensement | Militaire | Notaire | Autre",
         "date": "JJ/MM/AAAA",
         "personnesPrincipales": "NOM Prénoms tels qu'écrits dans l'acte",
         "parents": "NOM Prénoms du père & NOM Prénoms de la mère (si mentionnés)",
         "statut": "ACTE_CIBLE",
-        "justification": "Résumé neutre de l'acte (type, date, lieu)",
+        "justification": "Résumé factuel concis (type, date, commune)",
         "extraction": {
           "archive": {
-            "supportType": "Type de support archivistique réellement observé dans le document (ex: Registre d'état civil, Registre paroissial, Acte notarié...), sinon vide",
-            "actDate": "Date de RÉDACTION / déclaration inscrite en tête de l'acte au format JJ/MM/AAAA (ex: 'Du 15 mars 1892' alors que l'enfant est né 'hier' le 14/03/1892)",
-            "cote": "Cote archivistique si visible sur l'image, sinon vide",
+            "transcription": "Transcription diplomatique intégrale, mot à mot, UNIQUEMENT de cet acte et de ses mentions marginales",
+            "supportType": "Registre d'état civil | Registre paroissial | Recensement | Registre matricule | Acte notarié | Autre",
+            "actDate": "Date de rédaction/déclaration en tête de l'acte (JJ/MM/AAAA)",
+            "actDateRepublican": "Date républicaine brute si présente (ex: 12 Ventôse An VIII), sinon \"\"",
+            "cote": "Cote archivistique si visible sur l'image",
             "folioOrView": "Numéro de vue, page ou folio si visible",
             "actNumber": "Numéro d'acte inscrit en marge",
-            "transcription": "Transcription diplomatique intégrale, mot à mot, uniquement de CET acte (et de ses mentions marginales)"
+            "actContinuation": "Mention de suite si acte à cheval sur 2 pages, sinon \"\""
           },
           "actePrincipal": {
 ${actSpecificSchema}
           },
-  "filiationParents": {
-    "fatherLastName": "NOM DU PÈRE EN MAJUSCULES",
-    "fatherFirstName": "Prénoms du père",
-    "fatherBirthDate": "Date de naissance du père si mentionnée",
-    "fatherAge": "Âge du père dans l'acte (ex: 32 ans)",
-    "fatherOccupation": "Profession du père",
-    "fatherBirthPlace": "Lieu de naissance / origine du père",
-    "fatherResidence": "Domicile du père",
-    "fatherAliveChoice": "alive ou deceased",
-    "fatherDeathDate": "Date du décès du père si mentionnée",
-    "fatherDeathPlace": "Lieu du décès du père si mentionné",
-    "motherLastName": "NOM DE JEUNE FILLE DE LA MÈRE EN MAJUSCULES",
-    "motherFirstName": "Prénoms de la mère",
-    "motherBirthDate": "Date de naissance de la mère si mentionnée",
-    "motherAge": "Âge de la mère dans l'acte",
-    "motherOccupation": "Profession de la mère",
-    "motherBirthPlace": "Lieu de naissance / origine de la mère",
-    "motherResidence": "Domicile de la mère",
-    "motherAliveChoice": "alive ou deceased",
-    "motherDeathDate": "Date du décès de la mère si mentionnée",
-    "motherDeathPlace": "Lieu du décès de la mère si mentionné"${brideParentsSchema}
-  },
-  "comparantsEtTemoins": {
-    "declarantLastName": "NOM DU DÉCLARANT 1",
-    "declarantFirstName": "Prénoms du déclarant 1",
-    "declarantAge": "Âge",
-    "declarantOccupation": "Profession",
-    "declarantResidence": "Domicile",
-    "declarantRelation": "Lien de parenté ou qualité (ex: père de l'enfant, voisin, sage-femme)",
-    "declarant2LastName": "NOM DU DÉCLARANT 2",
-    "declarant2FirstName": "Prénoms du déclarant 2",
-    "declarant2Age": "Âge",
-    "declarant2Occupation": "Profession",
-    "declarant2Residence": "Domicile",
-    "declarant2Relation": "Lien de parenté ou qualité",
-    "physicalPresentation": "Mention de présentation de l'enfant ou constat",
-    "officiantName": "Nom et fonction de l'officier d'état civil, maire, adjoint, curé, vicaire ou notaire",
-    "godfatherLastName": "NOM DU PARRAIN",
-    "godfatherFirstName": "Prénoms du parrain",
-    "godfatherAge": "Âge du parrain",
-    "godfatherOccupation": "Profession du parrain",
-    "godfatherResidence": "Domicile / paroisse du parrain",
-    "godfatherRelation": "Lien de parenté avec l'enfant",
-    "godmotherLastName": "NOM DE LA MARRAINE",
-    "godmotherFirstName": "Prénoms de la marraine",
-    "godmotherAge": "Âge de la marraine",
-    "godmotherOccupation": "Profession de la marraine",
-    "godmotherResidence": "Domicile / paroisse de la marraine",
-    "godmotherRelation": "Lien de parenté avec l'enfant",
-    "witness1Name": "NOM DU TÉMOIN 1",
-    "witness1FirstName": "Prénoms du témoin 1",
-    "witness1Age": "Âge",
-    "witness1Occupation": "Profession",
-    "witness1Residence": "Domicile / paroisse",
-    "witness1Relation": "Lien de parenté / qualité",
-    "witness2Name": "NOM DU TÉMOIN 2",
-    "witness2FirstName": "Prénoms du témoin 2",
-    "witness2Age": "Âge",
-    "witness2Occupation": "Profession",
-    "witness2Residence": "Domicile / paroisse",
-    "witness2Relation": "Lien de parenté / qualité",
-    "witness3Name": "NOM DU TÉMOIN 3",
-    "witness3FirstName": "Prénoms du témoin 3",
-    "witness3Age": "Âge",
-    "witness3Occupation": "Profession",
-    "witness3Residence": "Domicile / paroisse",
-    "witness3Relation": "Lien de parenté / qualité",
-    "witness4Name": "NOM DU TÉMOIN 4",
-    "witness4FirstName": "Prénoms du témoin 4",
-    "witness4Age": "Âge",
-    "witness4Occupation": "Profession",
-    "witness4Residence": "Domicile / paroisse",
-    "witness4Relation": "Lien de parenté / qualité"
-  },
-  "signatures": {
-    "sigPrimary": "Oui (signé) / Ne sait signer / Non signé — ou vide si non cité",
-    "sigSecondary": "Oui (signé) / Ne sait signer / Non signé — ou vide si non cité",
-    "sigGodfather": "Vide s'il n'y a pas de parrain",
-    "sigGodmother": "Vide s'il n'y a pas de marraine",
-    "sigOfficial": "Oui (signé) / Non signé",
-    "sigWitness1": "Oui (signé) / Ne sait signer — ou vide",
-    "sigWitness2": "Oui (signé) / Ne sait signer — ou vide",
-    "sigWitness3": "Vide s'il n'y a pas de 3e témoin",
-    "sigWitness4": "Vide s'il n'y a pas de 4e témoin",
-    "unableToSign": "Personnes déclarant ne savoir signer ou cause d'empêchement"
-  },
-  "mentionsMarginales": {
-    "marginalMarriageDate": "Date de mariage en marge (JJ/MM/AAAA)",
-    "marginalMarriagePlace": "Commune de mariage en marge",
-    "marginalMarriageSpouse": "Nom et prénoms du conjoint en marge",
-    "marginalPacsDate": "Date de PACS en marge",
-    "marginalPacsPlace": "Lieu / autorité du PACS",
-    "marginalPacsPartner": "Nom et prénoms du partenaire de PACS",
-    "marginalDivorceDate": "Date du divorce en marge",
-    "marginalDivorcePlace": "Tribunal / notaire du divorce",
-    "marginalDivorceType": "Nature du divorce / séparation",
-    "marginalDeathDate": "Date du décès en marge (JJ/MM/AAAA)",
-    "marginalDeathPlace": "Commune du décès en marge",
-    "marginalOther": "Toute autre mention marginale (reconnaissance, légitimation, rectification)"
-  },
-  "autresPersonnesFAN": [
-    {
-      "role": "Ex: Sage-femme / Matrone / Ancien conjoint / Tuteur (laisser [] si aucun)",
-      "firstName": "",
-      "lastName": "",
-      "occupation": "",
-      "residence": ""
-    }
-  ],
-  "champsIncertains": ["Clés exactes des champs où la lecture est incertaine ou impossible, ou [] si tout est certain"],
-  "zonesSurlignage": {
-    "subjectLastName": [0, 0, 0, 0]
-  },
-  "gpsVerdict": "Conclusion GPS structurée (Source originale/dérivée · Info primaire/secondaire · Preuve directe/indirecte · Corrélation FAN · Conflits/ratures éventuels · Verdict final)."
+          "filiationParents": {
+            "fatherLastName": "NOM DU PÈRE EN MAJUSCULES (graphie exacte)",
+            "fatherFirstName": "Prénoms du père (Première Lettre En Majuscule)",
+            "fatherBirthDate": "Date de naissance du père UNIQUEMENT si écrite (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
+            "fatherAge": "Âge déclaré du père (ex: 32 ans)",
+            "fatherOccupation": "Profession du père",
+            "fatherBirthPlace": "Lieu de naissance du père (graphie exacte)",
+            "fatherResidence": "Domicile du père (graphie exacte)",
+            "fatherAliveChoice": "alive | deceased | \"\"",
+            "fatherDeathDate": "Date du décès du père si écrite (JJ/MM/AAAA)",
+            "fatherDeathPlace": "Lieu du décès du père si écrit (graphie exacte)",
+            "motherLastName": "NOM DE JEUNE FILLE DE LA MÈRE EN MAJUSCULES (graphie exacte)",
+            "motherFirstName": "Prénoms de la mère (Première Lettre En Majuscule)",
+            "motherBirthDate": "Date de naissance de la mère UNIQUEMENT si écrite (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
+            "motherAge": "Âge déclaré de la mère",
+            "motherOccupation": "Profession de la mère",
+            "motherBirthPlace": "Lieu de naissance de la mère (graphie exacte)",
+            "motherResidence": "Domicile de la mère (graphie exacte)",
+            "motherAliveChoice": "alive | deceased | \"\"",
+            "motherDeathDate": "Date du décès de la mère si écrite (JJ/MM/AAAA)",
+            "motherDeathPlace": "Lieu du décès de la mère si écrit (graphie exacte)"${brideParentsSchema}
+          },
+          "comparantsEtTemoins": {
+            "declarantLastName": "NOM DU DÉCLARANT 1 EN MAJUSCULES",
+            "declarantFirstName": "Prénoms du déclarant 1",
+            "declarantAge": "Âge",
+            "declarantOccupation": "Profession",
+            "declarantResidence": "Domicile (graphie exacte)",
+            "declarantRelation": "Lien / qualité (Père, Mère, Voisin(e), Sage-femme / Médecin, Témoin...)",
+            "declarant2LastName": "NOM DU DÉCLARANT 2 EN MAJUSCULES",
+            "declarant2FirstName": "Prénoms du déclarant 2",
+            "declarant2Age": "Âge",
+            "declarant2Occupation": "Profession",
+            "declarant2Residence": "Domicile (graphie exacte)",
+            "declarant2Relation": "Lien / qualité",
+            "physicalPresentation": "Mention de présentation ou constat",
+            "officiantName": "Prénoms NOM et fonction de l'officier / maire / curé / notaire",
+            "godfatherLastName": "NOM DU PARRAIN EN MAJUSCULES",
+            "godfatherFirstName": "Prénoms du parrain",
+            "godfatherAge": "Âge",
+            "godfatherOccupation": "Profession",
+            "godfatherResidence": "Domicile / paroisse (graphie exacte)",
+            "godfatherRelation": "Lien de parenté",
+            "godmotherLastName": "NOM DE LA MARRAINE EN MAJUSCULES",
+            "godmotherFirstName": "Prénoms de la marraine",
+            "godmotherAge": "Âge",
+            "godmotherOccupation": "Profession",
+            "godmotherResidence": "Domicile / paroisse (graphie exacte)",
+            "godmotherRelation": "Lien de parenté",
+            "witness1Name": "NOM DU TÉMOIN 1 EN MAJUSCULES",
+            "witness1FirstName": "Prénoms du témoin 1",
+            "witness1Age": "Âge",
+            "witness1Occupation": "Profession",
+            "witness1Residence": "Domicile / paroisse (graphie exacte)",
+            "witness1Relation": "Lien / qualité",
+            "witness2Name": "NOM DU TÉMOIN 2 EN MAJUSCULES",
+            "witness2FirstName": "Prénoms du témoin 2",
+            "witness2Age": "Âge",
+            "witness2Occupation": "Profession",
+            "witness2Residence": "Domicile / paroisse (graphie exacte)",
+            "witness2Relation": "Lien / qualité",
+            "witness3Name": "NOM DU TÉMOIN 3 EN MAJUSCULES",
+            "witness3FirstName": "Prénoms du témoin 3",
+            "witness3Age": "Âge",
+            "witness3Occupation": "Profession",
+            "witness3Residence": "Domicile / paroisse (graphie exacte)",
+            "witness3Relation": "Lien / qualité",
+            "witness4Name": "NOM DU TÉMOIN 4 EN MAJUSCULES",
+            "witness4FirstName": "Prénoms du témoin 4",
+            "witness4Age": "Âge",
+            "witness4Occupation": "Profession",
+            "witness4Residence": "Domicile / paroisse (graphie exacte)",
+            "witness4Relation": "Lien / qualité"
+          },
+          "signatures": {
+            "sigPrimary": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigSecondary": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigGodfather": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigGodmother": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigOfficial": "Oui (signé) | Non signé | \"\"",
+            "sigWitness1": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigWitness2": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigWitness3": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigWitness4": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "unableToSign": "Personnes déclarant ne savoir signer ou motif"
+          },
+          "mentionsMarginales": {
+            "marginalMarriageDate": "Date mariage en marge (JJ/MM/AAAA)",
+            "marginalMarriagePlace": "Commune mariage en marge (graphie exacte)",
+            "marginalMarriageSpouse": "Prénoms NOM du conjoint en marge",
+            "marginalPacsDate": "Date PACS en marge (JJ/MM/AAAA)",
+            "marginalPacsPlace": "Lieu / autorité PACS",
+            "marginalPacsPartner": "Prénoms NOM du partenaire PACS",
+            "marginalDivorceDate": "Date divorce en marge (JJ/MM/AAAA)",
+            "marginalDivorcePlace": "Tribunal / notaire",
+            "marginalDivorceType": "Nature divorce / séparation",
+            "marginalDeathDate": "Date décès en marge (JJ/MM/AAAA)",
+            "marginalDeathPlace": "Commune décès en marge (graphie exacte)",
+            "marginalOther": "Autre mention marginale (reconnaissance, légitimation, rectification)"
+          },
+          "autresPersonnesFAN": [
+            {
+              "role": "Membre du foyer (recensement) / Sage-femme / Ancien conjoint / Tuteur / Voisin cité (omettre si aucun)",
+              "firstName": "Prénoms",
+              "lastName": "NOM EN MAJUSCULES",
+              "occupation": "Profession",
+              "residence": "Domicile / lieu-dit (graphie exacte)"
+            }
+          ],
+          "champsIncertains": [],
+          "gpsVerdict": "Verdict GPS concis en 2 phrases max : qualification (originale/primaire/directe), cohérence et lisibilité."
         }
       }
     ]
@@ -20853,25 +22453,40 @@ function markEnquetePillPromptCopied(key) {
   }
 }
 
+function downloadEnquetePillPrompt(event, key) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const ta = document.getElementById(`enquete-pill-ai-prompt-${key}`);
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  const text = ta ? ta.value : (p && typeof buildEnquetePerfectAiPrompt === 'function' ? buildEnquetePerfectAiPrompt(p, key, getEnqueteWorkingEvent(p, key)) : '');
+  if (!text) return;
+  const safeName = p ? `${(p.lastName || '').replace(/[^a-zA-Z0-9_-]/g, '')}_${key}` : key;
+  downloadAiPromptTextFile(text, `Empreinte_Prompt_${safeName || 'Extraction'}.txt`);
+  markEnquetePillPromptCopied(key);
+  if (typeof showToast === 'function') {
+    showToast('Fichier prompt (.txt) téléchargé · Joignez-le avec le scan dans Google IA');
+  }
+}
+
 async function openEnqueteInGoogleAiMode(event, key) {
   if (event && event.stopPropagation) event.stopPropagation();
   const ta = document.getElementById(`enquete-pill-ai-prompt-${key}`);
-  if (ta) {
-    const text = ta.value;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        ta.focus();
-        ta.select();
-        document.execCommand('copy');
-      }
-    } catch (e) {}
+  const fullText = ta ? ta.value : '';
+  const p = (db.people || []).find(x => x.id === selectedSearchPersonId);
+  const safeName = p ? `${(p.lastName || '').replace(/[^a-zA-Z0-9_-]/g, '')}_${key}` : key;
+  const fileName = `Empreinte_Prompt_${safeName || 'Extraction'}.txt`;
+  if (fullText) {
+    downloadAiPromptTextFile(fullText, fileName);
   }
+  const shortInstruction = `Applique intégralement toutes les règles du fichier prompt joint (${fileName}) à l'acte scanné joint, sans aucune hallucination, et renvoie uniquement le bloc JSON final valide.`;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(shortInstruction);
+    }
+  } catch (e) {}
   markEnquetePillPromptCopied(key);
   window.open('https://www.google.com/search?udm=50', '_blank', 'noopener');
   if (typeof showToast === 'function') {
-    showToast('Prompt copié · Collez (Ctrl+V) et glissez le document dans Google IA');
+    showToast(`Prompt téléchargé (${fileName}) & instruction courte copiée · Glissez le .txt + le scan dans Google IA`);
   }
   pasteEnqueteAiAndGoNext(null, key);
 }
@@ -20955,17 +22570,66 @@ function pasteEnqueteAiAndGoNext(event, key) {
   });
 }
 
+function repairAiJsonString(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  let s = raw.trim();
+  // Retirer les textes parasites insérés lorsque Google IA coupe un bloc de code en deux
+  s = s.replace(/```(?:json)?/gi, '');
+  s = s.replace(/Utilisez le code avec précaution\.?/gi, '');
+  s = s.replace(/Use code with caution\.?/gi, '');
+  s = s.trim();
+
+  // Retirer éventuels guillemets externes englobant tout le bloc collé
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    const inner = s.slice(1, -1).trim();
+    if (inner.startsWith('{') || inner.startsWith('[')) {
+      s = inner;
+    }
+  }
+
+  // Extraire le bloc JSON principal ({...} ou [...])
+  const firstObj = s.indexOf('{');
+  const lastObj = s.lastIndexOf('}');
+  const firstArr = s.indexOf('[');
+  const lastArr = s.lastIndexOf(']');
+  if (firstArr !== -1 && (firstObj === -1 || firstArr < firstObj)) {
+    s = lastArr > firstArr ? s.slice(firstArr, lastArr + 1) : s.slice(firstArr);
+  } else if (firstObj !== -1) {
+    s = lastObj > firstObj ? s.slice(firstObj, lastObj + 1) : s.slice(firstObj);
+  }
+
+  // Réparer les clés sans valeur produites par Google IA (ex: "subjectLastName":, ou "key": })
+  s = s.replace(/("(?:\\.|[^"\\])*"\s*:)\s*(?=[,}\]])/g, '$1 null');
+  // Réparer les virgules finales superflues avant } ou ]
+  s = s.replace(/,\s*([}\]])/g, '$1');
+
+  // Auto-fermeture de sécurité si Google IA a tronqué la toute fin du JSON
+  let openBraces = 0, openBrackets = 0, inStr = false, esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (esc) { esc = false; continue; }
+    if (ch === '\\') { esc = true; continue; }
+    if (ch === '"') { inStr = !inStr; continue; }
+    if (!inStr) {
+      if (ch === '{') openBraces++;
+      else if (ch === '}') openBraces = Math.max(0, openBraces - 1);
+      else if (ch === '[') openBrackets++;
+      else if (ch === ']') openBrackets = Math.max(0, openBrackets - 1);
+    }
+  }
+  if (inStr) s += '"';
+  s = s.replace(/,\s*$/, '');
+  while (openBrackets > 0) { s += ']'; openBrackets--; }
+  while (openBraces > 0) { s += '}'; openBraces--; }
+  return s;
+}
+
 function parseEnqueteAiJsonRaw(raw) {
   if (!raw || typeof raw !== 'string') return null;
   try {
-    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const candidate = fenced ? fenced[1].trim() : raw.trim();
-    const firstBrace = candidate.indexOf('{');
-    const lastBrace = candidate.lastIndexOf('}');
-    const jsonStr = (firstBrace !== -1 && lastBrace > firstBrace)
-      ? candidate.slice(firstBrace, lastBrace + 1)
-      : candidate;
-    const parsed = JSON.parse(jsonStr);
+    const repaired = repairAiJsonString(raw);
+    if (!repaired) return null;
+    const parsed = JSON.parse(repaired);
     return (parsed && typeof parsed === 'object') ? parsed : null;
   } catch (e) {
     return null;
@@ -21409,6 +23073,8 @@ function confirmEnqueteAiSelection(event, key) {
       signatures: mergeObj(ce.signatures, updatedParsed.signatures),
       mentionsMarginales: mergeObj(ce.mentionsMarginales, updatedParsed.mentionsMarginales),
       autresPersonnesFAN: Array.isArray(ce.autresPersonnesFAN) ? ce.autresPersonnesFAN : (Array.isArray(updatedParsed.autresPersonnesFAN) ? updatedParsed.autresPersonnesFAN : []),
+      champsIncertains: Array.isArray(ce.champsIncertains) ? ce.champsIncertains : (Array.isArray(updatedParsed.champsIncertains) ? updatedParsed.champsIncertains : []),
+      zonesSurlignage: (ce.zonesSurlignage && typeof ce.zonesSurlignage === 'object') ? ce.zonesSurlignage : (updatedParsed.zonesSurlignage || {}),
       gpsVerdict: ce.gpsVerdict || updatedParsed.gpsVerdict || ''
     };
   } else if (review.selectedIndex !== review.aiTargetIndex && chosenAct) {
@@ -21454,22 +23120,17 @@ async function copyEnqueteAiPrompt(event, key) {
 function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   if (!p || !raw) return 0;
 
-  let parsed = null;
-  try {
-    const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const candidate = fenced ? fenced[1].trim() : raw;
-    const firstBrace = candidate.indexOf('{');
-    const lastBrace = candidate.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
-    } else {
-      parsed = JSON.parse(candidate);
+  let parsed = (typeof parseEnqueteAiJsonRaw === 'function') ? parseEnqueteAiJsonRaw(raw) : null;
+  if (!parsed) {
+    try {
+      const repaired = (typeof repairAiJsonString === 'function') ? repairAiJsonString(raw) : raw;
+      parsed = JSON.parse(repaired);
+    } catch (err) {
+      if (!silentOnError) {
+        showToast("Format JSON non reconnu — vérifiez que la réponse de l'IA est complète");
+      }
+      return 0;
     }
-  } catch (err) {
-    if (!silentOnError) {
-      showToast("Format JSON non reconnu — vérifiez que la réponse de l'IA est complète");
-    }
-    return 0;
   }
 
   if (!parsed || typeof parsed !== 'object') {
@@ -21521,13 +23182,27 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   // 1. Inventaire des actes du document (distinction tous les actes vs acte cible)
   if (parsed.inventaireActes && typeof parsed.inventaireActes === 'object') {
     draft.extraction.aiActInventory = parsed.inventaireActes;
+    // Si l'utilisateur colle directement le wrapper maître sans extraction au premier niveau, déballer l'ACTE_CIBLE
+    if (!parsed.archive && !parsed.actePrincipal && Array.isArray(parsed.inventaireActes.listeTousLesActes) && parsed.inventaireActes.listeTousLesActes.length > 0) {
+      const targetEntry = parsed.inventaireActes.listeTousLesActes.find(a => a && a.statut === 'ACTE_CIBLE' && a.extraction)
+        || parsed.inventaireActes.listeTousLesActes.find(a => a && a.extraction)
+        || parsed.inventaireActes.listeTousLesActes[0];
+      if (targetEntry && targetEntry.extraction && typeof targetEntry.extraction === 'object') {
+        parsed = Object.assign({ inventaireActes: parsed.inventaireActes }, targetEntry.extraction);
+      }
+    }
   }
 
   // 2. Archive & Transcription
   const arch = parsed.archive || parsed;
   if (arch && typeof arch === 'object') {
     setExt('supportType', arch.supportType);
-    const actDateClean = cleanAiVal(arch.actDate || parsed.actDate || parsed.declarationDate);
+    setExt('actDateRepublican', arch.actDateRepublican || parsed.actDateRepublican);
+    setExt('actContinuation', arch.actContinuation || parsed.actContinuation);
+    let actDateClean = cleanAiVal(arch.actDate || parsed.actDate || parsed.declarationDate);
+    if (!actDateClean && draft.extraction.actDateRepublican && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+      actDateClean = convertRepublicanDateTextToJJMMAAAA(draft.extraction.actDateRepublican);
+    }
     if (actDateClean) {
       const parsedActDate = parseEnqueteDateInput(actDateClean);
       setExt('actDate', parsedActDate.storedDate || actDateClean);
@@ -21545,14 +23220,14 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   // 3. Acte principal (date, lieu + champs spécifiques)
   const main = parsed.actePrincipal || parsed;
   if (main && typeof main === 'object') {
-    const dateClean = cleanAiVal(main.date);
+    const dateClean = cleanAiVal(main.date) || draft.extraction.actDate || '';
     if (dateClean) {
       const parsedDate = parseEnqueteDateInput(dateClean);
       draft.date = parsedDate.storedDate;
       draft.year = parsedDate.year;
       filledCount++;
     }
-    const placeClean = cleanAiVal(main.place || main.lieu);
+    const placeClean = cleanAiVal(main.place || main.lieu || main.communeArrondissement || main.exactAddress);
     if (placeClean) {
       draft.place = placeClean;
       filledCount++;
@@ -21674,8 +23349,10 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
     };
 
     const pushFanIfNew = (role, firstName, lastName, occupation, relation) => {
-      const fn = String(firstName || '').trim();
-      const ln = String(lastName || '').trim();
+      const rawFn = String(firstName || '').trim();
+      const rawLn = String(lastName || '').trim();
+      const fn = rawFn ? ((typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(rawFn) : rawFn) : '';
+      const ln = rawLn ? rawLn.toLocaleUpperCase('fr-FR') : '';
       if (!fn && !ln) return;
       const exists = draft.fanMembers.some(m =>
         String(m.lastName || '').toLowerCase() === ln.toLowerCase() &&
@@ -21737,6 +23414,47 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   if (marg && typeof marg === 'object') {
     Object.keys(marg).forEach(k => setExt(k, marg[k]));
   }
+
+  // 6b. Garde-fou anti-hallucination : un ÂGE ne constitue JAMAIS une date de naissance
+  const transcriptionNorm = String(draft.extraction.transcription || '').toLowerCase();
+  const actYearMatch = String(draft.year || draft.extraction.actDate || draft.date || '').match(/\b(1[5-9]\d{2}|20\d{2})\b/);
+  const actYearNum = actYearMatch ? parseInt(actYearMatch[1], 10) : null;
+  const ageBirthPairs = [
+    ['fatherAge', 'fatherBirthDate'],
+    ['motherAge', 'motherBirthDate'],
+    ['brideFatherAge', 'brideFatherBirthDate'],
+    ['brideMotherAge', 'brideMotherBirthDate'],
+    ['groomAge', 'groomBirthDate'],
+    ['brideAge', 'brideBirthDate'],
+    ['ageAtDeath', 'deceasedBirthDate'],
+    ['subjectAge', 'subjectBirthDate']
+  ];
+  ageBirthPairs.forEach(([ageKey, birthKey]) => {
+    const rawBirth = String(draft.extraction[birthKey] || '').trim();
+    if (!rawBirth) return;
+    // Supprimer toute date approximative/calculée ("vers 1810", "ca. 1810", "env. 1810")
+    if (/\b(vers|env\.?|environ|ca\.?|circa|calcul|estim|~)\b/i.test(rawBirth)) {
+      delete draft.extraction[birthKey];
+      return;
+    }
+    const rawAge = String(draft.extraction[ageKey] || '').trim();
+    const ageMatch = rawAge.match(/\b(\d{1,3})\b/);
+    const birthYearMatch = rawBirth.match(/\b(1[5-9]\d{2}|20\d{2})\b/);
+    if (ageMatch && birthYearMatch && actYearNum) {
+      const ageNum = parseInt(ageMatch[1], 10);
+      const bYear = parseInt(birthYearMatch[1], 10);
+      const isBareYear = /^\d{4}$/.test(rawBirth);
+      const isJan1Synthetic = /^01\/01\/\d{4}$/.test(rawBirth);
+      const matchesAgeSubtraction = Math.abs((actYearNum - bYear) - ageNum) <= 1;
+      if (matchesAgeSubtraction && (isBareYear || isJan1Synthetic)) {
+        const yearMentioned = transcriptionNorm && transcriptionNorm.includes(String(bYear));
+        const jan1Mentioned = transcriptionNorm && /(01\/01|1er\s+janvier|premier\s+janvier)/i.test(transcriptionNorm);
+        if (!transcriptionNorm || !yearMentioned || (isJan1Synthetic && !jan1Mentioned)) {
+          delete draft.extraction[birthKey];
+        }
+      }
+    }
+  });
 
   // 7. Champs incertains, zones de surlignage & Verdict GPS
   const rawUncertain = Array.isArray(parsed.champsIncertains)
@@ -21871,12 +23589,6 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const ext = (ev && ev.extraction) ? ev.extraction : {};
     activePhotoUncertainSet = getEnqueteUncertainFieldsSet(ev);
     const hasUncertainKeys = (keysList) => !!(activePhotoUncertainSet && keysList.some(k => activePhotoUncertainSet.has(k)));
-    const placeCompleteBtnHtml = `
-      <button type="button" onclick="autocompleteEnquetePlace(event, '${key}')" title="Compléter automatiquement le code postal, le département, la région et l'arrondissement via la base officielle française" class="enquete-place-complete-btn">
-        <i data-lucide="map-pin" class="w-3.5 h-3.5 stroke-[2.1]"></i>
-        <span>Compléter le lieu</span>
-      </button>
-    `;
     const actYear = ev ? (ev.year || parseEnqueteDateInput(ev.date).year) : null;
     const periodKey = detectActHistoricalPeriod(key, actYear);
     const refAct = HISTORICAL_ACT_REFERENTIAL[key] || HISTORICAL_ACT_REFERENTIAL.birth;
@@ -21948,10 +23660,12 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           ${renderPhotoFieldInput(key, 'Date de naissance', '__date', dateDisplay)}
           ${renderPhotoFieldInput(key, 'Heure de naissance', 'eventTime', birthTimeFormatted)}
           ${renderPhotoFieldInput(key, 'Date du baptême', 'baptismDate', ext.baptismDate)}
-          ${renderPhotoFieldInput(key, 'Commune / Paroisse / Seigneurie', '__place', placeVal)}
-          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
+          ${renderPhotoFieldInput(key, 'Commune / Paroisse (graphie de l\'acte)', '__place', placeVal)}
+          ${renderPhotoFieldInput(key, 'Commune actuelle (si différente)', 'communeModern', ext.communeModern)}
+          ${renderPhotoFieldInput(key, 'Code postal (La Poste)', 'communePostalCode', ext.communePostalCode, 'Ex : 91220')}
+          ${renderPhotoFieldInput(key, 'Code INSEE (COG)', 'communeInseeCode', ext.communeInseeCode, 'Ex : 91103')}
+          ${renderPhotoFieldInput(key, 'Arrondissement / Département', 'communeArrondissement', ext.communeArrondissement)}
           ${renderPhotoFieldInput(key, 'Adresse exacte', 'exactAddress', ext.exactAddress)}
-          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
           ${renderPhotoFieldInput(key, 'Filiation / Statut', 'filiationStatus', ext.filiationStatus, '', FILIATION_INFO_BADGE_HTML)}
           ${renderPhotoFieldInput(key, 'Statut fiscal / social', 'socialStatus', ext.socialStatus)}
         </div>
@@ -22016,10 +23730,12 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 items-end">
             ${renderPhotoFieldInput(key, 'Date du mariage', '__date', dateDisplay)}
             ${renderPhotoFieldInput(key, 'Heure de célébration', 'eventTime', ext.eventTime)}
-            ${renderPhotoFieldInput(key, 'Commune / Paroisse de célébration', '__place', placeVal)}
-            ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
+            ${renderPhotoFieldInput(key, 'Commune / Paroisse (graphie de l\'acte)', '__place', placeVal)}
+            ${renderPhotoFieldInput(key, 'Commune actuelle (si différente)', 'communeModern', ext.communeModern)}
+            ${renderPhotoFieldInput(key, 'Code postal (La Poste)', 'communePostalCode', ext.communePostalCode, 'Ex : 91220')}
+            ${renderPhotoFieldInput(key, 'Code INSEE (COG)', 'communeInseeCode', ext.communeInseeCode, 'Ex : 91103')}
+            ${renderPhotoFieldInput(key, 'Arrondissement / Département', 'communeArrondissement', ext.communeArrondissement)}
           </div>
-          <div class="flex items-center justify-end">${placeCompleteBtnHtml}</div>
           <div class="enquete-photo-sub-group pt-1">
             ${renderPhotoSubSection('groom', groomLbl ? `Époux · ${groomLbl}` : 'Époux / Conjoint 1', groomSubHtml, '', groomUncertain, !!(ext.groomLastName || ext.groomFirstName))}
             ${renderPhotoSubSection('bride', brideLbl ? `Épouse · ${brideLbl}` : 'Épouse / Conjoint 2', brideSubHtml, '', brideUncertain, !!(ext.brideLastName || ext.brideFirstName))}
@@ -22045,12 +23761,17 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           ${renderPhotoFieldInput(key, 'Nom du défunt', 'subjectLastName', ext.subjectLastName || '')}
           ${renderPhotoFieldInput(key, 'Prénoms du défunt', 'subjectFirstName', ext.subjectFirstName || '')}
+          ${renderPhotoFieldInput(key, 'Sexe', 'subjectGender', ext.subjectGender || '')}
           ${renderPhotoFieldInput(key, 'Date du décès', '__date', dateDisplay)}
           ${renderPhotoFieldInput(key, 'Heure du décès', 'eventTime', ext.eventTime)}
-          ${renderPhotoFieldInput(key, 'Commune / Paroisse du décès', '__place', placeVal)}
-          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
+          ${renderPhotoFieldInput(key, 'Commune / Paroisse (graphie de l\'acte)', '__place', placeVal)}
+          ${renderPhotoFieldInput(key, 'Commune actuelle (si différente)', 'communeModern', ext.communeModern)}
+          ${renderPhotoFieldInput(key, 'Code postal (La Poste)', 'communePostalCode', ext.communePostalCode, 'Ex : 91220')}
+          ${renderPhotoFieldInput(key, 'Code INSEE (COG)', 'communeInseeCode', ext.communeInseeCode, 'Ex : 91103')}
+          ${renderPhotoFieldInput(key, 'Arrondissement / Département', 'communeArrondissement', ext.communeArrondissement)}
           ${renderPhotoFieldInput(key, 'Adresse exacte du décès', 'exactAddress', ext.exactAddress)}
-          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
+          ${renderPhotoFieldInput(key, 'Cause / circonstances du décès', 'deathCause', ext.deathCause)}
+          ${renderPhotoFieldInput(key, 'Mort pour la France / Jugement', 'militaryDeathMention', ext.militaryDeathMention)}
           ${renderPhotoFieldInput(key, "Date d'inhumation / sépulture", 'burialDate', ext.burialDate)}
           ${renderPhotoFieldInput(key, "Lieu d'inhumation / cimetière", 'burialPlace', ext.burialPlace)}
           ${renderPhotoFieldInput(key, 'Âge au décès', 'ageAtDeath', ext.ageAtDeath)}
@@ -22068,19 +23789,71 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
         </div>
       `;
     } else {
+      const censusSubHtml = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Année du recensement', 'censusYear', ext.censusYear)}
+          ${renderPhotoFieldInput(key, 'N° de maison / rue', 'censusHouseNumber', ext.censusHouseNumber)}
+          ${renderPhotoFieldInput(key, 'N° de ménage / individu', 'censusHouseholdNumber', ext.censusHouseholdNumber)}
+          ${renderPhotoFieldInput(key, 'Chef de ménage', 'householdHeadName', ext.householdHeadName)}
+          ${renderPhotoFieldInput(key, 'Lien au chef de ménage', 'relationToHouseholdHead', ext.relationToHouseholdHead)}
+          ${renderPhotoFieldInput(key, 'Employeur / Patron', 'employerName', ext.employerName)}
+          ${renderPhotoFieldInput(key, 'Degré d\'instruction', 'educationLevel', ext.educationLevel)}
+        </div>
+      `;
+      const militarySubHtml = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Classe de recrutement', 'militaryClass', ext.militaryClass)}
+          ${renderPhotoFieldInput(key, 'N° matricule', 'militaryMatricule', ext.militaryMatricule)}
+          ${renderPhotoFieldInput(key, 'Bureau de recrutement', 'recruitmentOffice', ext.recruitmentOffice)}
+          ${renderPhotoFieldInput(key, 'Taille', 'militaryHeight', ext.militaryHeight)}
+          ${renderPhotoFieldInput(key, 'Cheveux & Yeux', 'militaryHairEyes', ext.militaryHairEyes)}
+          ${renderPhotoFieldInput(key, 'Signes particuliers', 'militaryDistinctiveMarks', ext.militaryDistinctiveMarks)}
+          ${renderPhotoFieldInput(key, 'Degré d\'instruction militaire', 'militaryInstructionLevel', ext.militaryInstructionLevel)}
+          ${renderPhotoFieldInput(key, 'Campagnes & Blessures', 'militaryCampaigns', ext.militaryCampaigns)}
+          ${renderPhotoFieldInput(key, 'Décorations / Citations', 'militaryDecorations', ext.militaryDecorations)}
+          ${renderPhotoFieldInput(key, 'Résidences successives', 'militaryResidences', ext.militaryResidences)}
+        </div>
+      `;
+      const notarySubHtml = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          ${renderPhotoFieldInput(key, 'Nature de l\'acte notarié', 'notaryActNature', ext.notaryActNature)}
+          ${renderPhotoFieldInput(key, 'Nom du notaire', 'notaryName', ext.notaryName)}
+          ${renderPhotoFieldInput(key, 'Étude / Résidence du notaire', 'notaryPlace', ext.notaryPlace)}
+          ${renderPhotoFieldInput(key, 'Date d\'enregistrement / insinuation', 'notaryRegistryDate', ext.notaryRegistryDate)}
+          ${renderPhotoFieldInput(key, 'Biens / Montants / Clauses', 'notaryAmountOrProperty', ext.notaryAmountOrProperty)}
+          ${renderPhotoFieldInput(key, 'Synthèse du document', 'documentSummary', ext.documentSummary)}
+        </div>
+      `;
+      const hasCensus = !!(ext.censusYear || ext.censusHouseNumber || ext.censusHouseholdNumber || ext.householdHeadName || ext.relationToHouseholdHead || ext.employerName || ext.educationLevel);
+      const hasMilitary = !!(ext.militaryClass || ext.militaryMatricule || ext.recruitmentOffice || ext.militaryHeight || ext.militaryCampaigns || ext.militaryDecorations || ext.militaryResidences);
+      const hasNotary = !!(ext.notaryActNature || ext.notaryName || ext.notaryPlace || ext.notaryRegistryDate || ext.notaryAmountOrProperty || ext.documentSummary);
       mainFieldsHtml = `
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          ${renderPhotoFieldInput(key, 'Nature du document', 'documentNature', ext.documentNature)}
-          ${renderPhotoFieldInput(key, 'Date du document', '__date', dateDisplay)}
-          ${renderPhotoFieldInput(key, 'Commune / Paroisse / Seigneurie', '__place', placeVal)}
-          ${renderPhotoFieldInput(key, 'Arrondissement communal', 'communeArrondissement', ext.communeArrondissement)}
-          ${renderPhotoFieldInput(key, 'Nom de la personne principale', 'subjectLastName', ext.subjectLastName || '')}
-          ${renderPhotoFieldInput(key, 'Prénoms de la personne principale', 'subjectFirstName', ext.subjectFirstName || '')}
-          ${renderPhotoFieldInput(key, 'Adresse exacte', 'exactAddress', ext.exactAddress)}
-          <div class="flex items-end pb-0.5">${placeCompleteBtnHtml}</div>
-          ${renderPhotoFieldInput(key, 'Profession', 'subjectOccupation', ext.subjectOccupation || '')}
-          ${renderPhotoFieldInput(key, 'Statut social ou fiscal', 'socialStatus', ext.socialStatus)}
-          ${renderPhotoFieldInput(key, 'Âge mentionné', 'subjectAge', ext.subjectAge)}
+        <div class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+            ${renderPhotoFieldInput(key, 'Nature du document', 'documentNature', ext.documentNature)}
+            ${renderPhotoFieldInput(key, 'Date du document', '__date', dateDisplay)}
+            ${renderPhotoFieldInput(key, 'Heure (si mentionnée)', 'eventTime', ext.eventTime)}
+            ${renderPhotoFieldInput(key, 'Commune / Paroisse (graphie de l\'acte)', '__place', placeVal)}
+            ${renderPhotoFieldInput(key, 'Commune actuelle (si différente)', 'communeModern', ext.communeModern)}
+            ${renderPhotoFieldInput(key, 'Code postal (La Poste)', 'communePostalCode', ext.communePostalCode, 'Ex : 91220')}
+            ${renderPhotoFieldInput(key, 'Code INSEE (COG)', 'communeInseeCode', ext.communeInseeCode, 'Ex : 91103')}
+            ${renderPhotoFieldInput(key, 'Arrondissement / Département', 'communeArrondissement', ext.communeArrondissement)}
+            ${renderPhotoFieldInput(key, 'Adresse exacte', 'exactAddress', ext.exactAddress)}
+            ${renderPhotoFieldInput(key, 'Nom de la personne principale', 'subjectLastName', ext.subjectLastName || '')}
+            ${renderPhotoFieldInput(key, 'Prénoms de la personne principale', 'subjectFirstName', ext.subjectFirstName || '')}
+            ${renderPhotoFieldInput(key, 'Sexe', 'subjectGender', ext.subjectGender || '')}
+            ${renderPhotoFieldInput(key, 'Date de naissance (si écrite)', 'subjectBirthDate', ext.subjectBirthDate)}
+            ${renderPhotoFieldInput(key, 'Lieu de naissance (si écrit)', 'subjectBirthPlace', ext.subjectBirthPlace)}
+            ${renderPhotoFieldInput(key, 'Âge mentionné', 'subjectAge', ext.subjectAge)}
+            ${renderPhotoFieldInput(key, 'Profession', 'subjectOccupation', ext.subjectOccupation || '')}
+            ${renderPhotoFieldInput(key, 'Nationalité', 'subjectNationality', ext.subjectNationality)}
+            ${renderPhotoFieldInput(key, 'Statut social ou fiscal', 'socialStatus', ext.socialStatus)}
+          </div>
+          <div class="enquete-photo-sub-group pt-1">
+            ${renderPhotoSubSection('census', 'Recensement de population', censusSubHtml, '', hasUncertainKeys(['censusYear', 'censusHouseNumber', 'censusHouseholdNumber', 'householdHeadName', 'relationToHouseholdHead']), hasCensus)}
+            ${renderPhotoSubSection('military', 'Fiche matricule & Militaire', militarySubHtml, '', hasUncertainKeys(['militaryClass', 'militaryMatricule', 'recruitmentOffice', 'militaryCampaigns']), hasMilitary)}
+            ${renderPhotoSubSection('notary', 'Acte notarié & Autres détails', notarySubHtml, '', hasUncertainKeys(['notaryActNature', 'notaryName', 'notaryPlace', 'notaryAmountOrProperty']), hasNotary)}
+          </div>
         </div>
       `;
     }
@@ -22331,12 +24104,14 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           ${renderPhotoFieldInput(key, 'Support archivistique', 'supportType', supportVal)}
           ${renderPhotoFieldInput(key, 'Cote', '__sources', coteVal)}
           ${renderPhotoFieldInput(key, "Date de rédaction de l'acte", 'actDate', ext.actDate)}
+          ${renderPhotoFieldInput(key, 'Date républicaine brute', 'actDateRepublican', ext.actDateRepublican, 'Ex : 12 Ventôse An VIII')}
           ${renderPhotoFieldInput(key, 'Folio / Vue', 'folioOrView', ext.folioOrView)}
           ${renderPhotoFieldInput(key, "N° d'acte", 'actNumber', ext.actNumber)}
+          ${renderPhotoFieldInput(key, 'Suite sur autre page / vue', 'actContinuation', ext.actContinuation)}
         </div>
         <div class="lg:col-span-5 space-y-2">
           <div>
-            <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1">Transcription intégrale extraite (acte cible uniquement)</label>
+            <label class="block text-[11px] font-medium text-[#86868B] dark:text-[#98989D] mb-1 px-5">Transcription intégrale extraite (acte cible uniquement)</label>
             <textarea rows="5" spellcheck="false" placeholder="Transcription intégrale de l'acte cible..." oninput="updatePhotoIndicationsField('${key}', 'transcription', this.value)" class="w-full px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.05] dark:border-white/[0.08] text-[12.5px] leading-relaxed text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B]/60 dark:placeholder-[#98989D]/55 focus:outline-none">${escapeEnqueteAttr(defaultTranscription)}</textarea>
           </div>
           <div id="enquete-transcription-hl-${key}" class="enquete-transcription-hl-box hidden" title="Surlignage interactif : cliquez sur un champ pour localiser ses mots dans la transcription"></div>
@@ -24077,7 +25852,8 @@ function classifyAnalysisOccupation(occStr) {
 }
 
 function buildAnalysisPedigree() {
-  const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+  const ds = getAnalysisSourceDataset();
+  const people = ds.people;
   const nodes = [];
 
   people.forEach((p, index) => {
@@ -24086,8 +25862,8 @@ function buildAnalysisPedigree() {
     const deathEv = events.find(e => /déc|deces|inhum|sépul|sepul/i.test(String(e.type || '')));
     const marriageEvs = events.filter(e => /mari|union|marr|pacs|contrat/i.test(String(e.type || '')));
 
-    const bInfo = parseAnalysisEventDate(birthEv, p.birthDate);
-    const dInfo = parseAnalysisEventDate(deathEv, p.deathDate);
+    const bInfo = parseAnalysisEventDate(birthEv, ds.mode === 'GEDCOM' ? p.birthDate : '');
+    const dInfo = parseAnalysisEventDate(deathEv, ds.mode === 'GEDCOM' ? p.deathDate : '');
 
     const sosa = (p.sosa != null && p.sosa !== '' && Number(p.sosa) > 0) ? Number(p.sosa) : null;
     const gen = sosa ? Math.floor(Math.log2(sosa)) + 1 : null;
@@ -24108,12 +25884,19 @@ function buildAnalysisPedigree() {
       cDay = bD.getDate();
     }
 
-    const lifespan = (bInfo.year && dInfo.year && dInfo.year >= bInfo.year && (dInfo.year - bInfo.year) <= 115)
-      ? (dInfo.year - bInfo.year)
-      : null;
+    let lifespan = null;
+    if (bInfo.year && dInfo.year && dInfo.year >= bInfo.year) {
+      let age = dInfo.year - bInfo.year;
+      if (bInfo.month !== null && dInfo.month !== null) {
+        if (dInfo.month < bInfo.month || (dInfo.month === bInfo.month && bInfo.day !== null && dInfo.day !== null && dInfo.day < bInfo.day)) {
+          age -= 1;
+        }
+      }
+      if (age >= 0 && age <= 115) lifespan = age;
+    }
 
-    const birthPlace = (birthEv && birthEv.place) ? String(birthEv.place).trim() : (p.birthPlace ? String(p.birthPlace).trim() : '');
-    const deathPlace = (deathEv && deathEv.place) ? String(deathEv.place).trim() : (p.deathPlace ? String(p.deathPlace).trim() : '');
+    const birthPlace = (birthEv && birthEv.place) ? String(birthEv.place).trim() : (ds.mode === 'GEDCOM' && p.birthPlace ? String(p.birthPlace).trim() : '');
+    const deathPlace = (deathEv && deathEv.place) ? String(deathEv.place).trim() : (ds.mode === 'GEDCOM' && p.deathPlace ? String(p.deathPlace).trim() : '');
     const primaryPlace = birthPlace || deathPlace || (events.find(e => e && e.place)?.place ? String(events.find(e => e && e.place).place).trim() : '');
 
     nodes.push({
@@ -24153,11 +25936,12 @@ function buildAnalysisPedigree() {
 }
 
 function computeTreeAnalytics() {
+  const ds = getAnalysisSourceDataset();
   const nodes = buildAnalysisPedigree();
   analysisPedigreeNodes = nodes;
   const byId = new Map(nodes.map(n => [n.id, n]));
   enrichAnalysisPlacesFromFamily(nodes, byId);
-  const sources = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources : [];
+  const sources = ds.sources;
 
   // 1. Lifespan stats
   const withLifespan = nodes.filter(n => n.lifespan !== null);
@@ -24286,7 +26070,8 @@ function computeTreeAnalytics() {
       let dCnt = 0, iCnt = 0, hCnt = 0;
       evs.forEach(ev => {
         const pr = String(ev.proof || '').toUpperCase();
-        if (pr === 'DIRECT' || pr === 'CONFIRMED') { sum += 100; dCnt++; directEv++; }
+        const isDirect = pr === 'DIRECT' || pr === 'CONFIRMED' || pr === 'PROVEN' || (typeof isEventGpsVerified === 'function' && isEventGpsVerified(ev));
+        if (isDirect) { sum += 100; dCnt++; directEv++; }
         else if (pr === 'INDIRECT' || pr === 'SECONDARY') { sum += 70; iCnt++; indirectEv++; }
         else { sum += 30; hCnt++; hypEv++; }
       });
@@ -24766,7 +26551,7 @@ function switchAnalysisSubView(subView, addToHistory = true, isGoingBack = false
   } else if (subView === 'territories-map') {
     if (typeof MapEngine !== 'undefined') {
       MapEngine.init('leaflet-map-container');
-      MapEngine.render(db.people || []);
+      MapEngine.render(getAnalysisSourceDataset().people);
       setTimeout(() => {
         if (MapEngine.mapInstance) MapEngine.mapInstance.invalidateSize();
       }, 460);
@@ -24944,11 +26729,10 @@ function updateTimelineYear(val) {
 }
 
 function computeAnalysisSessionStats(A) {
+  const ds = getAnalysisSourceDataset();
   const meta = (typeof getActiveTreeMeta === 'function') ? getActiveTreeMeta() : { id: 'default', name: 'Arbre principal' };
   const treeName = meta.name || 'Arbre principal';
-  const allInds = (typeof db !== 'undefined' && Array.isArray(db.people) && db.people.length)
-    ? db.people
-    : ((typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length) ? db.individuals : A.nodes);
+  const allInds = ds.people;
   const totalPeopleCount = allInds.length;
   const sosaCount = A.nodes.filter(n => n.sosa !== null).length;
   const collateralsCount = Math.max(0, totalPeopleCount - sosaCount);
@@ -24956,13 +26740,9 @@ function computeAnalysisSessionStats(A) {
   const sosa1Name = sosa1 ? `${sosa1.firstName || ''} ${sosa1.lastName || ''}`.trim() : 'Non défini';
 
   let totalEventsCount = 0;
-  if (typeof db !== 'undefined' && Array.isArray(db.events) && db.events.length) {
-    totalEventsCount = db.events.length;
-  } else {
-    allInds.forEach(p => { if (Array.isArray(p.events)) totalEventsCount += p.events.length; });
-  }
-  const totalSourcesCount = (typeof db !== 'undefined' && Array.isArray(db.sources)) ? db.sources.length : 0;
-  const totalEdgesCount = (typeof db !== 'undefined' && Array.isArray(db.edges)) ? db.edges.length : A.couples.length;
+  allInds.forEach(p => { if (Array.isArray(p.events)) totalEventsCount += p.events.length; });
+  const totalSourcesCount = ds.sources.length;
+  const totalEdgesCount = ds.edges.length || A.couples.length;
   const totalPlacesCount = A.placesAgg.size;
   const geocodedPlacesCount = Array.from(A.placesAgg.values()).filter(h => h.x !== null && h.y !== null).length;
   const notesCount = allInds.filter(p => (p.notes || p.bio || p.biography || '').trim().length > 0).length;
@@ -24990,8 +26770,8 @@ function computeAnalysisSessionStats(A) {
     : 'Session locale synchronisée';
 
   const treeCount = (typeof availableTrees !== 'undefined' && Array.isArray(availableTrees)) ? availableTrees.length : 1;
-  const femaleCount = allInds.filter(p => p.sex === 'F').length;
-  const maleCount = allInds.filter(p => p.sex === 'M').length;
+  const femaleCount = allInds.filter(p => (p.gender || p.sex) === 'F').length;
+  const maleCount = allInds.filter(p => (p.gender || p.sex) === 'M').length;
 
   const estBytes = totalPeopleCount * 220 + totalEventsCount * 95 + totalEdgesCount * 65 + totalSourcesCount * 140 + notesCount * 180;
   const estSizeLabel = estBytes >= 1048576
@@ -25134,11 +26914,12 @@ function renderAnalysisSessionCompositionFull() {
   const container = document.getElementById('sessionCompositionFullCards');
   if (!container) return;
 
+  const ds = getAnalysisSourceDataset();
   const A = computeTreeAnalytics();
   const S = computeAnalysisSessionStats(A);
-  const people = Array.isArray(db.people) ? db.people : [];
-  const edges = Array.isArray(db.edges) ? db.edges : [];
-  const sources = Array.isArray(db.sources) ? db.sources : [];
+  const people = ds.people;
+  const edges = ds.edges;
+  const sources = ds.sources;
   const missions = (typeof researchMissions !== 'undefined' && Array.isArray(researchMissions)) ? researchMissions : [];
   const staged = (typeof stagedRecords !== 'undefined' && Array.isArray(stagedRecords)) ? stagedRecords : [];
   const verdicts = (typeof proofVerdicts !== 'undefined' && Array.isArray(proofVerdicts)) ? proofVerdicts : [];
@@ -25160,23 +26941,29 @@ function renderAnalysisSessionCompositionFull() {
   let addrCount = 0, directProofs = 0, indirectProofs = 0, assoCount = 0;
 
   people.forEach(p => {
-    if (p.sex !== 'M' && p.sex !== 'F') unknownSex++;
+    const g = p.gender || p.sex || '';
+    if (g !== 'M' && g !== 'F') unknownSex++;
     if (p.nickname || p.nick || p.aka) nicknames++;
     if (p.title || p.titl || p.nobility) titles++;
     if (p.occupation || p.job || p.profession) occupations++;
     if (p.religion || p.reli) religions++;
     if (p.nationality || p.nati) nationalities++;
-    if (p.photo || p.avatar || (Array.isArray(p.media) && p.media.length > 0)) photos++;
-    if (p.birthDate || p.birthYear) birthDates++;
-    if (p.birthPlace) birthPlaces++;
-    if (p.deathDate || p.deathYear) deathDates++;
-    if (p.deathPlace) deathPlaces++;
+    if (p.photo || p.portrait || p.photoUrl || p.avatar || (Array.isArray(p.media) && p.media.length > 0)) photos++;
+    const pEvs = Array.isArray(p.events) ? p.events : [];
+    const bEv = pEvs.find(e => /naiss|bapt/i.test(String(e.type || '')));
+    const dEv = pEvs.find(e => /déc|deces|inhum|sépul|sepul/i.test(String(e.type || '')));
+    if (p.birthDate || p.birthYear || (bEv && (bEv.date || bEv.year))) birthDates++;
+    if (p.birthPlace || (bEv && bEv.place)) birthPlaces++;
+    if (p.deathDate || p.deathYear || (dEv && (dEv.date || dEv.year))) deathDates++;
+    if (p.deathPlace || (dEv && dEv.place)) deathPlaces++;
     if (p.address || p.addr) addrCount++;
   });
 
   allEvents.forEach(({ ev }) => {
-    if (ev.proof === 'direct') directProofs++;
-    else if (ev.proof === 'indirect' || ev.proof === 'negative') indirectProofs++;
+    const pr = String(ev.proof || '').toUpperCase();
+    const isDirect = pr === 'DIRECT' || pr === 'CONFIRMED' || pr === 'PROVEN' || (typeof isEventGpsVerified === 'function' && isEventGpsVerified(ev));
+    if (isDirect) directProofs++;
+    else if (pr === 'INDIRECT' || pr === 'SECONDARY' || pr === 'NEGATIVE') indirectProofs++;
     if (ev.address || ev.addr) addrCount++;
     if (Array.isArray(ev.witnesses) && ev.witnesses.length > 0) assoCount += ev.witnesses.length;
 
@@ -25195,8 +26982,14 @@ function renderAnalysisSessionCompositionFull() {
     else evOther++;
   });
 
-  const parentChildEdges = edges.filter(e => e.type === 'parent' || e.type === 'child' || e.relation === 'parent' || (!e.type && e.from && e.to)).length;
-  const spouseEdges = edges.filter(e => e.type === 'spouse' || e.type === 'partner' || e.type === 'marriage' || e.relation === 'spouse').length;
+  const parentChildEdges = edges.filter(e => {
+    const rt = String(e.relationType || e.relation_type || e.type || e.relation || '').toUpperCase();
+    return rt === 'PARENT_CHILD' || rt === 'PARENT' || rt === 'CHILD' || (!rt && e.from && e.to);
+  }).length;
+  const spouseEdges = edges.filter(e => {
+    const rt = String(e.relationType || e.relation_type || e.type || e.relation || '').toUpperCase();
+    return rt === 'SPOUSE' || rt === 'PARTNER' || rt === 'MARRIAGE';
+  }).length;
   const ungeoPlaces = Math.max(0, S.totalPlacesCount - S.geocodedPlacesCount);
   const reposCount = new Set(sources.map(s => (s.repository || s.archive || s.depot || '').trim()).filter(Boolean)).size;
 
@@ -27046,14 +28839,15 @@ function setTimelineStreamMode(mode) {
 window.setTimelineStreamMode = setTimelineStreamMode;
 
 function computeTimelineStreamData(A, mode = 'gen', stepYears = 4) {
+  const curYear = new Date().getFullYear();
   const dated = A.nodes.filter(n => n.sosa !== null && (n.birthYear || n.deathYear));
   if (!dated.length) {
-    return { years: [], series: [], totals: [], rawTotals: [], peakIdx: 0, peakYear: null, peakTotal: 0, maxSmoothTotal: 1, datedCount: 0, minYear: 1600, maxYear: 2026 };
+    return { years: [], series: [], totals: [], rawTotals: [], peakIdx: 0, peakYear: null, peakTotal: 0, maxSmoothTotal: 1, datedCount: 0, minYear: 1600, maxYear: curYear };
   }
 
   const intervals = dated.map(n => {
     const b = n.birthYear || (n.deathYear - 65);
-    const d = n.deathYear || (b < 1920 ? Math.min(2026, b + 72) : 2026);
+    const d = n.deathYear || (b < 1920 ? Math.min(curYear, b + 72) : curYear);
     const g = n.gen || 1;
     const genGroup = g <= 4 ? 'g1_4' : g <= 7 ? 'g5_7' : g <= 10 ? 'g8_10' : 'g11p';
     return { b, d, gen: g, genGroup, branch: n.branch || 'root' };
@@ -27061,7 +28855,7 @@ function computeTimelineStreamData(A, mode = 'gen', stepYears = 4) {
 
   const minB = Math.min(...intervals.map(x => x.b));
   const minYear = Math.floor(minB / 100) * 100;
-  const maxYear = 2026;
+  const maxYear = curYear;
   const years = [];
   for (let yr = minYear; yr <= maxYear; yr += stepYears) years.push(yr);
   if (years[years.length - 1] !== maxYear) years.push(maxYear);
@@ -28340,17 +30134,11 @@ function computeCompletenessStatsForList(list, allEventsByPerson, denominatorOve
 }
 
 function computeCompletenessRingStats(A) {
-  const allPersons = (typeof db !== 'undefined' && Array.isArray(db.individuals) && db.individuals.length)
-    ? db.individuals
-    : A.nodes;
+  const allPersons = A.nodes;
   const allEventsByPerson = new Map();
-  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
-    db.events.forEach(ev => {
-      if (!ev || !ev.person_id) return;
-      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
-      allEventsByPerson.get(ev.person_id).push(ev);
-    });
-  }
+  A.nodes.forEach(n => {
+    if (Array.isArray(n.events)) allEventsByPerson.set(n.id, n.events);
+  });
   return computeCompletenessStatsForList(allPersons, allEventsByPerson, null);
 }
 
@@ -28375,13 +30163,9 @@ function renderMiniThreeRingsSvg(idPct, dtPct, plPct) {
 function renderAnalysisCompleteness() {
   const A = computeTreeAnalytics();
   const allEventsByPerson = new Map();
-  if (typeof db !== 'undefined' && Array.isArray(db.events)) {
-    db.events.forEach(ev => {
-      if (!ev || !ev.person_id) return;
-      if (!allEventsByPerson.has(ev.person_id)) allEventsByPerson.set(ev.person_id, []);
-      allEventsByPerson.get(ev.person_id).push(ev);
-    });
-  }
+  A.nodes.forEach(n => {
+    if (Array.isArray(n.events)) allEventsByPerson.set(n.id, n.events);
+  });
 
   const globalStats = computeCompletenessRingStats(A);
 
@@ -28613,20 +30397,23 @@ function renderAnalysisCompleteness() {
   if (implexeCard) {
     const sosa1 = A.nodes.find(n => n.sosa === 1);
     const parentByChild = new Map();
-    if (typeof db !== 'undefined' && Array.isArray(db.edges)) {
-      db.edges.forEach(e => {
-        if (e.relation_type === 'PARENT_CHILD' && e.source_person_id && e.target_person_id) {
-          if (!parentByChild.has(e.target_person_id)) parentByChild.set(e.target_person_id, []);
-          const arr = parentByChild.get(e.target_person_id);
-          if (!arr.includes(e.source_person_id)) arr.push(e.source_person_id);
-        }
-      });
-    } else {
-      A.nodes.forEach(n => {
-        const ps = [n.fatherId, n.motherId].filter(Boolean);
-        if (ps.length) parentByChild.set(n.id, ps);
-      });
-    }
+    const pushParent = (childId, parentId) => {
+      if (!childId || !parentId || !A.byId.has(childId) || !A.byId.has(parentId)) return;
+      if (!parentByChild.has(childId)) parentByChild.set(childId, []);
+      const arr = parentByChild.get(childId);
+      if (!arr.includes(parentId)) arr.push(parentId);
+    };
+    A.nodes.forEach(n => {
+      if (n.fatherId) pushParent(n.id, n.fatherId);
+      if (n.motherId) pushParent(n.id, n.motherId);
+    });
+    const dsEdges = getAnalysisSourceDataset().edges;
+    dsEdges.forEach(e => {
+      const rt = String(e.relationType || e.relation_type || '').toUpperCase();
+      const srcId = e.sourcePersonId || e.source_person_id;
+      const dstId = e.targetPersonId || e.target_person_id;
+      if (rt === 'PARENT_CHILD' && srcId && dstId) pushParent(dstId, srcId);
+    });
 
     const occByPerson = new Map();
     let totalPositions = 0;
@@ -29958,7 +31745,7 @@ function setLitFilter(mode, btn) {
 function classifyPersonLiteracy(n) {
   const txtParts = [n.raw?.notes || ''];
   (n.events || []).forEach(ev => {
-    txtParts.push(ev.notes || '', ev.transcription || '', JSON.stringify(ev.ext || ''));
+    txtParts.push(ev.notes || '', ev.transcription || '', JSON.stringify(ev.extraction || ev.ext || ''));
   });
   const txt = normAnalysisStr(txtParts.join(' '));
   if (/ne sav|ne sait signer|ne signe|illettr|marque d'une croix/.test(txt)) return 'unsigned';
@@ -30834,7 +32621,8 @@ function renderAnalysisLineages() {
         if (!p1 || !p2) return;
         if (normAnalysisStr(p1) === normAnalysisStr(p2)) { same++; return; }
         const c1 = resolveAnalysisPlace(p1), c2 = resolveAnalysisPlace(p2);
-        if (c1 && c2 && analysisHaversineKm(c1.lat, c1.lon, c2.lat, c2.lon) <= 15) near++;
+        if (!c1 || !c2) return;
+        if (analysisHaversineKm(c1.lat, c1.lon, c2.lat, c2.lon) <= 15) near++;
         else far++;
       });
     });
@@ -30876,12 +32664,14 @@ function renderAnalysisDemo() {
   const seenSpousePairs = new Set();
   A.nodes.forEach(n => {
     n.spouseIds.forEach(sid => {
+      if (!A.byId.has(sid)) return;
       const k = [n.id, sid].sort().join('|');
       if (!seenSpousePairs.has(k)) { seenSpousePairs.add(k); totalSpousePairs++; }
     });
+    const pairSig = [n.id, ...n.spouseIds.filter(sid => A.byId.has(sid))].sort().join(',');
     n.marriages.forEach(m => {
       if (typeof m.month !== 'number') return;
-      const key = `${m.year || '?'}-${m.month}-${m.place || ''}-${n.spouseIds.join(',') || n.id}`;
+      const key = `${m.year || '?'}-${m.month}-${normAnalysisStr(m.place || '')}-${pairSig}`;
       if (seenMarriages.has(key)) return;
       seenMarriages.add(key);
       mCounts[m.month]++;
@@ -31602,8 +33392,9 @@ function buildPaletteGridDom() {
   const grid = document.getElementById('palette-trombinoscope-grid');
   if (!grid) return 0;
 
-  const rawPeople = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
-  const sig = rawPeople.map(p => `${p.id}:${p.sosa || ''}:${p.portrait || p.photo || p.photoUrl || p.avatar || ''}`).join('|');
+  const ds = getAnalysisSourceDataset();
+  const rawPeople = ds.people;
+  const sig = `${ds.mode}::` + rawPeople.map(p => `${p.id}:${p.sosa || ''}:${p.portrait || p.photo || p.photoUrl || p.avatar || ''}`).join('|');
 
   if (sig === paletteBuiltSignature && grid.children.length > 0) {
     currentPaletteCount = rawPeople.length;
@@ -31787,7 +33578,7 @@ function renderAnalysisTerritoriesPlaces(filterQuery = '') {
   const placesMap = new Map();
   let totalLocalizedEvents = 0;
 
-  (db.people || []).forEach(p => {
+  getAnalysisSourceDataset().people.forEach(p => {
     (p.events || []).forEach(ev => {
       if (!ev.place || !String(ev.place).trim()) return;
       const name = String(ev.place).trim();
@@ -32407,9 +34198,8 @@ function renderAnalysisHighlights() {
 }
 
 function renderAnalysisView() {
-  if (analysisPedigreeNodes.length === 0) {
-    analysisPedigreeNodes = buildAnalysisPedigree();
-  }
+  if (typeof syncAnalysisSourceSettingsUI === 'function') syncAnalysisSourceSettingsUI();
+  analysisPedigreeNodes = buildAnalysisPedigree();
   initAnalysisAutoSnapScroll();
   initAnalysisPushGestures();
   switchAnalysisSubView(analysisSubView || 'overview', false);
@@ -32454,34 +34244,6 @@ window.renderAnalysisParenthood = renderAnalysisParenthood;
 window.renderAnalysisPalette = renderAnalysisPalette;
 window.renderAnalysisHighlights = renderAnalysisHighlights;
 window.triggerPaletteWaterDrop = triggerPaletteWaterDrop;
-
-// Desktop Split-Fiche : clic sur une zone vide (Fiche ou panneau Extraction/Détail) ferme le panneau droit
-document.addEventListener('click', (event) => {
-  const htmlEl = document.documentElement;
-  if (!htmlEl || !htmlEl.classList.contains('platform-desktop')) return;
-  const ficheSheet = document.getElementById('person-fiche-sheet');
-  const hasSplit = htmlEl.classList.contains('enquete-split-fiche')
-    || htmlEl.classList.contains('fiche-split-tree')
-    || htmlEl.classList.contains('fiche-split-sources')
-    || (ficheSheet && ficheSheet.classList.contains('has-desktop-detail'));
-  if (!hasSplit) return;
-
-  const emptyTargets = [
-    'person-fiche-scroll',
-    'enquete-sheet-scroll',
-    'search-person-page-next',
-    'enquete-sheet-main-view',
-    'search-person-photo-indications-page',
-    'fiche-desktop-detail-pane'
-  ];
-  const t = event.target;
-  if (!t || !t.id || !emptyTargets.includes(t.id)) return;
-
-  if (typeof closeFicheRightSplitPanels === 'function') closeFicheRightSplitPanels();
-  if (htmlEl.classList.contains('enquete-split-fiche') && typeof returnToSearchHome === 'function') {
-    returnToSearchHome();
-  }
-});
 
 // Synchronisation du flou progressif (Scroll Edge Effect Soft) sur Extraction / Enquête
 (function bindEnqueteScrollBlur() {

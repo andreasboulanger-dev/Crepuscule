@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.9"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.199" />
+  <link rel="stylesheet" href="styles.css?v=2026.207" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -209,6 +209,10 @@
           <button type="button" onclick="closeToolbarMoreMenu(); switchView('analysis');" class="liquid-macos-menu-item">
             <i data-lucide="activity" class="w-4 h-4 shrink-0"></i>
             <span>Analyse</span>
+          </button>
+          <button type="button" onclick="closeToolbarMoreMenu(); switchView('futur');" class="liquid-macos-menu-item">
+            <i data-lucide="layers" class="w-4 h-4 shrink-0"></i>
+            <span>FUTUR</span>
           </button>
         </div>
       </div>
@@ -386,6 +390,11 @@
               <div class="sb-icon-box"><i data-lucide="activity" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
               <span class="sb-label">Analyse</span>
             </button>
+
+            <button type="button" onclick="closeOverlaysFromSidebar(); switchView('futur');" id="nav-futur" title="FUTUR (⌘8)" class="sb-nav-btn nav-item cursor-pointer">
+              <div class="sb-icon-box"><i data-lucide="layers" class="sb-nav-icon w-4 h-4 shrink-0"></i></div>
+              <span class="sb-label">FUTUR</span>
+            </button>
           </nav>
 
           <!-- 5. Pied de barre latérale : Paramètres (Importer / Exporter / Synchro sont dans la barre d'outils flottante macOS 27) -->
@@ -487,7 +496,7 @@
         <section id="view-search" class="hidden w-full h-full overflow-y-auto flex flex-col items-center justify-start p-6 sm:p-12 view-search-container hig-macos27-spacing" style="font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'SF Pro', sans-serif;">
 
           <!-- BACKDROP DU BOTTOM SHEET ENQUÊTE (Apple HIG iOS / macOS 27) -->
-          <div id="enquete-sheet-backdrop" class="enquete-sheet-backdrop hidden" onclick="closeEnqueteSheet()"></div>
+          <div id="enquete-sheet-backdrop" class="enquete-sheet-backdrop hidden"></div>
 
           <!-- PAGE ENQUÊTE EN BOTTOM SHEET APRÈS SÉLECTION D'UNE PERSONNE -->
           <div id="search-person-page-next" class="hidden enquete-bottom-sheet flex flex-col items-center text-center" role="dialog" aria-modal="true" aria-labelledby="search-selected-person-name">
@@ -4143,6 +4152,19 @@
           </div>
         </section>
 
+        <!-- VUE FUTUR : ESPACE 3D PLAT & PROFONDEUR FLOTTANTE DES DOCUMENTS -->
+        <section id="view-futur" class="hidden futur-3d-stage">
+          <canvas id="futur-3d-canvas" class="futur-3d-canvas" aria-label="Vue 3D flottante des documents"></canvas>
+
+          <!-- Inspecteur flottant Liquid Glass (uniquement visible lorsqu'une personne est sélectionnée) -->
+          <div id="futur-3d-inspector" class="futur-3d-inspector liquid-glass hidden no-print" role="region" aria-label="Documents de la personne sélectionnée"></div>
+
+          <!-- FAB Déposer des documents en bas à droite -->
+          <button type="button" id="futur-3d-add-fab" onclick="event.stopPropagation(); openBatchImportModal()" title="Déposer des documents" aria-label="Déposer des documents" class="futur-3d-add-fab no-print">
+            <i data-lucide="plus" class="w-6 h-6 stroke-[2.2]"></i>
+          </button>
+        </section>
+
       </main>
     </div>
 
@@ -4245,6 +4267,16 @@
                 </span>
                 <span class="settings-cat-label">Apparence</span>
                 <span id="settings-cat-val-appearance" class="settings-cat-value">50%</span>
+                <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
+              </button>
+
+              <!-- Catégorie 2b : Analyse (Source des données) -->
+              <button type="button" data-settings-cat="analysis" onclick="openSettingsSubpage('analysis')" class="settings-cat-row">
+                <span class="settings-cat-icon is-analysis">
+                  <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                </span>
+                <span class="settings-cat-label">Analyse</span>
+                <span id="settings-cat-val-analysis" class="settings-cat-value">Arbre vérifié</span>
                 <i data-lucide="chevron-right" class="settings-cat-chevron w-4 h-4"></i>
               </button>
 
@@ -4408,6 +4440,31 @@
               </div>
               <p class="text-[12px] text-[#8E8E93] px-3 pt-1.5 leading-snug">
                 Par défaut, la barre latérale suit le standard flottant macOS 27 (inset, coins 18 px). Vous pouvez basculer à tout moment vers la variante collée aux bords.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- SOUS-PAGE ANALYSE : SOURCE DES DONNÉES (ARBRE VÉRIFIÉ VS GEDCOM) -->
+        <div id="settings-subpage-analysis" class="settings-nav-page settings-nav-subpage overflow-y-auto select-none">
+          <div class="settings-sheet-body">
+            <div class="settings-section">
+              <div class="settings-section-header">
+                <span>Source des données</span>
+              </div>
+              <div class="settings-group-card">
+                <button type="button" id="btn-analysis-source-verified" role="radio" aria-checked="true" onclick="setAnalysisDataSource('VERIFIED')" class="settings-cat-row w-full text-left">
+                  <span class="settings-cat-label">Arbre vérifié</span>
+                  <i id="check-analysis-source-verified" data-lucide="check" class="w-4 h-4 stroke-[2.5] shrink-0" style="color: var(--apple-blue);"></i>
+                </button>
+                <div class="settings-group-divider"></div>
+                <button type="button" id="btn-analysis-source-gedcom" role="radio" aria-checked="false" onclick="setAnalysisDataSource('GEDCOM')" class="settings-cat-row w-full text-left">
+                  <span class="settings-cat-label">GEDCOM</span>
+                  <i id="check-analysis-source-gedcom" data-lucide="check" class="w-4 h-4 stroke-[2.5] shrink-0 hidden" style="color: var(--apple-blue);"></i>
+                </button>
+              </div>
+              <p class="text-[12px] text-[#8E8E93] px-3 pt-1.5 leading-snug">
+                Choisissez si les graphiques, chiffres et cartes de la section Analyse utilisent uniquement vos fiches vérifiées (GPS) ou les données importées du fichier GEDCOM.
               </p>
             </div>
           </div>
@@ -5078,7 +5135,8 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="app.js?v=2026.308"></script>
+  <script src="futur3d.js?v=2026.4"></script>
+  <script src="app.js?v=2026.319"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

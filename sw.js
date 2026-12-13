@@ -6,20 +6,21 @@
    - On hosted PWA (iOS / Android / Mac / Win): stale-while-revalidate
      for instant (~0.25s) startup even on slow/flaky networks.
    ========================================================================== */
-const CACHE_NAME = 'empreinte-v2026.216';
+const CACHE_NAME = 'empreinte-v2026.227';
 
 const PRECACHE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './tailwind.min.css?v=2026.9',
-  './styles.css?v=2026.199',
+  './styles.css?v=2026.207',
   './sf-icons.js?v=2026.9',
   './storage.js?v=2026.8',
   './wright.js?v=2026.6',
   './gedcom.js?v=2026.10',
   './map.js?v=2026.9',
-  './app.js?v=2026.308',
+  './futur3d.js?v=2026.4',
+  './app.js?v=2026.319',
   './Logo.png?v=2026.51',
   './vendor/leaflet/leaflet.css?v=1.9.4',
   './vendor/leaflet/leaflet.js?v=1.9.4'
