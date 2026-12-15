@@ -127,20 +127,120 @@
       || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   }
 
-  function _getCachedImage(src) {
-    if (!src || typeof src !== 'string') return null;
-    if (!src.startsWith('data:image/') && !/\.(png|jpe?g|webp|gif)(\?|$)/i.test(src)) return null;
-    let entry = state.imgCache.get(src);
-    if (!entry) {
-      const img = new Image();
-      entry = { img, loaded: false, error: false };
-      img.onload = () => {
+  function _isPdfThumbUrl(src) {
+    if (!src || typeof src !== 'string') return false;
+    return src.startsWith('data:application/pdf') || /\.pdf(\?|#|$)/i.test(src);
+  }
+
+  function _isImgThumbUrl(src) {
+    if (!src || typeof src !== 'string') return false;
+    return src.startsWith('data:image/') || /\.(png|jpe?g|webp|gif|avif|bmp)(\?|#|$)/i.test(src);
+  }
+
+  function _pickDocThumbSource(files, fallbackMediaUrl) {
+    const list = Array.isArray(files) ? files : [];
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      if (!f) continue;
+      const src = String(f.dataUrl || f.url || '');
+      if (!src) continue;
+      const t = String(f.type || '').toLowerCase();
+      if (t.startsWith('image/') || _isImgThumbUrl(src)) return src;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      if (!f) continue;
+      const src = String(f.dataUrl || f.url || '');
+      if (!src) continue;
+      const t = String(f.type || '').toLowerCase();
+      if (t.includes('pdf') || _isPdfThumbUrl(src) || /\.pdf$/i.test(String(f.name || ''))) return src;
+    }
+    return String(fallbackMediaUrl || '');
+  }
+
+  function _renderPdfThumbIntoEntry(src, entry) {
+    if (!window.pdfjsLib) {
+      if (!entry.retryScheduled) {
+        entry.retryScheduled = true;
+        setTimeout(() => {
+          entry.retryScheduled = false;
+          if (!entry.loaded && !entry.error) _renderPdfThumbIntoEntry(src, entry);
+        }, 450);
+      }
+      return;
+    }
+    if (window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.js?v=3.11.174';
+    }
+    (async () => {
+      try {
+        let docTask;
+        if (src.startsWith('data:')) {
+          const commaIdx = src.indexOf(',');
+          const b64 = commaIdx >= 0 ? src.slice(commaIdx + 1).replace(/\s+/g, '') : '';
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          docTask = window.pdfjsLib.getDocument({ data: bytes });
+        } else {
+          try {
+            const res = await fetch(src);
+            if (res.ok) {
+              const buf = await res.arrayBuffer();
+              docTask = window.pdfjsLib.getDocument({ data: new Uint8Array(buf) });
+            } else {
+              docTask = window.pdfjsLib.getDocument({ url: src });
+            }
+          } catch (_) {
+            docTask = window.pdfjsLib.getDocument({ url: src });
+          }
+        }
+        const pdfDoc = await docTask.promise;
+        const page = await pdfDoc.getPage(1);
+        const vp1 = page.getViewport({ scale: 1 });
+        const targetW = CARD_W * SPRITE_SCALE;
+        const scale = Math.max(0.4, Math.min(2.2, (targetW * 1.25) / Math.max(1, vp1.width)));
+        const vp = page.getViewport({ scale });
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(vp.width));
+        cv.height = Math.max(1, Math.round(vp.height));
+        const c2d = cv.getContext('2d', { alpha: false });
+        c2d.fillStyle = '#FFFFFF';
+        c2d.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: c2d, viewport: vp }).promise;
+        entry.img = cv;
         entry.loaded = true;
         state.spriteCache.clear();
-      };
-      img.onerror = () => { entry.error = true; };
-      img.src = src;
-      state.imgCache.set(src, entry);
+        try { pdfDoc.destroy(); } catch (_) {}
+      } catch (_) {
+        entry.error = true;
+      }
+    })();
+  }
+
+  function _getCachedImage(src) {
+    if (!src || typeof src !== 'string') return null;
+    const isPdf = _isPdfThumbUrl(src);
+    const isImg = !isPdf && _isImgThumbUrl(src);
+    if (!isPdf && !isImg) return null;
+    const cacheKey = src.length > 256 ? `${src.length}::${src.slice(0, 96)}::${src.slice(-48)}` : src;
+    let entry = state.imgCache.get(cacheKey);
+    if (!entry) {
+      if (isPdf) {
+        entry = { img: null, loaded: false, error: false, retryScheduled: false };
+        state.imgCache.set(cacheKey, entry);
+        _renderPdfThumbIntoEntry(src, entry);
+      } else {
+        const img = new Image();
+        entry = { img, loaded: false, error: false };
+        img.onload = () => {
+          entry.loaded = true;
+          state.spriteCache.clear();
+        };
+        img.onerror = () => { entry.error = true; };
+        img.src = src;
+        state.imgCache.set(cacheKey, entry);
+      }
     }
     return entry.loaded && !entry.error ? entry.img : null;
   }
@@ -353,7 +453,7 @@
       if (verEv) {
         const ext = (verEv.extraction && typeof verEv.extraction === 'object') ? verEv.extraction : {};
         const files = Array.isArray(verEv.sourceFiles) ? verEv.sourceFiles : [];
-        const thumbSrc = (files.find(f => f && f.dataUrl && String(f.type || '').startsWith('image/')) || {}).dataUrl || verEv.mediaUrl || '';
+        const thumbSrc = _pickDocThumbSource(files, verEv.mediaUrl);
         const invEntry = ext.aiActInventory && Array.isArray(ext.aiActInventory.listeTousLesActes) ? ext.aiActInventory.listeTousLesActes[0] : null;
         docs.push({
           uid: `${person.id}::${actKey}`,
@@ -379,7 +479,7 @@
         const hasRealDoc = files.length > 0 || !!draft.mediaUrl || !!(draft.sources && draft.sources.trim()) ||
           Object.keys(ext).some(k => !k.startsWith('ai') && String(ext[k] || '').trim().length > 0);
         if (hasRealDoc) {
-          const thumbSrc = (files.find(f => f && f.dataUrl && String(f.type || '').startsWith('image/')) || {}).dataUrl || draft.mediaUrl || '';
+          const thumbSrc = _pickDocThumbSource(files, draft.mediaUrl);
           const invEntry = ext.aiActInventory && Array.isArray(ext.aiActInventory.listeTousLesActes) ? ext.aiActInventory.listeTousLesActes[0] : null;
           docs.push({
             uid: `${person.id}::${actKey}`,
@@ -412,7 +512,7 @@
           : (t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul')) ? 'death'
           : 'other';
         if (seenKeys.has(actKey)) return;
-        const thumbSrc = (files.find(f => f && f.dataUrl && String(f.type || '').startsWith('image/')) || {}).dataUrl || ev.mediaUrl || '';
+        const thumbSrc = _pickDocThumbSource(files, ev.mediaUrl);
         const isVer = typeof isEnqueteEventVerified === 'function' ? isEnqueteEventVerified(ev) : (ev.proof === 'DIRECT' || ev.proof === 'PROVEN');
         docs.push({
           uid: `${person.id}::${actKey}`,

@@ -474,7 +474,17 @@ async function loadDataFromBackend(skipRegistry = false) {
     await loadTreeRegistry();
   }
   try {
-    enqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}');
+    const idbDrafts = (typeof StorageAPI !== 'undefined' && typeof StorageAPI.loadDrafts === 'function')
+      ? await StorageAPI.loadDrafts(activeTreeId)
+      : null;
+    if (idbDrafts && typeof idbDrafts === 'object') {
+      enqueteDrafts = idbDrafts;
+    } else {
+      enqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}');
+      if (enqueteDrafts && Object.keys(enqueteDrafts).length > 0 && typeof StorageAPI !== 'undefined' && typeof StorageAPI.saveDrafts === 'function') {
+        StorageAPI.saveDrafts(activeTreeId, enqueteDrafts).catch(() => {});
+      }
+    }
   } catch (_) {}
   try {
     const data = await StorageAPI.loadTree();
@@ -9150,8 +9160,42 @@ async function handleJsonImportText(rawText) {
 
   if (parsed.enqueteDrafts && typeof parsed.enqueteDrafts === 'object') {
     try {
-      if (typeof enqueteDrafts !== 'undefined') enqueteDrafts = parsed.enqueteDrafts;
-      localStorage.setItem(treeStorageKey('lignee_enquete_drafts_v1'), JSON.stringify(parsed.enqueteDrafts));
+      const importedDrafts = parsed.enqueteDrafts;
+      // Si app.py local tourne sur PC, matérialiser les PDF/scans embarqués dans media/
+      const isHttpLocal = typeof StorageAPI !== 'undefined' && StorageAPI.getDriverName && StorageAPI.getDriverName() === 'http-sqlite';
+      if (isHttpLocal && typeof StorageAPI.uploadMedia === 'function') {
+        const peopleMap = new Map((db.people || []).map(p => [p.id, p]));
+        const keys = Object.keys(importedDrafts);
+        for (let ki = 0; ki < keys.length; ki++) {
+          const dk = keys[ki];
+          const dr = importedDrafts[dk];
+          if (!dr || !Array.isArray(dr.sourceFiles)) continue;
+          const pid = dk.split('::')[0];
+          const pObj = peopleMap.get(pid);
+          for (let fi = 0; fi < dr.sourceFiles.length; fi++) {
+            const sf = dr.sourceFiles[fi];
+            if (!sf) continue;
+            const rawData = (sf.dataUrl && String(sf.dataUrl).startsWith('data:')) ? sf.dataUrl : ((sf.url && String(sf.url).startsWith('data:')) ? sf.url : '');
+            if (!rawData) continue;
+            try {
+              const up = await StorageAPI.uploadMedia(rawData, {
+                year: dr.year || '',
+                place: dr.place || '',
+                type: dr.type || 'Autre',
+                names: pObj ? `${pObj.lastName || ''} ${pObj.firstName || ''}`.trim() : '',
+                originalName: sf.name || '',
+                mimeType: sf.type || ''
+              });
+              if (up && up.url && String(up.url).startsWith('/media/')) {
+                sf.url = up.url;
+                delete sf.dataUrl;
+              }
+            } catch (_) {}
+          }
+        }
+      }
+      if (typeof enqueteDrafts !== 'undefined') enqueteDrafts = importedDrafts;
+      if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
     } catch (_) {}
   }
 
@@ -9245,7 +9289,74 @@ function handleGedcomFileSelect(e) {
   reader.readAsText(file);
 }
 
-function handleJsonExport(explicitVersion) {
+async function _embedMediaUrlsForExport(obj, cacheMap) {
+  if (!obj || typeof obj !== 'object') return;
+  const blobToDataUrl = (blob) => new Promise((resolve) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ''));
+    r.onerror = () => resolve('');
+    r.readAsDataURL(blob);
+  });
+  const resolveUrl = async (url) => {
+    if (!url || typeof url !== 'string' || !url.startsWith('/media/')) return '';
+    if (cacheMap.has(url)) return cacheMap.get(url);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) { cacheMap.set(url, ''); return ''; }
+      const blob = await res.blob();
+      const dUrl = await blobToDataUrl(blob);
+      cacheMap.set(url, dUrl);
+      return dUrl;
+    } catch (_) {
+      cacheMap.set(url, '');
+      return '';
+    }
+  };
+  const hydrateFileList = async (files) => {
+    if (!Array.isArray(files)) return;
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (!f || typeof f !== 'object') continue;
+      if ((!f.dataUrl || !String(f.dataUrl).startsWith('data:')) && typeof f.url === 'string' && f.url.startsWith('/media/')) {
+        const dUrl = await resolveUrl(f.url);
+        if (dUrl) {
+          f.dataUrl = dUrl;
+          f.url = dUrl;
+        }
+      }
+    }
+  };
+
+  if (obj.db && Array.isArray(obj.db.people)) {
+    for (let i = 0; i < obj.db.people.length; i++) {
+      const p = obj.db.people[i];
+      if (!p || !Array.isArray(p.events)) continue;
+      for (let j = 0; j < p.events.length; j++) {
+        const ev = p.events[j];
+        if (!ev) continue;
+        await hydrateFileList(ev.sourceFiles);
+        if (typeof ev.mediaUrl === 'string' && ev.mediaUrl.startsWith('/media/')) {
+          const dUrl = await resolveUrl(ev.mediaUrl);
+          if (dUrl) ev.mediaUrl = dUrl;
+        }
+      }
+    }
+  }
+  if (obj.enqueteDrafts && typeof obj.enqueteDrafts === 'object') {
+    const dKeys = Object.keys(obj.enqueteDrafts);
+    for (let i = 0; i < dKeys.length; i++) {
+      const dr = obj.enqueteDrafts[dKeys[i]];
+      if (!dr) continue;
+      await hydrateFileList(dr.sourceFiles);
+      if (typeof dr.mediaUrl === 'string' && dr.mediaUrl.startsWith('/media/')) {
+        const dUrl = await resolveUrl(dr.mediaUrl);
+        if (dUrl) dr.mediaUrl = dUrl;
+      }
+    }
+  }
+}
+
+async function handleJsonExport(explicitVersion) {
   const settings = getExportSettings();
   const version = explicitVersion || (settings.format === 'json' ? settings.version : 'v2');
 
@@ -9266,9 +9377,16 @@ function handleJsonExport(explicitVersion) {
     let savedEnqueteDrafts = {};
     let savedHistory = [];
     let savedLastSession = null;
-    try { savedEnqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}'); } catch (_) {}
-    if ((!savedEnqueteDrafts || Object.keys(savedEnqueteDrafts).length === 0) && typeof enqueteDrafts !== 'undefined' && enqueteDrafts && Object.keys(enqueteDrafts).length > 0) {
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && Object.keys(enqueteDrafts).length > 0) {
       savedEnqueteDrafts = enqueteDrafts;
+    } else if (typeof StorageAPI !== 'undefined' && typeof StorageAPI.loadDrafts === 'function') {
+      try {
+        const idbD = await StorageAPI.loadDrafts(activeTreeId);
+        if (idbD && typeof idbD === 'object') savedEnqueteDrafts = idbD;
+      } catch (_) {}
+    }
+    if (!savedEnqueteDrafts || Object.keys(savedEnqueteDrafts).length === 0) {
+      try { savedEnqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}'); } catch (_) {}
     }
     try { savedHistory = JSON.parse(localStorage.getItem(treeStorageKey('lignee_activity_history')) || '[]'); } catch (_) {}
     try { savedLastSession = JSON.parse(localStorage.getItem(treeStorageKey('lignee_last_search_session')) || 'null'); } catch (_) {}
@@ -9277,15 +9395,20 @@ function handleJsonExport(explicitVersion) {
       _format: 'lignee-pro-backup',
       _version: 2,
       exportedAt: new Date().toISOString(),
-      db: db,
+      db: JSON.parse(JSON.stringify(db)),
       researchMissions: Array.isArray(researchMissions) ? researchMissions : [],
       negativeSearches: Array.isArray(negativeSearches) ? negativeSearches : [],
       proofVerdicts: Array.isArray(proofVerdicts) ? proofVerdicts : [],
       stagedRecords: Array.isArray(stagedRecords) ? stagedRecords : [],
-      enqueteDrafts: savedEnqueteDrafts,
+      enqueteDrafts: JSON.parse(JSON.stringify(savedEnqueteDrafts || {})),
       activityHistory: savedHistory,
       lastSearchSession: savedLastSession
     };
+    // Embarquer automatiquement les fichiers /media/ locaux dans le JSON v2 pour lecture autonome sur iPhone / hors-ligne
+    if (typeof StorageAPI !== 'undefined' && StorageAPI.getDriverName && StorageAPI.getDriverName() === 'http-sqlite') {
+      if (typeof showToast === 'function') showToast('Préparation de la sauvegarde avec vos documents…');
+      await _embedMediaUrlsForExport(payload, new Map());
+    }
     filename = 'lignee_sauvegarde_v2.json';
   }
 
@@ -15244,15 +15367,17 @@ function renderBatchImportPreview() {
   });
 }
 
-function commitBatchImportItems() {
+async function commitBatchImportItems() {
   const items = (batchImportState.items || []).filter(x => x.selected !== false);
   if (items.length === 0 || typeof db === 'undefined') return;
 
   let tempCreated = 0;
   let attached = 0;
   const importedEntries = [];
+  const uploadedUrlCache = new Map();
 
-  items.forEach((it, idx) => {
+  for (let idx = 0; idx < items.length; idx++) {
+    const it = items[idx];
     let person = null;
     if (it.targetPersonId === '__TEMP__') {
       const rawLast = it.ext.subjectLastName || it.ext.groomLastName || it.ext.brideLastName || 'INCONNU';
@@ -15288,10 +15413,10 @@ function commitBatchImportItems() {
     } else {
       person = db.people.find(x => x.id === it.targetPersonId);
     }
-    if (!person) return;
+    if (!person) continue;
 
     const draft = ensureEnqueteDraft(person, it.actKey);
-    if (!draft) return;
+    if (!draft) continue;
     const prevSourceFiles = Array.isArray(draft.sourceFiles) ? draft.sourceFiles.slice() : [];
     const payloadObj = it.rawPayload || it.ext;
     if (payloadObj && typeof applyEnqueteAiJsonToDraft === 'function') {
@@ -15320,20 +15445,50 @@ function commitBatchImportItems() {
       const scansToAttach = (Array.isArray(it.scans) && it.scans.length > 0)
         ? it.scans
         : (it.scan ? [it.scan] : []);
-      scansToAttach.forEach((sc, sIdx) => {
-        if (!sc || !sc.dataUrl) return;
+      const defaultTypeLbl = (typeof ENQUETE_PILL_META !== 'undefined' && ENQUETE_PILL_META[it.actKey])
+        ? ENQUETE_PILL_META[it.actKey].defaultType
+        : (draft.type || 'Autre');
+      for (let sIdx = 0; sIdx < scansToAttach.length; sIdx++) {
+        const sc = scansToAttach[sIdx];
+        if (!sc || !sc.dataUrl) continue;
         const alreadyIn = draft.sourceFiles.some(sf => sf && sf.name === sc.name && (sf.size || 0) === (sc.size || 0));
-        if (!alreadyIn) {
-          draft.sourceFiles.push({
-            id: `sf-${Date.now()}-${idx}-${sIdx}`,
-            name: sc.name,
-            type: sc.type,
-            size: sc.size,
-            url: sc.dataUrl,
-            dataUrl: sc.dataUrl
-          });
+        if (alreadyIn) continue;
+
+        let finalUrl = sc.dataUrl;
+        let keepDataUrl = sc.dataUrl;
+        const isPdfScan = String(sc.type || '').toLowerCase().includes('pdf') || /\.pdf$/i.test(sc.name || '');
+        const cacheKey = `${sc.name}::${sc.size || 0}::${it.actKey}`;
+        if (uploadedUrlCache.has(cacheKey)) {
+          finalUrl = uploadedUrlCache.get(cacheKey);
+          if (String(finalUrl).startsWith('/media/')) keepDataUrl = '';
+        } else if (typeof StorageAPI !== 'undefined' && typeof StorageAPI.uploadMedia === 'function') {
+          try {
+            const upJson = await StorageAPI.uploadMedia(sc.dataUrl, {
+              year: draft.year || '',
+              place: draft.place || '',
+              type: draft.type || defaultTypeLbl,
+              names: `${person.lastName || ''} ${person.firstName || ''}`.trim(),
+              originalName: sc.name || '',
+              mimeType: sc.type || ''
+            });
+            if (upJson && upJson.url && (!isPdfScan || /\.pdf(\?|$)/i.test(upJson.url) || upJson.url.startsWith('data:'))) {
+              finalUrl = upJson.url;
+              uploadedUrlCache.set(cacheKey, finalUrl);
+              if (String(finalUrl).startsWith('/media/')) keepDataUrl = '';
+            }
+          } catch (_) {}
         }
-      });
+
+        const fileRec = {
+          id: `sf-${Date.now()}-${idx}-${sIdx}`,
+          name: sc.name,
+          type: sc.type,
+          size: sc.size,
+          url: finalUrl
+        };
+        if (keepDataUrl) fileRec.dataUrl = keepDataUrl;
+        draft.sourceFiles.push(fileRec);
+      }
     }
     // En mode édition directe sur un acte déjà vérifié GPS, synchroniser aussi l'événement officiel
     if (batchImportState && batchImportState.directEditMode && typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function') {
@@ -15349,7 +15504,7 @@ function commitBatchImportItems() {
     }
     attached++;
     importedEntries.push({ personId: person.id, actKey: it.actKey });
-  });
+  }
 
   if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
   if (typeof syncDataToBackend === 'function') syncDataToBackend();
@@ -19393,9 +19548,22 @@ let enqueteConfirmStepKeys = {}; // { [personId::key]: boolean }
 let pendingEnqueteAiReview = {}; // { [personId::key]: { raw, parsed, acts, aiTargetIndex, selectedIndex, expandedIndex } }
 
 function saveEnqueteDraftsToStorage() {
+  // Stockage principal haute capacité : IndexedDB (supporte des milliers de fiches & centaines de Mo de PDF)
+  if (typeof StorageAPI !== 'undefined' && typeof StorageAPI.saveDrafts === 'function') {
+    StorageAPI.saveDrafts(activeTreeId, enqueteDrafts).catch(() => {});
+  }
+  // Miroir localStorage uniquement tant que la taille reste modeste (< 1,5 Mo) pour ne jamais saturer le quota
   try {
-    localStorage.setItem(treeStorageKey('lignee_enquete_drafts_v1'), JSON.stringify(enqueteDrafts));
-  } catch (e) {}
+    const lsKey = treeStorageKey('lignee_enquete_drafts_v1');
+    const serialized = JSON.stringify(enqueteDrafts);
+    if (serialized.length < 1500000) {
+      localStorage.setItem(lsKey, serialized);
+    } else {
+      localStorage.removeItem(lsKey);
+    }
+  } catch (e) {
+    try { localStorage.removeItem(treeStorageKey('lignee_enquete_drafts_v1')); } catch (_) {}
+  }
 }
 
 function getEnqueteDraftKey(personId, key) {

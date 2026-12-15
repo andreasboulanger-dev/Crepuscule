@@ -421,10 +421,68 @@
     return drv[method](...args);
   }
 
+  /* ------------------------------------------------------------------------
+     4. Dedicated Unlimited IndexedDB Store for Enquête Drafts & PDFs
+        (Avoids the ~5 MB localStorage ceiling on both Desktop & iOS Safari)
+     ------------------------------------------------------------------------ */
+  let draftsDbPromise = null;
+  function openDraftsDb() {
+    if (draftsDbPromise) return draftsDbPromise;
+    draftsDbPromise = new Promise((resolve, reject) => {
+      if (typeof indexedDB === 'undefined') {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open('empreinte_drafts_store', 1);
+      req.onupgradeneeded = () => {
+        const idb = req.result;
+        if (!idb.objectStoreNames.contains('drafts')) idb.createObjectStore('drafts');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => {
+        draftsDbPromise = null;
+        reject(req.error);
+      };
+    });
+    return draftsDbPromise;
+  }
+
+  async function saveDrafts(treeId, draftsObj) {
+    try {
+      const idb = await openDraftsDb();
+      const key = String(treeId || 'default');
+      return await new Promise((resolve, reject) => {
+        const tx = idb.transaction('drafts', 'readwrite');
+        tx.objectStore('drafts').put(draftsObj || {}, key);
+        tx.oncomplete = () => resolve({ ok: true });
+        tx.onerror = () => reject(tx.error);
+      });
+    } catch (_) {
+      return { ok: false };
+    }
+  }
+
+  async function loadDrafts(treeId) {
+    try {
+      const idb = await openDraftsDb();
+      const key = String(treeId || 'default');
+      return await new Promise((resolve, reject) => {
+        const tx = idb.transaction('drafts', 'readonly');
+        const req = tx.objectStore('drafts').get(key);
+        req.onsuccess = () => resolve(req.result !== undefined ? req.result : null);
+        req.onerror = () => reject(req.error);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
   const StorageAPI = {
     createHttpDriver,
     createIndexedDbDriver,
     ready,
+    saveDrafts,
+    loadDrafts,
     setDriver(driver) {
       if (!driver || typeof driver !== 'object') {
         throw new Error('StorageAPI.setDriver requires a valid driver object');
