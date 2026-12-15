@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.13"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.221" />
+  <link rel="stylesheet" href="styles.css?v=2026.225" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -4232,7 +4232,7 @@
                 <button type="button" id="futur-sheet-search-close" onclick="event.stopPropagation(); Futur3DEngine.closeToMini()" class="futur-sheet-close-btn hidden" aria-label="Fermer la recherche">
                   <i data-lucide="x" class="w-5 h-5 stroke-[2.15]"></i>
                 </button>
-                <div class="futur-sheet-search-pill" onclick="Futur3DEngine.openLargeSearch()">
+                <div class="futur-sheet-search-pill" onclick="event.stopPropagation(); Futur3DEngine.openLargeSearch()">
                   <i data-lucide="search" class="w-4 h-4 shrink-0 futur-sheet-search-ico"></i>
                   <input id="futur-sheet-search-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
                          placeholder="Rechercher une personne…"
@@ -5222,9 +5222,9 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="futur3d.js?v=2026.10"></script>
+  <script src="futur3d.js?v=2026.14"></script>
   <script defer src="vendor/pdfjs/pdf.min.js?v=3.11.174"></script>
-  <script src="app.js?v=2026.332"></script>
+  <script src="app.js?v=2026.333"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

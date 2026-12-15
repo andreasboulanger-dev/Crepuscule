@@ -7851,12 +7851,11 @@ html.platform-desktop.desktop-sb-expanded #left-sidebar.liquid-sidebar {
 }
 
 html.dark.platform-desktop #left-sidebar.liquid-sidebar {
-  background: linear-gradient(180deg,
-    rgba(44, 44, 48, calc(var(--liquid-dark-opacity-1, 0.14) + 0.52)) 0%,
-    rgba(28, 28, 32, calc(var(--liquid-dark-opacity-2, 0.44) + 0.34)) 100%) !important;
-  border: 0.5px solid rgba(255, 255, 255, 0.14) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16),
-              0 16px 42px rgba(0, 0, 0, 0.52) !important;
+  background: var(--apple-card-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 /* Variante optionnelle : Collée aux bords (r=0, bord à bord) */
@@ -14099,9 +14098,14 @@ html.dark .futur-sheet {
 }
 .futur-sheet.is-large {
   z-index: 120;
-  height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--futur-kb-inset, 0px));
-  max-height: calc(100dvh - env(safe-area-inset-top, 0px));
+  height: calc(100vh - env(safe-area-inset-top, 0px));
+  height: calc(100svh - env(safe-area-inset-top, 0px));
+  max-height: calc(100svh - env(safe-area-inset-top, 0px));
   border-radius: 38px 38px 0 0;
+  transform: translate3d(0, var(--futur-vv-top, 0px), 0);
+}
+.futur-sheet.is-large .futur-sheet-search-results {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + var(--futur-kb-inset, 0px) + 20px);
 }
 
 /* En état LARGE : le grabber flotte délicatement en haut, la ligne recherche démarre à +6px pour aligner X exactement sur le bouton Back < */
@@ -14564,6 +14568,35 @@ html.dark .futur-3d-doc-chip.is-active {
 }
 .futur-3d-btn-primary:hover {
   background: var(--apple-fill-3);
+}
+.futur-3d-btn-destructive {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(255, 56, 60, 0.12);
+  color: var(--apple-red);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: auto;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.futur-3d-btn-destructive:hover {
+  background: rgba(255, 56, 60, 0.18);
+}
+.futur-3d-btn-destructive:active {
+  transform: scale(0.94);
+}
+html.platform-mobile .futur-sheet-actions .futur-3d-btn-destructive {
+  width: 44px;
+  height: 44px;
+}
+html.dark .futur-3d-btn-destructive {
+  background: rgba(255, 66, 69, 0.16);
+  color: var(--apple-red);
 }
 .futur-3d-btn-secondary:active,
 .futur-3d-btn-primary:active {
@@ -15900,4 +15933,224 @@ html.platform-mobile .batch-verify-next-icon-btn.liquid-glass {
   .fiche-progress-big-flame {
     animation: none;
   }
+}
+
+/* ==========================================================================
+   DARK MODE — SURFACE UNIE SANS LIQUID GLASS, SANS OMBRE NI EFFET DE LUMIÈRE
+   (Le Mode Clair conserve intact le Liquid Glass Apple HIG macOS 27 / iOS 27)
+   ========================================================================== */
+html.dark.dark.dark *,
+html.dark.dark.dark *::before,
+html.dark.dark.dark *::after,
+html.dark.dark.dark #left-sidebar,
+html.dark.dark.dark #left-sidebar *,
+html.dark.dark.dark #right-settings-sidebar,
+html.dark.dark.dark #toolbar-more-menu,
+html.dark.dark.dark #toolbar-export-submenu,
+html.dark.dark.dark #toolbar-history-menu,
+html.dark.dark.dark #desktop-files-menu,
+html.dark.dark.dark #tree-type-menu {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+/* Supprimer tout reflet lumineux, filtre brightness ou halo de brillance */
+html.dark.dark.dark .toolbar-update-pill::after,
+html.dark.dark.dark .liquid-toolbar::before,
+html.dark.dark.dark .liquid-toolbar::after,
+html.dark.dark.dark .futur-top-header-fade::before,
+html.dark.dark.dark .futur-top-header-fade::after {
+  display: none !important;
+}
+
+html.dark.dark.dark button,
+html.dark.dark.dark button:hover,
+html.dark.dark.dark button:active,
+html.dark.dark.dark a.apple-ql-tool-btn,
+html.dark.dark.dark a.apple-ql-tool-btn:hover {
+  filter: none !important;
+}
+
+/* Menus, popovers, dropdowns, Spotlight, alertes & TOUS les boutons/pilules flottants :
+   1 seule couleur unie (#2C2C2E), zéro dégradé, zéro bordure lumineuse, zéro ombre */
+html.dark.dark.dark .liquid-glass,
+html.dark.dark.dark .liquid-macos-menu,
+html.dark.dark.dark .liquid-macos-submenu,
+html.dark.dark.dark .lg-filter-menu,
+html.dark.dark.dark .enquete-hig-popover,
+html.dark.dark.dark .enquete-pulldown-menu,
+html.dark.dark.dark .enquete-place-ac-menu,
+html.dark.dark.dark .futur-legend-popover,
+html.dark.dark.dark .apple-spotlight-panel,
+html.dark.dark.dark .apple-confirm-dialog,
+html.dark.dark.dark #toolbar-more-menu,
+html.dark.dark.dark #toolbar-export-submenu,
+html.dark.dark.dark #toolbar-history-menu,
+html.dark.dark.dark #desktop-files-menu,
+html.dark.dark.dark #tree-type-menu,
+html.dark.dark.dark .liquid-toolbar .macos-round-btn,
+html.dark.dark.dark .liquid-toolbar .macos-nav-pill,
+html.dark.dark.dark .liquid-toolbar .apple-toolbar-search,
+html.dark.dark.dark .macos-round-btn,
+html.dark.dark.dark .macos-nav-pill,
+html.dark.dark.dark .macos-pull-down-btn,
+html.dark.dark.dark .toolbar-menu-pill,
+html.dark.dark.dark .apple-toolbar-search,
+html.dark.dark.dark .apple-toolbar-search.is-expanded,
+html.dark.dark.dark .mobile-search-bar-pill,
+html.dark.dark.dark .macos-morph-capsule,
+html.dark.dark.dark .macos-morph-capsule.is-expanded,
+html.dark.dark.dark .macos-morph-capsule.is-locked,
+html.dark.dark.dark .enquete-liquid-pill-btn,
+html.dark.dark.dark .enquete-liquid-plus-btn,
+html.dark.dark.dark .enquete-preview-glass-btn,
+html.dark.dark.dark .enquete-sheet-back-btn,
+html.dark.dark.dark .enquete-sheet-close-btn,
+html.dark.dark.dark .desktop-toolbar-icon-btn,
+html.dark.dark.dark .desktop-toolbar-pill-btn,
+html.dark.dark.dark .tree-ctrl-btn,
+html.dark.dark.dark .tree-ctrl-pill,
+html.dark.dark.dark .tree-zoom-capsule,
+html.dark.dark.dark .leaflet-control-zoom.leaflet-bar,
+html.dark.dark.dark .fiche-lg-pill,
+html.dark.dark.dark .futur-legend-btn,
+html.dark.dark.dark .futur-legend-btn.liquid-glass,
+html.dark.dark.dark .futur-sheet-close-btn,
+html.dark.dark.dark .futur-3d-btn-destructive,
+html.dark.dark.dark .apple-ql-tool-btn,
+html.dark.dark.dark .apple-ql-close-btn,
+html.dark.dark.dark .apple-ql-field-pill,
+html.dark.dark.dark .apple-ql-page-nav,
+html.dark.dark.dark .batch-verify-next-icon-btn,
+html.dark.dark.dark .batch-verify-next-icon-btn.liquid-glass,
+html.dark.dark.dark .batch-verify-pdf-badge,
+html.dark.dark.dark .enquete-sec1-doc-open-pill,
+html.dark.dark.dark .enquete-google-ai-btn,
+html.dark.dark.dark .batch-header-round-btn {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+}
+
+/* Survol & appui plats unis sur boutons/contrôles (zéro reflet blanc, zéro dégradé) */
+html.dark.dark.dark .liquid-toolbar .macos-round-btn:hover,
+html.dark.dark.dark .macos-round-btn:hover,
+html.dark.dark.dark .macos-round-btn:active,
+html.dark.dark.dark .macos-round-btn.active,
+html.dark.dark.dark .macos-nav-pill:not(.is-fused):hover,
+html.dark.dark.dark .macos-nav-pill:not(.is-fused):active,
+html.dark.dark.dark .macos-nav-pill.is-fused .macos-nav-pill-btn:hover:not(:disabled),
+html.dark.dark.dark .macos-nav-pill.is-fused .macos-nav-pill-btn:active:not(:disabled),
+html.dark.dark.dark .macos-pull-down-btn:hover,
+html.dark.dark.dark .macos-pull-down-btn:active,
+html.dark.dark.dark .toolbar-menu-pill:hover,
+html.dark.dark.dark .macos-morph-capsule:not(.is-expanded):hover,
+html.dark.dark.dark .enquete-liquid-pill-btn:hover,
+html.dark.dark.dark .enquete-preview-glass-btn:hover,
+html.dark.dark.dark .enquete-sheet-back-btn:hover,
+html.dark.dark.dark .enquete-sheet-close-btn:hover,
+html.dark.dark.dark .apple-ql-tool-btn:hover,
+html.dark.dark.dark .apple-ql-close-btn:hover,
+html.dark.dark.dark .futur-legend-btn:hover,
+html.dark.dark.dark .futur-sheet-close-btn:hover {
+  background: #3A3A3C !important;
+  border-color: transparent !important;
+}
+
+/* Bouton Surligneur actif dans Coup d'œil : même fond uni #2C2C2E sans contour lumineux */
+html.dark.dark.dark .apple-ql-tool-btn.is-active,
+html.dark.dark.dark .apple-ql-tool-btn.is-active:hover {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  color: var(--apple-blue) !important;
+}
+
+/* Cartes, groupes, sheets, modales et barre latérale : 1 seule couleur unie, zéro bordure lumineuse */
+html.dark.dark.dark .apple-content-card,
+html.dark.dark.dark .cockpit-card,
+html.dark.dark.dark .cockpit-sosa-tile,
+html.dark.dark.dark .settings-group-card,
+html.dark.dark.dark .batch-step3-card,
+html.dark.dark.dark .batch-verify-group-card,
+html.dark.dark.dark .batch-verify-textarea-card,
+html.dark.dark.dark .batch-verify-scan-preview,
+html.dark.dark.dark .enquete-accordion-group,
+html.dark.dark.dark .enquete-clue-card,
+html.dark.dark.dark .enquete-photo-sections-group,
+html.dark.dark.dark .enquete-sec1-doc-frame,
+html.dark.dark.dark .fiche-progress-sheet,
+html.dark.dark.dark .batch-fullscreen-sheet,
+html.dark.dark.dark .enquete-bottom-sheet,
+html.dark.dark.dark .apple-modal-sheet,
+html.dark.dark.dark .futur-sheet,
+html.dark.dark.dark #left-sidebar.liquid-sidebar,
+html.dark.dark.dark #left-sidebar,
+html.dark.dark.dark.platform-desktop #left-sidebar.liquid-sidebar,
+html.dark.dark.dark.platform-desktop.desktop-sidebar-attached #left-sidebar.liquid-sidebar,
+html.dark.dark.dark #right-settings-sidebar,
+html.dark.dark.dark .futur-sheet-list-group,
+html.dark.dark.dark .fiche-search-results,
+html.dark.dark.dark .sb-search-results,
+html.dark.dark.dark .fiche-widget-tree {
+  background: var(--apple-card-bg) !important;
+  border-color: transparent !important;
+}
+
+/* Toolbars, headers & bords de défilement : 1 couleur unie, zéro dégradé, zéro masque, zéro bord lumineux */
+html.dark.dark.dark .liquid-toolbar,
+html.dark.dark.dark .liquid-toolbar.is-scrolled,
+html.dark.dark.dark header.liquid-toolbar.is-tree-liquid-header,
+html.dark.dark.dark .fiche-floating-header,
+html.dark.dark.dark .settings-sheet-header,
+html.dark.dark.dark .analysis-push-header,
+html.dark.dark.dark .batch-fullscreen-header,
+html.dark.dark.dark .batch-fullscreen-header::before,
+html.dark.dark.dark .batch-fullscreen-sheet.is-scrolled .batch-fullscreen-header::before,
+html.dark.dark.dark .batch-verify-top-glass,
+html.dark.dark.dark .futur-top-header-fade,
+html.dark.dark.dark #person-fiche-sheet.is-scrolled .fiche-floating-header,
+html.dark.dark.dark #search-person-page-next.is-scrolled .fiche-floating-header,
+html.dark.dark.dark #search-person-page-next .enquete-sheet-grabber-bar {
+  background: var(--apple-window-bg) !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  border-color: transparent !important;
+}
+
+/* En-tête à l'intérieur des sheets Dépôt / Vérifier l'extraction : même couleur unie que la sheet */
+html.dark.dark.dark .batch-fullscreen-sheet .batch-fullscreen-header,
+html.dark.dark.dark .batch-fullscreen-sheet .batch-fullscreen-header::before,
+html.dark.dark.dark .batch-fullscreen-sheet.is-scrolled .batch-fullscreen-header::before,
+html.dark.dark.dark .batch-fullscreen-sheet .batch-verify-top-glass {
+  background: var(--apple-card-bg) !important;
+}
+
+/* Voiles de fond (modales & Coup d'œil) : assombrissement uni sans flou */
+html.dark.dark.dark .apple-modal-overlay,
+html.dark.dark.dark .batch-fullscreen-overlay,
+html.dark.dark.dark .apple-confirm-overlay,
+html.dark.dark.dark .settings-desktop-backdrop,
+html.dark.dark.dark .apple-ql-overlay {
+  background: rgba(0, 0, 0, 0.78) !important;
+}
+
+/* Boutons d'action bleus principaux : couleur unie sans dégradé, sans bordure ni halo */
+html.dark.dark.dark .futur-3d-add-fab,
+html.dark.dark.dark .batch-next-fab,
+html.dark.dark.dark .batch-header-validate-btn:not(.is-verify-locked),
+html.dark.dark.dark .batch-header-import-btn,
+html.dark.dark.dark .batch-footer-import-btn,
+html.dark.dark.dark .toolbar-update-pill,
+html.dark.dark.dark .sb-cta-btn,
+html.dark.dark.dark .settings-header-primary-btn {
+  background: var(--apple-blue) !important;
+  border-color: transparent !important;
+}
+
+/* Aperçu Liquid Glass dans Paramètres & pastilles : sans dégradé en mode sombre */
+html.dark.dark.dark .settings-liquid-preview-stage,
+html.dark.dark.dark .enquete-dot-bubble,
+html.dark.dark.dark .enquete-preview-glass-btn.is-active,
+html.dark.dark.dark .enquete-liquid-plus-btn.is-active {
+  background-image: none !important;
 }

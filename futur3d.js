@@ -55,10 +55,16 @@
     targetCamDist: 920,
     panX: 0,
     panY: 0,
+    panZ: 0,
     targetPanX: 0,
     targetPanY: 0,
+    targetPanZ: 0,
     dragTiltYaw: 0,
     dragTiltPitch: 0,
+    hoverTiltYaw: 0,
+    hoverTiltPitch: 0,
+    targetHoverYaw: 0,
+    targetHoverPitch: 0,
 
     // Graphe de scène
     nodes: [],
@@ -174,18 +180,22 @@
     const y = SPRITE_PAD;
     const radius = 14;
 
-    // Ombre douce Apple HIG (pré-calculée une seule fois hors boucle 120fps)
+    // Ombre douce Apple HIG en mode clair ; mode sombre 100 % plat sans ombre ni halo
     ctx.save();
-    ctx.shadowColor = isDark
-      ? (isSelected ? 'rgba(0, 145, 255, 0.36)' : 'rgba(0, 0, 0, 0.52)')
-      : (isSelected ? 'rgba(0, 136, 255, 0.28)' : 'rgba(15, 23, 42, 0.13)');
-    ctx.shadowBlur = isSelected ? 22 : (isBackPlane ? 12 : 16);
-    ctx.shadowOffsetY = isSelected ? 8 : (isBackPlane ? 4 : 6);
+    if (!isDark) {
+      ctx.shadowColor = isSelected ? 'rgba(0, 136, 255, 0.28)' : 'rgba(15, 23, 42, 0.13)';
+      ctx.shadowBlur = isSelected ? 22 : (isBackPlane ? 12 : 16);
+      ctx.shadowOffsetY = isSelected ? 8 : (isBackPlane ? 4 : 6);
+    } else {
+      ctx.shadowColor = 'transparent';
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetY = 0;
+    }
 
     _drawRoundedRect(ctx, x, y, CARD_W, CARD_H, radius);
     // Remplissage 100% opaque (jamais transparent)
     if (isDark) {
-      ctx.fillStyle = isStackBack ? '#202023' : (isBackPlane ? '#232326' : '#2C2C2E');
+      ctx.fillStyle = '#1C1C1E';
     } else {
       ctx.fillStyle = isStackBack ? '#F2F2F5' : (isBackPlane ? '#FAFAFC' : '#FFFFFF');
     }
@@ -690,10 +700,10 @@
   function projectPoint(wx, wy, wz) {
     const tx = wx - state.panX;
     const ty = wy - state.panY;
-    const tz = wz;
+    const tz = wz - state.panZ;
 
-    const effYaw = state.yaw + state.dragTiltYaw;
-    const effPitch = state.pitch + state.dragTiltPitch;
+    const effYaw = state.yaw + state.dragTiltYaw + state.hoverTiltYaw;
+    const effPitch = state.pitch + state.dragTiltPitch + state.hoverTiltPitch;
 
     const cy = Math.cos(effYaw);
     const sy = Math.sin(effYaw);
@@ -813,10 +823,15 @@
     state.camDist += (state.targetCamDist - state.camDist) * camEase;
     state.panX += (state.targetPanX - state.panX) * camEase;
     state.panY += (state.targetPanY - state.panY) * camEase;
+    state.panZ += (state.targetPanZ - state.panZ) * camEase;
 
-    const tiltDecay = 1 - Math.exp(-7.5 * dt);
+    const tiltDecay = 1 - Math.exp(-4.8 * dt);
     state.dragTiltYaw += (0 - state.dragTiltYaw) * tiltDecay;
     state.dragTiltPitch += (0 - state.dragTiltPitch) * tiltDecay;
+
+    const hoverEase = 1 - Math.exp(-6.0 * dt);
+    state.hoverTiltYaw += (state.targetHoverYaw - state.hoverTiltYaw) * hoverEase;
+    state.hoverTiltPitch += (state.targetHoverPitch - state.hoverTiltPitch) * hoverEase;
 
     const ctx = state.ctx;
     if (!ctx || !state.width || !state.height) return;
@@ -1116,11 +1131,18 @@
   }
 
   function openLargeSearch() {
+    const alreadyLarge = state.sheetMode === 'large';
     state.selectedNodeId = null;
-    setSheetMode('large');
+    state._sheetOpenedAt = performance.now();
+    if (!alreadyLarge) {
+      setSheetMode('large');
+    }
     const inp = document.getElementById('futur-sheet-search-input');
     if (inp && document.activeElement !== inp) {
       try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+    }
+    if (window.scrollY !== 0) {
+      try { window.scrollTo(0, 0); } catch (_) {}
     }
   }
 
@@ -1135,7 +1157,10 @@
     const clearBtn = document.getElementById('futur-sheet-search-clear');
     if (clearBtn) clearBtn.classList.add('hidden');
     const sheet = document.getElementById('futur-sheet');
-    if (sheet) sheet.style.setProperty('--futur-kb-inset', '0px');
+    if (sheet) {
+      sheet.style.setProperty('--futur-kb-inset', '0px');
+      sheet.style.setProperty('--futur-vv-top', '0px');
+    }
     setSheetMode('mini');
   }
 
@@ -1357,6 +1382,9 @@
           <i data-lucide="user"></i>
           <span>Voir la fiche</span>
         </button>
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.deleteCard('${safeId}', '${safeAct}')" class="futur-3d-btn-destructive" title="Supprimer cette carte et ses liens" aria-label="Supprimer cette carte">
+          <i data-lucide="trash-2"></i>
+        </button>
       </div>
     `;
     if (window.lucide) { try { lucide.createIcons({ root: el }); } catch (_) {} }
@@ -1381,7 +1409,8 @@
     state.targetPitch = 0;
     state.targetPanX = nd.baseX;
     state.targetPanY = nd.baseY + 58;
-    state.targetCamDist = Math.max(480, Math.min(1800, Math.max(baseDist, fitDist) + (nd.baseZ + 24)));
+    state.targetPanZ = nd.baseZ;
+    state.targetCamDist = Math.max(460, Math.min(1800, Math.max(baseDist, fitDist) + 24));
     setSheetMode('small');
   }
 
@@ -1406,7 +1435,7 @@
     state.canvas.style.height = `${state.height}px`;
   }
 
-  // Adapter la hauteur de la sheet recherche au clavier virtuel iOS (visualViewport)
+  // Adapter le padding interne de la liste au clavier virtuel iOS sans jamais faire redescendre la barre de recherche
   function _bindVisualViewport() {
     if (window._futurVvBound || !window.visualViewport) return;
     window._futurVvBound = true;
@@ -1415,10 +1444,16 @@
       const sheet = document.getElementById('futur-sheet');
       if (!sheet) return;
       if (state.sheetMode === 'large') {
-        const kbH = Math.max(0, window.innerHeight - window.visualViewport.height - (window.visualViewport.offsetTop || 0));
+        const vv = window.visualViewport;
+        const kbH = Math.max(0, window.innerHeight - vv.height - (vv.offsetTop || 0));
         sheet.style.setProperty('--futur-kb-inset', `${Math.round(kbH)}px`);
+        sheet.style.setProperty('--futur-vv-top', `${Math.max(0, Math.round(vv.offsetTop || 0))}px`);
+        if (window.scrollY !== 0) {
+          try { window.scrollTo(0, 0); } catch (_) {}
+        }
       } else {
         sheet.style.setProperty('--futur-kb-inset', '0px');
+        sheet.style.setProperty('--futur-vv-top', '0px');
       }
     };
     window.visualViewport.addEventListener('resize', syncVv);
@@ -1451,8 +1486,8 @@
     let lastDy = 0;
 
     const onStart = (e) => {
-      // Ne pas intercepter les boutons ni l'input de recherche ni le scroll interne de la liste
-      if (e.target && e.target.closest('button, input')) return;
+      // Ne pas intercepter les boutons, l'input ni la pilule de recherche ni le scroll interne de la liste
+      if (e.target && e.target.closest('button, input, .futur-sheet-search-pill')) return;
       const resultsEl = document.getElementById('futur-sheet-search-results');
       if (resultsEl && resultsEl.contains(e.target) && resultsEl.scrollTop > 2) return;
 
@@ -1583,12 +1618,13 @@
 
         if (state.pinchStartDist > 10) {
           const factor = state.pinchStartDist / Math.max(10, dist);
-          state.targetCamDist = Math.max(360, Math.min(2200, state.pinchStartCam * factor));
+          state.targetCamDist = Math.max(260, Math.min(2400, state.pinchStartCam * factor));
+          if (state.targetCamDist > 1100) state.targetPanZ += (0 - state.targetPanZ) * 0.14;
         }
         const dMidX = midX - state.pinchMidX;
         const dMidY = midY - state.pinchMidY;
-        state.targetYaw = Math.max(-0.95, Math.min(0.95, state.pinchStartYaw + dMidX * 0.0045));
-        state.targetPitch = Math.max(-0.75, Math.min(0.75, state.pinchStartPitch + dMidY * 0.0045));
+        state.targetYaw = Math.max(-1.15, Math.min(1.15, state.pinchStartYaw + dMidX * 0.0055));
+        state.targetPitch = Math.max(-0.85, Math.min(0.85, state.pinchStartPitch + dMidY * 0.0055));
         state.dragMoved = true;
         return;
       }
@@ -1601,16 +1637,26 @@
         state.lastY = e.clientY;
 
         if (state.dragMode === 'orbit') {
-          state.targetYaw = Math.max(-1.05, Math.min(1.05, state.targetYaw + dx * 0.0055));
-          state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.0055));
+          state.targetYaw = Math.max(-1.15, Math.min(1.15, state.targetYaw + dx * 0.006));
+          state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.006));
         } else {
           const panScale = state.camDist / 860;
           state.targetPanX -= dx * panScale;
           state.targetPanY -= dy * panScale;
-          state.dragTiltYaw = Math.max(-0.08, Math.min(0.08, state.dragTiltYaw + dx * 0.00055));
-          state.dragTiltPitch = Math.max(-0.06, Math.min(0.06, state.dragTiltPitch + dy * 0.00055));
+          // Parallaxe inertielle 3D fluide entre le Plan 1 et le Plan 2 lors du glissement
+          if (!state.reducedMotion) {
+            state.dragTiltYaw = Math.max(-0.22, Math.min(0.22, state.dragTiltYaw + dx * 0.0014));
+            state.dragTiltPitch = Math.max(-0.15, Math.min(0.15, state.dragTiltPitch + dy * 0.0011));
+          }
         }
       } else if (e.pointerType !== 'touch') {
+        if (!state.reducedMotion && state.width > 0 && state.height > 0) {
+          const rect = canvas.getBoundingClientRect();
+          const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+          const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
+          state.targetHoverYaw = nx * 0.065;
+          state.targetHoverPitch = -ny * 0.045;
+        }
         const hit = _hitTest(e.clientX, e.clientY, false);
         const newHover = hit ? hit.nodeId : null;
         if (newHover !== state.hoveredNodeId) {
@@ -1650,7 +1696,7 @@
             state.lastTapTime = 0;
           } else {
             state.lastTapTime = now;
-            if (state.selectedNodeId || state.sheetMode !== 'mini') {
+            if ((state.selectedNodeId || state.sheetMode !== 'mini') && (performance.now() - (state._sheetOpenedAt || 0) > 260)) {
               closeToMini();
             }
           }
@@ -1662,10 +1708,48 @@
     canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+    canvas.addEventListener('pointerleave', () => {
+      state.targetHoverYaw = 0;
+      state.targetHoverPitch = 0;
+    });
+
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const delta = e.deltaY * (e.deltaMode === 1 ? 26 : 1);
-      state.targetCamDist = Math.max(360, Math.min(2200, state.targetCamDist * (1 + delta * 0.0012)));
+      const mult = e.deltaMode === 1 ? 26 : 1;
+      const dy = e.deltaY * mult;
+      const dx = e.deltaX * mult;
+
+      if (e.shiftKey) {
+        // Shift + molette : rotation orbitale 3D libre autour des 2 plans
+        state.targetYaw = Math.max(-1.15, Math.min(1.15, state.targetYaw + (dx || dy) * 0.0032));
+        state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.0022));
+        return;
+      }
+
+      // Zoom/dézoom fluide traversant la profondeur 3D entre Plan 1 (Z=0) et Plan 2 (Z=-440)
+      const nextDist = state.targetCamDist * (1 + dy * 0.0013);
+      if (dy < 0 && state.targetCamDist <= 420 && state.nodes.some(n => !n.connected)) {
+        // Continuer à zoomer plonge en profondeur vers le Plan 2
+        state.targetPanZ = Math.max(PLANE2_Z, state.targetPanZ + dy * 0.9);
+      } else if (dy > 0 && state.targetPanZ < 0) {
+        // Dézoomer remonte d'abord du Plan 2 vers le Plan 1
+        state.targetPanZ = Math.min(0, state.targetPanZ + dy * 1.1);
+      }
+      state.targetCamDist = Math.max(260, Math.min(2400, nextDist));
+
+      // Défilement horizontal trackpad -> légère orbite/parallaxe 3D
+      if (Math.abs(dx) > 1.5) {
+        const panScale = state.camDist / 860;
+        state.targetPanX += dx * panScale * 0.65;
+        if (!state.reducedMotion) {
+          state.dragTiltYaw = Math.max(-0.20, Math.min(0.20, state.dragTiltYaw - dx * 0.0012));
+        }
+      } else if (!state.reducedMotion && state.width > 0) {
+        // Subtil angle 3D cinétique au zoom/dézoom pour sentir immédiatement le relief entre les 2 plans
+        const rect = canvas.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        state.dragTiltYaw = Math.max(-0.18, Math.min(0.18, state.dragTiltYaw + nx * Math.sign(dy) * -0.018));
+      }
     }, { passive: false });
 
     window.addEventListener('resize', () => {
@@ -1678,6 +1762,9 @@
     state.targetPitch = 0;
     state.targetPanX = 0;
     state.targetPanY = 0;
+    state.targetPanZ = 0;
+    state.targetHoverYaw = 0;
+    state.targetHoverPitch = 0;
     const hasFront = state.nodes.some(n => n.connected);
     const hasBack = state.nodes.some(n => !n.connected);
     state.targetCamDist = (hasFront && hasBack) ? 1060 : (state.nodes.length > 10 ? 1120 : 920);
@@ -1820,6 +1907,113 @@
     }
   }
 
+  async function deleteCard(personId, actKey) {
+    if (!personId || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+    const p = db.people.find(x => x.id === personId);
+    if (!p) return;
+
+    const key = actKey || 'birth';
+    const nd = state.nodes.find(n => n.id === personId);
+    const fullName = (nd && nd.fullName) || `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim() || 'cette personne';
+    const actLabel = (ACT_META[key] || ACT_META.other).label;
+    const isLastCard = !nd || nd.docs.length <= 1;
+
+    const msg = isLastCard
+      ? `Supprimer définitivement la carte « ${actLabel} » de ${fullName}, ses documents et tous les liens qui la relient ?`
+      : `Supprimer la carte « ${actLabel} » de ${fullName}, ses documents et les liens associés à cet acte ?`;
+
+    if (typeof appleConfirm === 'function') {
+      const ok = await appleConfirm(msg, {
+        title: 'Supprimer la carte',
+        confirmText: 'Supprimer',
+        destructive: true
+      });
+      if (!ok) return;
+    }
+
+    // 1. Supprimer le brouillon d'enquête de cet acte
+    const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(personId, key) : `${personId}::${key}`;
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && enqueteDrafts[dKey]) {
+      delete enqueteDrafts[dKey];
+    }
+
+    // 2. Supprimer tout événement correspondant à cet acte sur la personne (y compris fichiers joints et extraction)
+    if (Array.isArray(p.events)) {
+      const matchKey = (ev) => {
+        if (!ev) return false;
+        const t = String(ev.type || '').toLowerCase();
+        const evKey = (t.includes('naiss') || t.includes('bapt')) ? 'birth'
+          : (t.includes('mari') || t.includes('union')) ? 'marriage'
+          : (t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul')) ? 'death'
+          : 'other';
+        return evKey === key;
+      };
+      p.events = p.events.filter(ev => !matchKey(ev));
+    }
+
+    // 3. Nettoyer les liens associés à cet acte
+    if (key === 'birth') {
+      p.fatherId = null;
+      p.motherId = null;
+    } else if (key === 'marriage') {
+      p.spouseIds = [];
+      db.people.forEach((other) => {
+        if (Array.isArray(other.spouseIds)) {
+          other.spouseIds = other.spouseIds.filter(id => id !== personId);
+        }
+      });
+    }
+
+    // 4. Si aucune autre carte ne reste pour cette personne, couper TOUS les liens dans les deux sens et retirer la fiche temporaire
+    const remainingDocs = _collectPersonDocuments(p);
+    if (remainingDocs.length === 0) {
+      p.fatherId = null;
+      p.motherId = null;
+      p.spouseIds = [];
+      db.people.forEach((other) => {
+        if (other.fatherId === personId) other.fatherId = null;
+        if (other.motherId === personId) other.motherId = null;
+        if (Array.isArray(other.spouseIds)) {
+          other.spouseIds = other.spouseIds.filter(id => id !== personId);
+        }
+      });
+
+      const isRoot = db.rootPersonId && db.rootPersonId === personId;
+      const isAppOnlyPerson = !p.gedRef || p.dataOrigin === 'USER_UNVERIFIED' || p.isTemporary;
+      if (!isRoot && isAppOnlyPerson) {
+        db.people = db.people.filter(x => x.id !== personId);
+      }
+    }
+
+    // 5. Persister et rafraîchir toutes les vues
+    if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
+    if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+
+    buildSceneGraph();
+    if (state.selectedNodeId === personId) {
+      const updatedNode = state.nodes.find(n => n.id === personId);
+      if (!updatedNode) {
+        closeToMini();
+      } else {
+        renderPersonSheet();
+      }
+    }
+    if (typeof renderSourcesView === 'function') renderSourcesView();
+    if (typeof renderFicheDirectoryView === 'function') renderFicheDirectoryView();
+    if (typeof renderPersonFiche === 'function' && typeof activeFichePersonId !== 'undefined' && activeFichePersonId) {
+      if (activeFichePersonId === personId && !db.people.some(x => x.id === personId)) {
+        if (typeof closePersonFiche === 'function') closePersonFiche();
+      } else {
+        renderPersonFiche();
+      }
+    }
+    if (typeof renderTreeView === 'function' && typeof currentView !== 'undefined' && currentView === 'tree') {
+      renderTreeView();
+    }
+    if (typeof showToast === 'function') showToast('Carte et liens supprimés');
+  }
+
   window.Futur3DEngine = {
     mount,
     unmount,
@@ -1842,6 +2036,7 @@
     openPerson,
     openAct,
     editExtraction,
+    deleteCard,
     openSelectedFiche: () => openPerson(state.selectedNodeId),
     openSelectedAct: (actKey) => openAct(state.selectedNodeId, actKey)
   };

@@ -36571,12 +36571,15 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
 
     const rad = ql.scale > 1.15 ? Math.max(6, 22 - (ql.scale - 1) * 16) : 22;
 
+    const isDarkTheme = document.documentElement.classList.contains('dark');
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
-    ctx.shadowBlur = 42;
-    ctx.shadowOffsetY = 14;
+    if (!isDarkTheme) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
+      ctx.shadowBlur = 42;
+      ctx.shadowOffsetY = 14;
+    }
     _roundRectPath(ctx, drawX, drawY, drawW, drawH, rad);
-    ctx.fillStyle = ql.isPdfDoc ? '#FFFFFF' : 'rgba(255, 255, 255, 0.04)';
+    ctx.fillStyle = ql.isPdfDoc ? '#FFFFFF' : (isDarkTheme ? '#1C1C1E' : 'rgba(255, 255, 255, 0.04)');
     ctx.fill();
     ctx.restore();
 
