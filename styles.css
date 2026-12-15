@@ -10015,6 +10015,10 @@ html.dark .enquete-uncertain-dot {
   background: rgba(0, 0, 0, 0.035);
   border: 0.5px solid rgba(0, 0, 0, 0.09);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 html.dark .enquete-sec1-doc-frame {
   background: rgba(255, 255, 255, 0.05);
@@ -10026,6 +10030,9 @@ html.dark .enquete-sec1-doc-frame {
   height: 100%;
   object-fit: cover;
   display: block;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .enquete-sec1-doc-iframe {
   width: 100%;
@@ -10104,9 +10111,9 @@ html.dark .enquete-sec1-doc-empty {
   background: rgba(0, 136, 255, 0.34);
 }
 .enquete-doc-hl-box.is-active {
-  background: rgba(255, 141, 40, 0.36);
-  border-color: var(--apple-orange);
-  box-shadow: 0 0 0 2px rgba(255, 141, 40, 0.35);
+  background: rgba(0, 136, 255, 0.36);
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 2px rgba(0, 136, 255, 0.34);
   z-index: 2;
 }
 
@@ -13215,15 +13222,24 @@ html.platform-mobile .batch-header-import-btn {
   left: 0;
   right: 0;
   margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
   text-align: center;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--apple-label-2);
-  word-break: break-word;
   opacity: 1;
   transform: translateY(0);
   transition: opacity 0.28s cubic-bezier(0.32, 0.72, 0, 1),
               transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.batch-imported-file-line {
+  max-width: 100%;
+  padding: 0 8px;
+  line-height: 1.35;
 }
 
 .batch-imported-files-label.is-hidden {
@@ -13284,18 +13300,53 @@ html.platform-mobile .batch-header-import-btn {
   margin: 0 auto;
 }
 
+.batch-step2-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .batch-prompt-pill {
-  height: 36px;
-  padding: 0 16px;
+  height: 38px;
+  padding: 0 18px;
   border-radius: 9999px;
   background: var(--apple-fill-4);
   color: var(--apple-label-1);
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
+  line-height: 1;
   border: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-prompt-pill svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+  flex-shrink: 0;
+}
+.batch-prompt-pill:hover {
+  background: var(--apple-fill-3);
+}
+.batch-prompt-pill:active {
+  transform: scale(0.96);
+}
+html.platform-mobile .batch-prompt-pill {
+  height: 44px;
+  padding: 0 20px;
+  font-size: 14.5px;
+  gap: 8px;
+}
+html.platform-mobile .batch-prompt-pill svg {
+  width: 16px;
+  height: 16px;
 }
 
 .batch-step3-card {
@@ -13721,17 +13772,35 @@ html.platform-mobile .ios27-root-modal {
 /* ==========================================================================
    VUE FUTUR — ESPACE 3D PLAT & PROFONDEUR FLOTTANTE (APPLE HIG MACOS 27 / IOS 27)
    ========================================================================== */
+html.platform-mobile main > section#view-futur.futur-3d-stage,
+html.platform-desktop main > section#view-futur.futur-3d-stage,
+html body main > section#view-futur.futur-3d-stage,
+#view-futur.futur-3d-stage,
 .futur-3d-stage {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100dvh;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100dvh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
   z-index: var(--z-content, 10);
   overflow: hidden;
   background: var(--apple-window-bg);
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+}
+#view-futur.futur-3d-stage.has-large-sheet {
+  z-index: 115 !important;
 }
 .futur-3d-stage.hidden {
   display: none !important;
@@ -13748,13 +13817,166 @@ html.platform-mobile .ios27-root-modal {
   cursor: grabbing;
 }
 
+/* Fondu progressif supérieur FUTUR (identique au header Analyse — Scroll Edge Effect Soft) */
+.futur-top-header-fade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(env(safe-area-inset-top, 0px) + 74px);
+  z-index: 36;
+  pointer-events: none;
+  background: linear-gradient(180deg, #FFFFFF 0%, rgba(255, 255, 255, 0.92) 38%, rgba(255, 255, 255, 0.45) 74%, rgba(255, 255, 255, 0) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+}
+html.dark .futur-top-header-fade {
+  background: linear-gradient(180deg, #1E1E1E 0%, rgba(30, 30, 30, 0.92) 38%, rgba(30, 30, 30, 0.45) 74%, rgba(30, 30, 30, 0) 100%);
+}
+html.platform-mobile .futur-top-header-fade {
+  height: calc(env(safe-area-inset-top, 0px) + 68px);
+  background: linear-gradient(180deg, #F2F2F7 0%, rgba(242, 242, 247, 0.92) 38%, rgba(242, 242, 247, 0.45) 74%, rgba(242, 242, 247, 0) 100%);
+}
+html.dark.platform-mobile .futur-top-header-fade {
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.45) 74%, rgba(0, 0, 0, 0) 100%);
+}
+
+/* Bouton Légende (i) rond Apple HIG iOS 27 / macOS 27 Liquid Glass — cercle parfait, passe DERRIÈRE la Sheet (z:42) */
+.futur-legend-btn,
+.futur-legend-btn.liquid-glass {
+  position: absolute;
+  top: 70px;
+  right: 20px;
+  z-index: 42;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  corner-shape: round !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.68) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.78) !important;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: auto;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+html.dark .futur-legend-btn,
+html.dark .futur-legend-btn.liquid-glass {
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+.futur-legend-btn:active {
+  transform: scale(0.92);
+}
+.futur-legend-btn.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF;
+  border-color: var(--apple-blue) !important;
+  box-shadow: 0 6px 18px rgba(0, 136, 255, 0.32) !important;
+}
+html.platform-mobile .futur-legend-btn,
+html.platform-mobile .futur-legend-btn.liquid-glass {
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+
+.futur-legend-popover {
+  position: absolute;
+  top: 114px;
+  right: 20px;
+  z-index: 44;
+  width: min(296px, calc(100vw - 32px));
+  padding: 14px 16px;
+  border-radius: 22px;
+  border: 0.5px solid rgba(255, 255, 255, 0.58);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.12);
+  transform-origin: top right;
+  opacity: 0;
+  transform: scale(0.92) translateY(-6px);
+  pointer-events: none;
+  touch-action: auto;
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.dark .futur-legend-popover {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+}
+html.platform-mobile .futur-legend-popover {
+  top: calc(env(safe-area-inset-top, 0px) + 116px);
+  right: calc(16px + env(safe-area-inset-right, 0px));
+}
+.futur-legend-popover.is-open {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  pointer-events: auto;
+}
+.futur-legend-popover.hidden {
+  display: none !important;
+}
+
+.futur-legend-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--apple-label-1);
+  margin-bottom: 10px;
+}
+.futur-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.futur-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.futur-legend-line {
+  flex-shrink: 0;
+}
+.futur-legend-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.futur-legend-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  line-height: 1.2;
+}
+.futur-legend-desc {
+  font-size: 11.5px;
+  color: var(--apple-label-2);
+  line-height: 1.3;
+  margin-top: 1px;
+}
+.futur-legend-foot {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 0.5px solid var(--border-hairline);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--apple-label-2);
+}
+
 .futur-3d-add-fab {
   position: absolute;
-  right: 22px;
-  bottom: 26px;
-  z-index: var(--z-toolbar, 50);
-  width: 54px;
-  height: 54px;
+  right: 20px;
+  bottom: 108px;
+  z-index: 62;
+  width: 50px;
+  height: 50px;
   border-radius: 9999px;
   border: none;
   background: var(--apple-blue);
@@ -13762,10 +13984,21 @@ html.platform-mobile .ios27-root-modal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px rgba(0, 136, 255, 0.34), 0 2px 8px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 8px 22px rgba(0, 136, 255, 0.30), 0 2px 6px rgba(0, 0, 0, 0.10);
   cursor: pointer;
   touch-action: auto;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease, box-shadow 0.2s ease;
+  will-change: bottom, transform, opacity;
+  transition:
+    bottom 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    filter 0.16s ease;
+}
+.futur-3d-add-fab.is-above-small {
+  bottom: 204px;
+}
+.futur-3d-add-fab.is-dragging-follow {
+  transition: none !important;
 }
 .futur-3d-add-fab:hover {
   filter: brightness(1.06);
@@ -13774,11 +14007,21 @@ html.platform-mobile .ios27-root-modal {
 .futur-3d-add-fab:active {
   transform: scale(0.93);
 }
+.futur-3d-add-fab.is-hidden-large {
+  opacity: 0;
+  transform: scale(0.84);
+  pointer-events: none;
+}
+
+/* Mobile iOS 27 HIG : FAB 52×52, 16px du bord droit, 14px au-dessus de la Sheet */
 html.platform-mobile .futur-3d-add-fab {
-  right: 18px;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 24px);
-  width: 56px;
-  height: 56px;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  width: 52px;
+  height: 52px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 98px);
+}
+html.platform-mobile .futur-3d-add-fab.is-above-small {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 204px);
 }
 
 /* Fermeture morphing lente et soyeuse (120fps GPU) lors de l'intégration d'un document dans FUTUR */
@@ -13801,108 +14044,490 @@ html.platform-mobile .futur-3d-add-fab {
     opacity 0.36s ease 0.26s !important;
 }
 
-.futur-3d-icon-btn {
-  width: 32px;
-  height: 32px;
+/* ==========================================================================
+   SHEET APPLE HIG iOS 27 / macOS 27 LIQUID GLASS (3 ÉTATS : mini / small / large)
+   ========================================================================== */
+@keyframes futurSheetContentIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.futur-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  border-radius: 38px 38px 0 0;
+  padding: 0 calc(16px + env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 14px) calc(16px + env(safe-area-inset-left, 0px));
+  border-top: 0.5px solid rgba(255, 255, 255, 0.62);
+  box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.08);
+  touch-action: none;
+  pointer-events: auto;
+  overflow: hidden;
+  will-change: height, transform;
+  transform: translate3d(0, 0, 0);
+  transition:
+    height 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+    max-height 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.48s cubic-bezier(0.32, 0.72, 0, 1),
+    border-radius 0.32s ease;
+}
+.futur-sheet.is-entering {
+  transform: translate3d(0, 100%, 0);
+}
+.futur-sheet.is-dragging {
+  transition: none !important;
+}
+html.dark .futur-sheet {
+  border-top-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 -12px 38px rgba(0, 0, 0, 0.48);
+}
+
+/* 3 états Apple HIG iOS 27 :
+   - mini (84px) : barre de recherche seule
+   - small (206px) : détails personne + croix haute/large + Ouvrir l'acte / Voir la fiche
+   - large (couvre 100% du header, arrondis squircle 38px en haut, croix alignée pixel-pour-pixel sur le bouton Back <) */
+.futur-sheet.is-mini {
+  height: calc(env(safe-area-inset-bottom, 0px) + 84px);
+}
+.futur-sheet.is-small {
+  height: calc(env(safe-area-inset-bottom, 0px) + 190px);
+  max-height: 46dvh;
+}
+.futur-sheet.is-large {
+  z-index: 120;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--futur-kb-inset, 0px));
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px));
+  border-radius: 38px 38px 0 0;
+}
+
+/* En état LARGE : le grabber flotte délicatement en haut, la ligne recherche démarre à +6px pour aligner X exactement sur le bouton Back < */
+.futur-sheet.is-large .futur-sheet-grabber-zone {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 5px 0 2px;
+  z-index: 2;
+}
+.futur-sheet.is-large .futur-sheet-search-mode {
+  padding-top: 6px;
+}
+
+/* Variante macOS 27 Desktop : Sheet squircle flottante centrée */
+html.platform-desktop .futur-sheet {
+  left: 50%;
+  right: auto;
+  bottom: 18px;
+  transform: translate3d(-50%, 0, 0);
+  width: min(460px, calc(100vw - 320px));
+  border-radius: 28px;
+  padding: 0 16px 14px;
+  border: 0.5px solid rgba(255, 255, 255, 0.62);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.12);
+}
+html.platform-desktop .futur-sheet.is-entering {
+  transform: translate3d(-50%, calc(100% + 28px), 0);
+}
+html.dark.platform-desktop .futur-sheet {
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.52);
+}
+html.platform-desktop .futur-sheet.is-mini {
+  height: 76px;
+}
+html.platform-desktop .futur-sheet.is-small {
+  height: 172px;
+}
+html.platform-desktop .futur-sheet.is-large {
+  height: min(640px, calc(100dvh - 36px));
+  border-radius: 28px;
+}
+html.platform-desktop .futur-sheet.is-large .futur-sheet-search-mode {
+  padding-top: 14px;
+}
+
+.futur-sheet-grabber-zone {
+  width: 100%;
+  padding: 7px 0 6px;
+  display: flex;
+  justify-content: center;
+  cursor: grab;
+  flex-shrink: 0;
+}
+.futur-sheet-grabber {
+  width: 36px;
+  height: 5px;
   border-radius: 9999px;
+  background: rgba(60, 60, 67, 0.30);
+}
+html.dark .futur-sheet-grabber {
+  background: rgba(235, 235, 245, 0.30);
+}
+
+.futur-sheet-search-mode {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.futur-sheet-search-mode.hidden,
+.futur-sheet-person-mode.hidden,
+.futur-sheet-search-results.hidden,
+.futur-sheet-close-btn.hidden,
+.futur-sheet-clear-btn.hidden {
+  display: none !important;
+}
+
+.futur-sheet-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.futur-sheet-search-pill {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  touch-action: auto;
+}
+html.platform-desktop .futur-sheet-search-pill {
+  height: 38px;
+}
+
+.futur-sheet-search-ico {
+  color: var(--apple-label-2);
+}
+
+.futur-sheet-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   border: none;
   background: transparent;
+  color: var(--apple-label-1);
+  font-size: 16px;
+  font-weight: 400;
+  outline: none !important;
+  -webkit-appearance: none;
+  touch-action: auto;
+}
+html.platform-desktop .futur-sheet-search-input {
+  font-size: 14px;
+}
+.futur-sheet-search-input::placeholder {
+  color: var(--apple-label-2);
+}
+.futur-sheet-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.futur-sheet-clear-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-label-3);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: auto;
+}
+
+.futur-sheet-search-results {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  margin-top: 12px;
+  padding-bottom: 12px;
+}
+.futur-sheet-search-results.is-anim-in,
+.futur-sheet-person-mode.is-anim-in {
+  animation: futurSheetContentIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.futur-sheet-section-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  padding: 0 6px 8px;
+}
+
+.futur-sheet-list-group {
+  border-radius: 18px;
+  background: var(--apple-card-bg);
+  overflow: hidden;
+}
+
+.futur-sheet-list-row {
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 0.5px solid var(--border-hairline);
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  touch-action: auto;
+  transition: background-color 0.14s ease;
+}
+.futur-sheet-list-row:last-child {
+  border-bottom: none;
+}
+.futur-sheet-list-row:active,
+.futur-sheet-list-row:hover {
+  background: var(--apple-fill-5);
+}
+
+.futur-sheet-row-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+}
+.futur-sheet-row-sub {
+  font-size: 12.5px;
+  color: var(--apple-label-2);
+  margin-top: 1px;
+}
+.futur-sheet-chev {
+  color: var(--apple-label-3);
+}
+
+.futur-sheet-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px 16px 24px;
+  gap: 8px;
+}
+.futur-sheet-empty-gray {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--apple-label-2);
+}
+.futur-sheet-add-missing-btn {
+  border: none;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 10px 16px;
+  min-height: 44px;
+  border-radius: 9999px;
+  cursor: pointer;
+  touch-action: auto;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+.futur-sheet-add-missing-btn:hover,
+.futur-sheet-add-missing-btn:active {
+  background: rgba(0, 136, 255, 0.10);
+}
+
+.futur-sheet-person-mode {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+  padding-top: 0;
+  margin-top: -2px;
+}
+
+/* En-tête Small Sheet : bouton fermeture plus haut et plus gros (Apple HIG iOS 27 : 44×44) */
+.futur-sheet-small-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.futur-sheet-small-titlewrap {
+  flex: 1;
+  text-align: center;
+}
+.futur-sheet-head-spacer {
+  width: 36px;
+  flex-shrink: 0;
+}
+html.platform-mobile .futur-sheet-head-spacer {
+  width: 44px;
+}
+
+/* Bouton de fermeture Apple HIG iOS 27 / macOS 27 Liquid Glass (44×44 mobile, 36×36 desktop) */
+.futur-sheet-close-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.62);
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.80);
   color: var(--apple-label-1);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
-}
-.futur-3d-icon-btn:hover {
-  background: var(--apple-fill-4);
-}
-.futur-3d-icon-btn.is-active {
-  background: var(--apple-blue);
-  color: #FFFFFF;
-}
-html.platform-mobile .futur-3d-icon-btn {
-  width: 40px;
-  height: 40px;
-}
-
-.futur-3d-inspector {
-  position: absolute;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  z-index: 60;
-  width: min(400px, calc(100vw - 104px));
-  padding: 12px 14px;
-  border-radius: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-shrink: 0;
   touch-action: auto;
-  pointer-events: auto;
+  transition: background-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.futur-3d-inspector.hidden {
-  display: none !important;
+html.dark .futur-sheet-close-btn {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(58, 58, 62, 0.78);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
-html.platform-mobile .futur-3d-inspector {
-  width: min(380px, calc(100vw - 32px));
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 90px);
+.futur-sheet-close-btn:active {
+  transform: scale(0.92);
+}
+.futur-sheet-close-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+  flex-shrink: 0;
+}
+html.platform-mobile .futur-sheet-close-btn {
+  width: 44px;
+  height: 44px;
+}
+html.platform-mobile .futur-sheet-close-btn svg {
+  width: 19px;
+  height: 19px;
+}
+.futur-sheet-edit-btn {
+  color: var(--apple-label-1);
+}
+.futur-sheet-edit-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.85;
+  transform: translate(0.5px, -0.5px);
+}
+html.platform-mobile .futur-sheet-edit-btn svg {
+  width: 19px;
+  height: 19px;
 }
 
-.futur-3d-inspector-head {
+.futur-sheet-actions {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  align-items: center;
   gap: 10px;
+}
+.futur-sheet-actions svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.9;
+  flex-shrink: 0;
+}
+html.platform-mobile .futur-sheet-actions .futur-3d-btn-secondary,
+html.platform-mobile .futur-sheet-actions .futur-3d-btn-primary {
+  height: 44px;
+  font-size: 15px;
+}
+html.platform-mobile .futur-sheet-actions svg {
+  width: 17px;
+  height: 17px;
 }
 
 .futur-3d-inspector-name {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--apple-label-1);
+  line-height: 1.2;
+}
+html.platform-desktop .futur-3d-inspector-name {
+  font-size: 15px;
 }
 
 .futur-3d-inspector-sub {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--apple-label-2);
   margin-top: 2px;
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .futur-sheet,
+  .futur-legend-btn,
+  .futur-legend-popover,
+  .futur-sheet-close-btn {
+    background: var(--apple-card-bg) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .futur-top-header-fade {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
 .futur-3d-doc-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+}
+.futur-3d-doc-chips::-webkit-scrollbar {
+  display: none;
 }
 
 .futur-3d-doc-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  justify-content: center;
+  height: 30px;
+  padding: 0 13px;
   border-radius: 9999px;
-  border: 0.5px solid var(--apple-separator);
+  border: none;
   background: var(--apple-fill-5);
-  color: var(--apple-label-1);
-  font-size: 12px;
+  color: var(--apple-label-2);
+  font-size: 13px;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  touch-action: auto;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.platform-mobile .futur-3d-doc-chip {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13.5px;
+}
+.futur-3d-doc-chip:active {
+  transform: scale(0.95);
 }
 .futur-3d-doc-chip.is-active {
-  background: var(--apple-blue);
-  border-color: var(--apple-blue);
+  background: rgba(118, 118, 128, 0.24);
+  color: var(--apple-label-1);
+  font-weight: 600;
+}
+html.dark .futur-3d-doc-chip.is-active {
+  background: rgba(118, 118, 128, 0.44);
   color: #FFFFFF;
 }
-
-.futur-3d-doc-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 9999px;
-  flex-shrink: 0;
-}
-.futur-3d-doc-dot.is-verified { background: var(--apple-green); }
-.futur-3d-doc-dot.is-draft { background: var(--apple-orange); }
-.futur-3d-doc-chip.is-active .futur-3d-doc-dot { background: #FFFFFF; }
 
 .futur-3d-inspector-actions {
   display: flex;
@@ -13930,9 +14555,15 @@ html.platform-mobile .futur-3d-inspector {
   background: var(--apple-fill-4);
   color: var(--apple-label-1);
 }
+.futur-3d-btn-secondary:hover {
+  background: var(--apple-fill-3);
+}
 .futur-3d-btn-primary {
-  background: var(--apple-blue);
-  color: #FFFFFF;
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+}
+.futur-3d-btn-primary:hover {
+  background: var(--apple-fill-3);
 }
 .futur-3d-btn-secondary:active,
 .futur-3d-btn-primary:active {
@@ -13964,6 +14595,1304 @@ html.platform-mobile .futur-3d-inspector {
   opacity: 0;
   transform: scale(0.92);
   pointer-events: none;
+}
+
+/* ==========================================================================
+   DÉPÔT DE DOCUMENT — MORPHING VALIDER SUR CROIX + ÉTAPE VÉRIFIER L'EXTRACTION
+   ========================================================================== */
+.batch-header-right-slot {
+  position: relative;
+  min-width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+html.platform-mobile .batch-header-right-slot {
+  min-width: 44px;
+  height: 44px;
+}
+
+.batch-header-close-morph {
+  transition: opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+              transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.batch-header-close-morph.is-replaced {
+  opacity: 0 !important;
+  transform: scale(0.58) !important;
+  pointer-events: none !important;
+}
+
+.batch-header-validate-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%) scale(1);
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-blue);
+  color: #FFFFFF;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: none !important;
+  opacity: 1;
+  transition: opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+              transform 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.28s ease,
+              color 0.28s ease,
+              filter 0.16s ease;
+}
+html.platform-mobile .batch-header-validate-btn {
+  width: 44px;
+  height: 44px;
+}
+.batch-header-validate-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.batch-header-validate-btn:active:not(:disabled) {
+  transform: translateY(-50%) scale(0.94);
+}
+.batch-header-validate-btn.is-verify-locked,
+.batch-header-validate-btn.is-verify-locked:disabled {
+  background: var(--apple-fill-3) !important;
+  color: var(--apple-label-3) !important;
+  cursor: not-allowed !important;
+  filter: none !important;
+}
+.batch-header-validate-btn.is-hidden {
+  opacity: 0 !important;
+  transform: translateY(-50%) scale(0.72) !important;
+  pointer-events: none !important;
+}
+
+.batch-header-title {
+  max-width: calc(100% - 172px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* En mode Vérifier l'extraction, la couche Liquid Glass unifiée couvre header + barre d'avancement sans double-flou */
+.batch-fullscreen-sheet.is-verify-mode .batch-fullscreen-header::before {
+  display: none !important;
+}
+
+/* Bouton "Vérifier l'extraction" en bas à droite (animation douce Apple HIG iOS 27) */
+.batch-verify-extract-btn {
+  height: 40px;
+  padding: 0 14px 0 16px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-card-bg);
+  color: var(--apple-blue);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease;
+}
+html.platform-mobile .batch-verify-extract-btn {
+  height: 44px;
+  padding: 0 16px 0 18px;
+  font-size: 15px;
+}
+.batch-verify-extract-btn:hover:not(:disabled) {
+  background: var(--apple-fill-4);
+}
+.batch-verify-extract-btn:active:not(:disabled) {
+  transform: translate3d(0, 0, 0) scale(0.95);
+}
+.batch-verify-extract-btn.is-hidden {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.90);
+  pointer-events: none;
+}
+
+/* Page intégrée "Vérifier l'extraction" avec header + barre d'avancement en Liquid Glass + fondu vers le haut */
+.batch-fullscreen-scroll.is-under-verify {
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.batch-verify-page {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  background: var(--apple-window-bg);
+  transform: translate3d(100%, 0, 0);
+  opacity: 0.96;
+  will-change: transform, opacity;
+  transition: transform 0.40s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.24s ease;
+}
+.batch-verify-page.is-open {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+}
+.batch-verify-page.hidden {
+  display: none !important;
+}
+
+/* Couche supérieure unifiée Liquid Glass + fondu progressif (header + barre d'avancement) */
+.batch-verify-top-glass {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 18;
+  padding-top: calc(env(safe-area-inset-top, 0px) + 56px);
+  padding-bottom: 18px;
+  background: linear-gradient(180deg, #FFFFFF 0%, rgba(255, 255, 255, 0.94) 56%, rgba(255, 255, 255, 0.48) 82%, rgba(255, 255, 255, 0) 100%);
+  -webkit-backdrop-filter: blur(var(--liquid-blur, 22px)) saturate(var(--liquid-saturate, 180%));
+  backdrop-filter: blur(var(--liquid-blur, 22px)) saturate(var(--liquid-saturate, 180%));
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 78%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 78%, transparent 100%);
+  pointer-events: none;
+}
+html.dark .batch-verify-top-glass {
+  background: linear-gradient(180deg, #1E1E1E 0%, rgba(30, 30, 30, 0.94) 56%, rgba(30, 30, 30, 0.48) 82%, rgba(30, 30, 30, 0) 100%);
+}
+html.platform-mobile .batch-verify-top-glass {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 58px);
+  background: linear-gradient(180deg, #F2F2F7 0%, rgba(242, 242, 247, 0.94) 56%, rgba(242, 242, 247, 0.48) 82%, rgba(242, 242, 247, 0) 100%);
+}
+html.dark.platform-mobile .batch-verify-top-glass {
+  background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.94) 56%, rgba(0, 0, 0, 0.48) 82%, rgba(0, 0, 0, 0) 100%);
+}
+.batch-verify-top-glass > * {
+  pointer-events: auto;
+}
+
+/* Barre d'état d'avancement segmentée sous le header (style Apple HIG iOS 27) */
+.batch-verify-progress-wrap {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+  padding: 2px 20px 2px;
+}
+html.platform-mobile .batch-verify-progress-wrap {
+  padding: 2px 16px 2px;
+}
+
+.batch-verify-segments {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.batch-verify-seg-btn {
+  flex: 1 1 0%;
+  min-width: 0;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+html.platform-mobile .batch-verify-seg-btn {
+  height: 28px;
+}
+
+.batch-verify-seg-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--apple-fill-3);
+  overflow: hidden;
+  transition: background-color 0.22s ease;
+}
+
+.batch-verify-seg-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--apple-blue);
+  transform-origin: left center;
+  transform: scaleX(0) translateZ(0);
+  will-change: transform;
+  transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-verify-seg-btn.is-filled .batch-verify-seg-fill {
+  transform: scaleX(1) translateZ(0);
+  background: var(--apple-blue);
+}
+
+.batch-verify-seg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+}
+.batch-verify-seg-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--apple-label-1);
+  text-align: left;
+  min-width: 0;
+}
+html.platform-mobile .batch-verify-seg-title {
+  font-size: 14px;
+}
+
+/* Toggle "Mode Expert" Apple HIG iOS 27 (pilule compacte à droite du titre de section) */
+.batch-verify-expert-btn {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease, transform 0.16s ease;
+}
+.batch-verify-expert-btn:active {
+  transform: scale(0.94);
+}
+.batch-verify-expert-btn.is-active {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  color: #FFFFFF;
+}
+html.platform-mobile .batch-verify-expert-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+html.platform-mobile .batch-verify-expert-btn::before {
+  content: "";
+  position: absolute;
+  inset: -7px -4px;
+}
+
+.batch-verify-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(env(safe-area-inset-top, 0px) + 128px) 20px calc(44px + env(safe-area-inset-bottom, 0px));
+}
+html.platform-mobile .batch-verify-scroll {
+  padding: calc(env(safe-area-inset-top, 0px) + 134px) 16px calc(48px + env(safe-area-inset-bottom, 0px));
+}
+
+.batch-verify-body {
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@keyframes batchVerifyFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.batch-verify-section-anim {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  animation: batchVerifyFadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.batch-verify-section-static {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* Transitions douces Mode Expert (champs vides et groupes vides s'ouvrent/ferment en place) */
+.batch-verify-group-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: 18px;
+  transition:
+    grid-template-rows 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    margin-top 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    margin-bottom 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-verify-group-slot.is-stacked-cont {
+  margin-top: -10px;
+}
+.batch-verify-group-slot-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.batch-verify-group-slot.is-empty-hidden {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+.batch-verify-page.is-expert-mode .batch-verify-group-slot.is-empty-hidden {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-bottom: 18px;
+  pointer-events: auto;
+}
+.batch-verify-page.is-expert-mode .batch-verify-group-slot.is-stacked-cont.is-empty-hidden {
+  margin-top: -10px;
+}
+
+.batch-verify-field-slot {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease;
+}
+.batch-verify-field-slot-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+.batch-verify-field-slot.is-empty-hidden {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  pointer-events: none;
+}
+.batch-verify-page.is-expert-mode .batch-verify-field-slot.is-empty-hidden {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Séparateur hairline Retina 0.5px Apple HIG (inset gauche 16pt) uniquement entre lignes visibles */
+.batch-verify-field-slot.is-filled ~ .batch-verify-field-slot.is-filled::before,
+.batch-verify-page.is-expert-mode .batch-verify-field-slot + .batch-verify-field-slot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background: var(--border-hairline);
+  z-index: 1;
+}
+
+/* Ouverture / fermeture douce des blocs ajoutés via + / retirés via - */
+.batch-verify-expand-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-verify-expand-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+}
+.batch-verify-expand-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Bandeau discret si une section n'a aucun champ extrait hors Mode Expert */
+.batch-verify-empty-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  padding: 28px 16px;
+  font-size: 13.5px;
+  color: var(--apple-label-2);
+  transition: opacity 0.24s ease;
+}
+.batch-verify-page.is-expert-mode .batch-verify-empty-hint {
+  display: none;
+}
+.batch-verify-empty-hint-btn {
+  border: none;
+  background: transparent;
+  color: var(--apple-blue);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+
+.batch-verify-act-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.batch-verify-act-pill {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-card-bg);
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.batch-verify-act-pill.is-active {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  color: #FFFFFF;
+}
+
+/* En-tête de sous-catégorie aligné sur l'axe gauche 16pt (Apple HIG Inset Grouped Header) */
+.batch-verify-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 12px 6px 16px;
+  min-height: 30px;
+}
+.batch-verify-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.batch-verify-sub-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+}
+.batch-verify-plus-btn,
+.batch-verify-minus-btn {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-card-bg);
+  color: var(--apple-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.batch-verify-minus-btn {
+  color: var(--apple-red);
+}
+.batch-verify-plus-btn:active,
+.batch-verify-minus-btn:active {
+  transform: scale(0.90);
+}
+html.platform-mobile .batch-verify-plus-btn,
+html.platform-mobile .batch-verify-minus-btn {
+  width: 34px;
+  height: 34px;
+}
+html.platform-mobile .batch-verify-plus-btn::before,
+html.platform-mobile .batch-verify-minus-btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.batch-verify-card-cap {
+  padding: 9px 16px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--apple-label-2);
+}
+
+.batch-verify-group-card {
+  background: var(--apple-card-bg);
+  border-radius: 18px;
+  border: 0.5px solid var(--border-hairline);
+  overflow: hidden;
+}
+html.platform-desktop .batch-verify-group-card {
+  background: var(--apple-group-bg);
+}
+
+/* Règle stricte Apple HIG iOS 27 / macOS 27 : 1 champ = 1 ligne (44pt mobile / 40px desktop, marges 16pt G/D, 11pt H/B) */
+.batch-verify-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px;
+  flex-wrap: nowrap;
+}
+html.platform-mobile .batch-verify-row {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+}
+
+.batch-verify-row-label {
+  flex: 0 1 auto;
+  max-width: 48%;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--apple-label-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+html.platform-mobile .batch-verify-row-label {
+  font-size: 15px;
+}
+
+.batch-verify-row-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  background: transparent;
+  text-align: right;
+  font-size: 13.5px;
+  font-weight: 400;
+  color: var(--apple-label-1);
+  outline: none !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.platform-mobile .batch-verify-row-input {
+  font-size: 15px;
+}
+.batch-verify-row-input::placeholder {
+  color: var(--apple-label-3);
+}
+
+/* Menu dropdown natif du système (iOS / macOS / OS utilisateur), aligné à droite sur 1 ligne */
+.batch-verify-row-select {
+  flex: 0 1 auto;
+  max-width: 56%;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: -4px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-1);
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: right;
+  text-align-last: right;
+  outline: none !important;
+  cursor: pointer;
+  appearance: auto;
+  -webkit-appearance: menulist-button;
+}
+html.platform-mobile .batch-verify-row-select {
+  font-size: 15px;
+}
+
+.batch-verify-scan-preview {
+  position: relative;
+  width: 100%;
+  max-height: 224px;
+  margin-bottom: 18px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-card-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: zoom-in;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-verify-scan-preview.is-pdf {
+  height: 220px;
+}
+.batch-verify-scan-preview.is-ql-pressing,
+.enquete-sec1-doc-frame.is-ql-pressing {
+  transform: scale(0.982);
+}
+.batch-verify-scan-stage {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  max-height: 224px;
+  line-height: 0;
+}
+.batch-verify-scan-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 224px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+.batch-verify-hl-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.batch-verify-hl-box {
+  position: absolute;
+  border-radius: 3px;
+  background: rgba(0, 136, 255, 0.16);
+  border: 1px solid rgba(0, 136, 255, 0.78);
+  pointer-events: none;
+}
+.batch-verify-pdf-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  pointer-events: none;
+  background: #FFFFFF;
+}
+.batch-verify-pdf-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 224px;
+  width: auto;
+  height: auto;
+  pointer-events: none;
+}
+.enquete-sec1-pdf-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #FFFFFF;
+  pointer-events: none;
+}
+.batch-verify-pdf-badge {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  z-index: 3;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  background: rgba(28, 28, 30, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   APPLE HIG iOS 27 / macOS 27 — MODE « COUP D'ŒIL » (QUICK LOOK) HD RETINA & PDF
+   ========================================================================== */
+.apple-ql-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(12, 12, 16, 0.64);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  opacity: 0;
+  touch-action: none;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity 0.24s ease;
+}
+.apple-ql-overlay.hidden {
+  display: none !important;
+}
+.apple-ql-overlay.is-open {
+  opacity: 1;
+}
+
+.apple-ql-canvas-wrap {
+  position: absolute;
+  inset: 0;
+  transform: scale(0.90);
+  transition: transform 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.apple-ql-overlay.is-open .apple-ql-canvas-wrap {
+  transform: scale(1);
+}
+.apple-ql-canvas-wrap.hidden {
+  display: none !important;
+}
+.apple-ql-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: zoom-in;
+  touch-action: none;
+}
+.apple-ql-overlay.is-zoomed .apple-ql-canvas {
+  cursor: grab;
+}
+.apple-ql-overlay.is-zoomed .apple-ql-canvas:active {
+  cursor: grabbing;
+}
+
+/* Visionneuse PDF plein écran flottant dans Coup d'œil */
+.apple-ql-pdf-wrap {
+  position: absolute;
+  inset: calc(env(safe-area-inset-top, 0px) + 64px) calc(env(safe-area-inset-right, 0px) + 12px) calc(env(safe-area-inset-bottom, 0px) + 16px) calc(env(safe-area-inset-left, 0px) + 12px);
+  border-radius: 22px;
+  overflow: hidden;
+  background: #FFFFFF;
+  box-shadow: 0 24px 72px rgba(0, 0, 0, 0.48);
+  transform: scale(0.90);
+  transition: transform 0.30s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.platform-desktop .apple-ql-pdf-wrap {
+  inset: 62px 32px 28px 32px;
+}
+.apple-ql-overlay.is-open .apple-ql-pdf-wrap {
+  transform: scale(1);
+}
+.apple-ql-pdf-wrap.hidden {
+  display: none !important;
+}
+.apple-ql-pdf-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #FFFFFF;
+}
+
+/* Contrôles flottants alignés au pixel près sur le bouton de validation de la page d'extraction */
+.apple-ql-top-controls {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html.platform-mobile .apple-ql-top-controls {
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: calc(env(safe-area-inset-right, 0px) + 16px);
+}
+
+.apple-ql-tool-btn,
+.apple-ql-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  text-decoration: none;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+html.dark .apple-ql-tool-btn,
+html.dark .apple-ql-close-btn {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(54, 54, 58, 0.76);
+  color: #FFFFFF;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.apple-ql-tool-btn.hidden {
+  display: none !important;
+}
+.apple-ql-tool-btn.is-active {
+  background: rgba(235, 246, 255, 0.86);
+  border-color: rgba(0, 136, 255, 0.34);
+  color: var(--apple-blue);
+}
+html.dark .apple-ql-tool-btn.is-active {
+  background: rgba(0, 145, 255, 0.24);
+  border-color: rgba(0, 145, 255, 0.45);
+  color: var(--apple-blue);
+}
+.apple-ql-tool-btn svg,
+.apple-ql-close-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.0;
+}
+.apple-ql-tool-btn:hover,
+.apple-ql-close-btn:hover {
+  background: rgba(255, 255, 255, 0.90);
+}
+html.dark .apple-ql-tool-btn:hover,
+html.dark .apple-ql-close-btn:hover {
+  background: rgba(72, 72, 78, 0.86);
+}
+.apple-ql-tool-btn.is-active:hover {
+  background: rgba(224, 242, 255, 0.94);
+}
+html.dark .apple-ql-tool-btn.is-active:hover {
+  background: rgba(0, 145, 255, 0.34);
+}
+.apple-ql-tool-btn:active,
+.apple-ql-close-btn:active {
+  transform: scale(0.92);
+}
+html.platform-mobile .apple-ql-tool-btn,
+html.platform-mobile .apple-ql-close-btn {
+  width: 44px;
+  height: 44px;
+}
+html.platform-mobile .apple-ql-tool-btn svg,
+html.platform-mobile .apple-ql-close-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Pilule d'info flottante au toucher d'un champ surligné dans Coup d'œil (Liquid Glass clair) */
+.apple-ql-field-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+  z-index: 6;
+  max-width: min(90vw, 440px);
+  padding: 9px 16px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.80);
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  color: var(--apple-label-1);
+  font-size: 13px;
+  line-height: 1.25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  transform: translate3d(-50%, 10px, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.20s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.dark .apple-ql-field-pill {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(44, 44, 48, 0.82);
+  color: #FFFFFF;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+.apple-ql-field-pill.is-visible {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}
+.apple-ql-field-pill-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: var(--apple-blue);
+  flex-shrink: 0;
+}
+.apple-ql-field-pill-lbl {
+  color: var(--apple-label-2);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.apple-ql-field-pill-val {
+  color: var(--apple-label-1);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sélecteur multi-pages PDF / multi-documents Liquid Glass clair */
+.apple-ql-page-nav {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  z-index: 6;
+  height: 38px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  transform: translate3d(-50%, 0, 0);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+html.dark .apple-ql-page-nav {
+  border-color: rgba(255, 255, 255, 0.20);
+  background: rgba(54, 54, 58, 0.78);
+  color: #FFFFFF;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.apple-ql-page-nav.hidden {
+  display: none !important;
+}
+.apple-ql-overlay.has-page-nav .apple-ql-field-pill {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 66px);
+}
+.apple-ql-page-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, opacity 0.14s ease;
+}
+.apple-ql-page-btn:hover:not(:disabled) {
+  background: var(--apple-fill-4);
+}
+.apple-ql-page-btn:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+.apple-ql-page-btn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+.apple-ql-page-lbl {
+  min-width: 52px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  white-space: nowrap;
+}
+.apple-ql-nav-sep {
+  width: 0.5px;
+  height: 18px;
+  background: var(--border-hairline);
+  margin: 0 4px;
+}
+.apple-ql-doc-tab {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+.apple-ql-doc-tab.is-active {
+  background: rgba(118, 118, 128, 0.22);
+  color: var(--apple-label-1);
+  font-weight: 600;
+}
+html.dark .apple-ql-doc-tab.is-active {
+  background: rgba(255, 255, 255, 0.20);
+  color: #FFFFFF;
+}
+html.platform-mobile .apple-ql-page-nav {
+  height: 44px;
+  padding: 0 6px;
+}
+html.platform-mobile .apple-ql-page-btn {
+  width: 36px;
+  height: 36px;
+}
+html.platform-mobile .apple-ql-doc-tab {
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-ql-overlay,
+  .apple-ql-canvas-wrap,
+  .apple-ql-pdf-wrap,
+  .apple-ql-field-pill,
+  .batch-verify-scan-preview {
+    transition: none !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .apple-ql-overlay {
+    background: rgba(12, 12, 16, 0.94) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .apple-ql-tool-btn,
+  .apple-ql-close-btn,
+  .apple-ql-field-pill,
+  .apple-ql-page-nav {
+    background: var(--apple-card-bg) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+.batch-verify-doc-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.batch-verify-doc-pill {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-fill-5);
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.platform-mobile .batch-verify-doc-pill {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.batch-verify-doc-pill:active {
+  transform: scale(0.95);
+}
+.batch-verify-doc-pill.is-active {
+  background: rgba(118, 118, 128, 0.24);
+  color: var(--apple-label-1);
+  font-weight: 600;
+}
+html.dark .batch-verify-doc-pill.is-active {
+  background: rgba(118, 118, 128, 0.44);
+  color: #FFFFFF;
+}
+
+.batch-verify-textarea-card {
+  background: var(--apple-card-bg);
+  border-radius: 18px;
+  border: 0.5px solid var(--border-hairline);
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+html.platform-desktop .batch-verify-doc-switcher {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -10px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.batch-verify-doc-pill {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-fill-5);
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html.platform-mobile .batch-verify-doc-pill {
+  height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+.batch-verify-doc-pill:active {
+  transform: scale(0.95);
+}
+.batch-verify-doc-pill.is-active {
+  background: rgba(118, 118, 128, 0.24);
+  color: var(--apple-label-1);
+  font-weight: 600;
+}
+html.dark .batch-verify-doc-pill.is-active {
+  background: rgba(118, 118, 128, 0.44);
+  color: #FFFFFF;
+}
+
+.batch-verify-textarea-card {
+  background: var(--apple-group-bg);
+}
+.batch-verify-textarea-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.batch-verify-textarea-lbl {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+}
+.batch-verify-autofill-btn {
+  position: relative;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: none;
+  background: rgba(0, 136, 255, 0.12);
+  color: var(--apple-blue);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.batch-verify-autofill-btn:active {
+  transform: scale(0.94);
+}
+html.platform-mobile .batch-verify-autofill-btn {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+html.platform-mobile .batch-verify-autofill-btn::before {
+  content: "";
+  position: absolute;
+  inset: -6px -4px;
+}
+.batch-verify-textarea {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+}
+
+.batch-verify-nav-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 6px;
+  padding-bottom: 14px;
+}
+
+/* Bouton icône ROND Suivant — Apple HIG iOS 27 / macOS 27 Liquid Glass (cercle parfait) */
+.batch-verify-next-icon-btn,
+.batch-verify-next-icon-btn.liquid-glass {
+  width: 40px !important;
+  height: 40px !important;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  corner-shape: round !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.68) !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.82) !important;
+  color: var(--apple-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+}
+html.dark .batch-verify-next-icon-btn,
+html.dark .batch-verify-next-icon-btn.liquid-glass {
+  border-color: rgba(255, 255, 255, 0.20) !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+}
+html.platform-mobile .batch-verify-next-icon-btn,
+html.platform-mobile .batch-verify-next-icon-btn.liquid-glass {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+.batch-verify-next-icon-btn:active {
+  transform: scale(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-header-close-morph,
+  .batch-header-validate-btn,
+  .batch-verify-extract-btn,
+  .batch-verify-page,
+  .batch-verify-seg-fill,
+  .batch-verify-section-anim,
+  .batch-verify-group-slot,
+  .batch-verify-field-slot,
+  .batch-verify-expand-wrap {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

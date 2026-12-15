@@ -1,13 +1,14 @@
 /* ==========================================================================
-   Empreinte — FUTUR : Vue 3D Plate & Profondeur Flottante — Moteur 120 FPS
-   - Rendu 120 FPS garanti via sprites offscreen HiDPI pré-calculés (zéro
-     shadowBlur / clip / measureText dans la boucle d'animation).
-   - Plan avant (plat) : ascendance reliée + empilement en profondeur (axe Z).
-   - Plan arrière (plus petit) : documents non encore reliés.
-   - Clic sur une personne : déploie l'ensemble de ses documents de gauche à
-     droite à l'écran avec interpolation fluide.
-   - Animation d'import lente et soyeuse : fermeture vers le bas morphée en
-     arrivée continue du document jusqu'à sa place finale.
+   Empreinte — FUTUR : Vue 3D 2 Plans Solides (120 FPS) + Sheet iOS 27 LG
+   - Plan 1 (Z = 0) : actes reliés en ascendance, espacement strict garanti
+     (aucun chevauchement même en dézoomant ou lors du déploiement gauche->droite).
+   - Plan 2 (Z = -440) : actes non reliés en retrait, sur ailes gauche/droite
+     strictement dégagées, espacement strict garanti.
+   - Cartes 100 % SOLIDES (aucune transparence fantôme entre cartes).
+   - Sheet Apple HIG iOS 27 / macOS 27 Liquid Glass à 3 états :
+     1) collapsed (barre de recherche seule en bas)
+     2) person (détail de la personne cliquée + puces d'actes + Ouvrir/Voir)
+     3) search (sheet squircle quasi plein écran + clavier iOS + liste live)
    ========================================================================== */
 
 (function () {
@@ -21,11 +22,17 @@
     other:    { label: 'Autres',    color: '#CB30E0', darkColor: '#DB34F2' }
   };
 
-  // Dimensions de base d'une carte et marge d'ombre pré-rendue dans le sprite
   const CARD_W = 128;
   const CARD_H = 172;
   const SPRITE_PAD = 26;
   const SPRITE_SCALE = 2;
+
+  // Espacements garantis anti-chevauchement sur un même plan
+  const PLANE1_MIN_GAP_X = 224; // > CARD_W (128) + 96px de marge
+  const PLANE1_ROW_H = 264;     // > CARD_H (172) + 92px de marge
+  const PLANE2_Z = -440;
+  const PLANE2_CELL_W = 224;
+  const PLANE2_CELL_H = 260;
 
   const state = {
     active: false,
@@ -44,8 +51,8 @@
     pitch: 0,
     targetYaw: 0,
     targetPitch: 0,
-    camDist: 900,
-    targetCamDist: 900,
+    camDist: 920,
+    targetCamDist: 920,
     panX: 0,
     panY: 0,
     targetPanX: 0,
@@ -60,9 +67,14 @@
     selectedNodeId: null,
     hoveredNodeId: null,
 
-    // Animations d'import (lentes et ultra-fluides)
-    incomingAnims: new Map(), // uid -> { startTime, duration, startX, startY, startZ }
-    linkAnims: new Map(),     // from->to -> { startTime, duration }
+    // État de la Bottom Sheet Apple HIG iOS 27 ('mini' | 'small' | 'large')
+    sheetMode: 'mini',
+    searchQuery: '',
+    legendOpen: false,
+
+    // Animations d'import (lentes et soyeuses 120fps)
+    incomingAnims: new Map(),
+    linkAnims: new Map(),
 
     // Pointeur & Tactile
     dragging: false,
@@ -73,7 +85,7 @@
     lastTapTime: 0,
     activePointers: new Map(),
     pinchStartDist: 0,
-    pinchStartCam: 900,
+    pinchStartCam: 920,
     pinchMidX: 0,
     pinchMidY: 0,
     pinchStartYaw: 0,
@@ -118,7 +130,6 @@
       entry = { img, loaded: false, error: false };
       img.onload = () => {
         entry.loaded = true;
-        // Invalider le sprite pour redessiner la carte avec la vraie miniature
         state.spriteCache.clear();
       };
       img.onerror = () => { entry.error = true; };
@@ -139,9 +150,8 @@
     ctx.closePath();
   }
 
-  // Pré-rend chaque carte en bitmap HiDPI avec ombre douce pré-calculée -> 120fps constant
+  // Sprites 100 % SOLIDES (opaques) pré-rendus en HiDPI -> 120fps constant
   function _getCardSprite(doc, node, variant, showStackCount) {
-    // variant: 'normal' | 'back' | 'selected' | 'hover'
     const countBadge = showStackCount > 1 ? showStackCount : 0;
     const key = `${doc.uid}|${state.isDark ? 1 : 0}|${variant}|${countBadge}`;
     let sprite = state.spriteCache.get(key);
@@ -158,34 +168,38 @@
     const isDark = state.isDark;
     const isSelected = variant === 'selected';
     const isHovered = variant === 'hover';
-    const isBack = variant === 'back';
+    const isStackBack = variant === 'stack-back';
+    const isBackPlane = variant === 'back-plane';
     const x = SPRITE_PAD;
     const y = SPRITE_PAD;
     const radius = 14;
 
-    // Ombre douce Apple HIG (pré-calculée une seule fois hors boucle 120fps !)
+    // Ombre douce Apple HIG (pré-calculée une seule fois hors boucle 120fps)
     ctx.save();
     ctx.shadowColor = isDark
-      ? (isSelected ? 'rgba(0, 145, 255, 0.38)' : 'rgba(0, 0, 0, 0.50)')
-      : (isSelected ? 'rgba(0, 136, 255, 0.28)' : 'rgba(15, 23, 42, 0.12)');
-    ctx.shadowBlur = isSelected ? 22 : 16;
-    ctx.shadowOffsetY = isSelected ? 8 : 6;
+      ? (isSelected ? 'rgba(0, 145, 255, 0.36)' : 'rgba(0, 0, 0, 0.52)')
+      : (isSelected ? 'rgba(0, 136, 255, 0.28)' : 'rgba(15, 23, 42, 0.13)');
+    ctx.shadowBlur = isSelected ? 22 : (isBackPlane ? 12 : 16);
+    ctx.shadowOffsetY = isSelected ? 8 : (isBackPlane ? 4 : 6);
 
     _drawRoundedRect(ctx, x, y, CARD_W, CARD_H, radius);
-    ctx.fillStyle = isDark
-      ? (isBack ? '#222225' : '#28282B')
-      : (isBack ? '#F8F8FA' : '#FFFFFF');
+    // Remplissage 100% opaque (jamais transparent)
+    if (isDark) {
+      ctx.fillStyle = isStackBack ? '#202023' : (isBackPlane ? '#232326' : '#2C2C2E');
+    } else {
+      ctx.fillStyle = isStackBack ? '#F2F2F5' : (isBackPlane ? '#FAFAFC' : '#FFFFFF');
+    }
     ctx.fill();
     ctx.restore();
 
-    // Bordure nette
+    // Contour net
     _drawRoundedRect(ctx, x, y, CARD_W, CARD_H, radius);
-    ctx.lineWidth = isSelected ? 2.1 : (isHovered ? 1.5 : 0.9);
+    ctx.lineWidth = isSelected ? 2.2 : (isHovered ? 1.5 : 0.9);
     ctx.strokeStyle = isSelected
       ? (isDark ? '#0091FF' : '#0088FF')
       : (isHovered
         ? (isDark ? 'rgba(255,255,255,0.34)' : 'rgba(0,136,255,0.42)')
-        : (isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.09)'));
+        : (isDark ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.10)'));
     ctx.stroke();
 
     // Contenu intérieur clippé
@@ -214,11 +228,11 @@
       ctx.fillStyle = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
       ctx.fillRect(x, y + imgH, CARD_W, 1);
     } else {
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.02)';
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.025)';
       ctx.fillRect(x, y, CARD_W, CARD_H * 0.58);
       const lineY0 = y + pad + pillH + 10;
       const lineGap = 9;
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.07)';
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.075)';
       [0.78, 0.92, 0.68, 0.85, 0.52].forEach((wf, li) => {
         const ly = lineY0 + li * lineGap;
         if (ly < y + CARD_H * 0.55) {
@@ -228,13 +242,13 @@
       });
     }
 
-    // Pill Type d'acte + Pastille GPS / Quarantaine
+    // Pill Type d'acte + Pastille état GPS / Quarantaine
     ctx.font = '600 9.5px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
     const lbl = doc.actLabel;
     const tw = ctx.measureText(lbl).width;
     const pw = Math.min(CARD_W - pad * 2 - 14, tw + 11);
     _drawRoundedRect(ctx, x + pad, y + pad * 0.85, pw, pillH, pillH * 0.5);
-    ctx.fillStyle = isDark ? 'rgba(28,28,30,0.84)' : 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = isDark ? 'rgba(28,28,30,0.92)' : 'rgba(255,255,255,0.96)';
     ctx.fill();
     ctx.fillStyle = actColor;
     ctx.textBaseline = 'middle';
@@ -275,7 +289,7 @@
       const bx = x + CARD_W - pad - bw;
       const by = y + CARD_H - pad * 0.8 - bh;
       _drawRoundedRect(ctx, bx, by, bw, bh, bh * 0.5);
-      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.06)';
+      ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.07)';
       ctx.fill();
       ctx.fillStyle = isDark ? '#E5E5EA' : '#3A3A3C';
       ctx.textBaseline = 'middle';
@@ -283,7 +297,6 @@
     }
 
     ctx.restore();
-
     state.spriteCache.set(key, off);
     return off;
   }
@@ -292,9 +305,7 @@
     if (ext && typeof ext === 'object') {
       const ln = ext.subjectLastName || ext.groomLastName || ext.brideLastName || '';
       const fn = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '';
-      if (ln || fn) {
-        return `${String(ln).trim().toUpperCase()} ${String(fn).trim()}`.trim();
-      }
+      if (ln || fn) return `${String(ln).trim().toUpperCase()} ${String(fn).trim()}`.trim();
     }
     if (invEntry && invEntry.personnesPrincipales) {
       return String(invEntry.personnesPrincipales).trim();
@@ -403,6 +414,7 @@
           source: ev.sources || ev.source || '',
           fileName: (files[0] && files[0].name) || '',
           thumbSrc,
+          extractedName: '',
           verified: !!isVer,
           stateLabel: isVer ? 'Vérifié GPS' : 'Document joint',
           order: ACT_ORDER[actKey] ?? 3
@@ -457,7 +469,10 @@
   }
 
   function buildSceneGraph() {
-    const people = (typeof db !== 'undefined' && db && Array.isArray(db.people)) ? db.people : [];
+    const allPeople = (typeof db !== 'undefined' && db && Array.isArray(db.people)) ? db.people : [];
+    const people = (typeof isBatchAppNativePerson === 'function')
+      ? allPeople.filter(isBatchAppNativePerson)
+      : allPeople;
     const prevStateMap = new Map(state.nodes.map(n => [n.id, { activeDocIdx: n.activeDocIdx || 0, fanT: n.fanT || 0 }]));
     state.spriteCache.clear();
 
@@ -474,43 +489,84 @@
         docs,
         activeDocIdx: Math.min(prev.activeDocIdx, docs.length - 1),
         fanT: prev.fanT,
+        pushX: 0,
         fullName: _resolveNodeDisplayName(p, docs),
         x: 0, y: 0, z: 0,
         baseX: 0, baseY: 0, baseZ: 0,
         phase: (idx * 1.37) % (Math.PI * 2),
         connected: false,
-        gen: 0
+        gen: 0,
+        rowKey: ''
       };
       rawNodes.push(node);
       nodeById.set(p.id, node);
     });
 
     const links = [];
+    const seenLinks = new Set();
     const childrenOf = new Map();
     const parentsOf = new Map();
 
+    const pushLink = (childNode, parentNode, status, isFather) => {
+      if (!childNode || !parentNode || childNode.id === parentNode.id) return;
+      const lkKey = `${childNode.id}->${parentNode.id}`;
+      if (seenLinks.has(lkKey)) return;
+      seenLinks.add(lkKey);
+      links.push({ fromId: childNode.id, toId: parentNode.id, status, isFather });
+      childNode.connected = true;
+      parentNode.connected = true;
+      if (!childrenOf.has(parentNode.id)) childrenOf.set(parentNode.id, []);
+      childrenOf.get(parentNode.id).push(childNode.id);
+      if (!parentsOf.has(childNode.id)) parentsOf.set(childNode.id, []);
+      parentsOf.get(childNode.id).push({ parentId: parentNode.id, isFather });
+    };
+
+    // VASE CLOS STRICT : on ne connecte JAMAIS deux documents sur une simple piste GEDCOM.
+    // Seuls les liens prouvés GPS (verified), corroborés par un brouillon extrait (draft) ou en conflit (broken) sont tracés.
     rawNodes.forEach((childNode) => {
       const ch = childNode.person;
-      const addParentLink = (pid, isFather) => {
+      const tryLinkedParent = (pid, isFather) => {
         if (!pid || !nodeById.has(pid) || pid === ch.id) return;
         const parentNode = nodeById.get(pid);
         const status = _evaluateLinkStatus(parentNode.person, ch, isFather);
-        links.push({ fromId: ch.id, toId: pid, status, isFather });
-        childNode.connected = true;
-        parentNode.connected = true;
-        if (!childrenOf.has(pid)) childrenOf.set(pid, []);
-        childrenOf.get(pid).push(ch.id);
-        if (!parentsOf.has(ch.id)) parentsOf.set(ch.id, []);
-        parentsOf.get(ch.id).push({ parentId: pid, isFather });
+        if (status === 'gedcom') return;
+        pushLink(childNode, parentNode, status, isFather);
       };
-      addParentLink(ch.fatherId, true);
-      addParentLink(ch.motherId, false);
+      tryLinkedParent(ch.fatherId, true);
+      tryLinkedParent(ch.motherId, false);
+
+      // Liaison autonome par les actes extraits eux-mêmes (noms de père/mère cités dans l'acte -> autre carte présente dans FUTUR)
+      childNode.docs.forEach((doc) => {
+        const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(ch.id, doc.actKey) : `${ch.id}::${doc.actKey}`;
+        const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
+        const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+          ? (() => { const ev = findEnqueteEvent(ch, doc.actKey); return isEnqueteEventVerified(ev) ? ev : null; })()
+          : null;
+        const ev = verEv || draft;
+        const ext = ev && ev.extraction;
+        if (!ext || typeof _auditCompareNames !== 'function') return;
+
+        [
+          { isFather: true,  ln: ext.fatherLastName || '', fn: ext.fatherFirstName || '' },
+          { isFather: false, ln: ext.motherLastName || '', fn: ext.motherFirstName || '' }
+        ].forEach((pr) => {
+          if (!pr.ln || !pr.fn) return;
+          rawNodes.forEach((candNode) => {
+            if (candNode.id === childNode.id) return;
+            const c = candNode.person;
+            const cmp = _auditCompareNames(c.lastName, c.firstName, pr.ln, pr.fn);
+            if (cmp.level === 'exact' || cmp.level === 'tolerated') {
+              pushLink(childNode, candNode, doc.verified ? 'verified' : 'draft', pr.isFather);
+            }
+          });
+        });
+      });
     });
 
     const connectedNodes = rawNodes.filter(n => n.connected);
     const backPlaneNodes = rawNodes.filter(n => !n.connected);
 
-    // A) Plan AVANT (plat, Z = 0) : entités reliées en ascendance flottante
+    // PLAN 1 (Z = 0 strictement plat) : entités reliées, espacement anti-chevauchement garanti
     if (connectedNodes.length > 0) {
       const roots = connectedNodes.filter(n => !childrenOf.has(n.id));
       const startRoots = roots.length > 0 ? roots : [connectedNodes[0]];
@@ -527,6 +583,7 @@
           if (!nd) continue;
           nd.gen = gen;
           nd._bias = branchBias;
+          nd.rowKey = `p1-g${gen}`;
           if (!genBuckets.has(gen)) genBuckets.set(gen, []);
           genBuckets.get(gen).push(nd);
 
@@ -544,17 +601,14 @@
       connectedNodes.forEach(n => { if (!visited.has(n.id)) assignGen(n); });
 
       const maxGen = Math.max(0, ...Array.from(genBuckets.keys()));
-      const rowHeight = 228;
-      const baseSpacingX = 228;
-
       genBuckets.forEach((arr, g) => {
         arr.sort((a, b) => (a._bias || 0) - (b._bias || 0));
         const count = arr.length;
-        const spacingX = Math.max(190, baseSpacingX - g * 10);
-        const totalW = (count - 1) * spacingX;
+        const totalW = (count - 1) * PLANE1_MIN_GAP_X;
         arr.forEach((nd, i) => {
-          nd.baseX = -totalW / 2 + i * spacingX;
-          nd.baseY = ((maxGen / 2) - g) * rowHeight;
+          nd.baseX = -totalW / 2 + i * PLANE1_MIN_GAP_X;
+          nd.baseY = ((maxGen / 2) - g) * PLANE1_ROW_H;
+          // Z = 0 strict pour TOUTES les cartes du Plan 1 (zéro parallaxe interne -> zéro chevauchement au zoom)
           nd.baseZ = 0;
           nd.x = nd.baseX;
           nd.y = nd.baseY;
@@ -563,7 +617,7 @@
       });
     }
 
-    // B) Plan ARRIÈRE (second plan plus petit mais toujours VISIBLE, jamais caché derrière le premier plan)
+    // PLAN 2 (Z = PLANE2_Z strictement plat en retrait) : actes non reliés, visibles sur ailes gauche/droite
     if (backPlaneNodes.length > 0) {
       const hasFrontPlane = connectedNodes.length > 0;
       if (hasFrontPlane) {
@@ -573,41 +627,40 @@
           if (cn.baseX < frontMinX) frontMinX = cn.baseX;
           if (cn.baseX > frontMaxX) frontMaxX = cn.baseX;
         });
-        const backZ = -420;
-        // Ratio de perspective pour que les ailes arrière dépassent nettement sur les côtés gauche et droit du plan avant
-        const perspFactor = (900 - backZ) / 900; // ~1.47
+        // Compenser la perspective pour dégager proprement les ailes gauche/droite même en dézoomant
+        const perspFactor = (920 - PLANE2_Z) / 920; // ~1.48
 
         backPlaneNodes.forEach((nd, i) => {
-          const side = (i % 2 === 0) ? -1 : 1; // alterne aile gauche / aile droite
+          const side = (i % 2 === 0) ? -1 : 1;
           const wingIdx = Math.floor(i / 2);
           const colInWing = Math.floor(wingIdx / 3);
-          const rowInWing = wingIdx % 3; // 0, 1, 2 -> centré verticalement
+          const rowInWing = wingIdx % 3;
           const frontEdge = side < 0 ? Math.abs(frontMinX) : Math.abs(frontMaxX);
-          const minClearX = (frontEdge + 185) * perspFactor;
+          const minClearX = (frontEdge + 205) * perspFactor;
 
-          nd.baseX = side * (minClearX + colInWing * 225);
-          nd.baseY = (rowInWing - 1) * 240 + (side > 0 ? 32 : -32);
-          nd.baseZ = backZ - colInWing * 34;
+          nd.baseX = side * (minClearX + colInWing * PLANE2_CELL_W);
+          nd.baseY = (rowInWing - 1) * PLANE2_CELL_H;
+          nd.baseZ = PLANE2_Z; // Même Z exact sur tout le Plan 2 -> aucun chevauchement au zoom
+          nd.rowKey = `p2-r${rowInWing}-s${side}`;
           nd.x = nd.baseX;
           nd.y = nd.baseY;
           nd.z = nd.baseZ;
         });
       } else {
-        const backZ = -300;
-        const cols = Math.max(2, Math.min(5, Math.ceil(Math.sqrt(backPlaneNodes.length * 1.4))));
+        const backZ = -320;
+        const cols = Math.max(2, Math.min(5, Math.ceil(Math.sqrt(backPlaneNodes.length * 1.3))));
         const rows = Math.ceil(backPlaneNodes.length / cols);
-        const cellW = 225;
-        const cellH = 248;
 
         backPlaneNodes.forEach((nd, i) => {
           const col = i % cols;
           const row = Math.floor(i / cols);
           const rowCount = Math.min(cols, backPlaneNodes.length - row * cols);
-          const totalRowW = (rowCount - 1) * cellW;
-          const totalH = (rows - 1) * cellH;
-          nd.baseX = -totalRowW / 2 + col * cellW;
-          nd.baseY = -totalH / 2 + row * cellH;
-          nd.baseZ = backZ - (i % 3) * 14;
+          const totalRowW = (rowCount - 1) * PLANE2_CELL_W;
+          const totalH = (rows - 1) * PLANE2_CELL_H;
+          nd.baseX = -totalRowW / 2 + col * PLANE2_CELL_W;
+          nd.baseY = -totalH / 2 + row * PLANE2_CELL_H;
+          nd.baseZ = backZ;
+          nd.rowKey = `p2-r${row}`;
           nd.x = nd.baseX;
           nd.y = nd.baseY;
           nd.z = nd.baseZ;
@@ -620,7 +673,7 @@
 
     if (state.selectedNodeId && !nodeById.has(state.selectedNodeId)) {
       state.selectedNodeId = null;
-      renderInspectorCard();
+      if (state.sheetMode === 'small') setSheetMode('mini');
     }
   }
 
@@ -665,7 +718,6 @@
   }
 
   function _drawLinks3D(ctx, nodePosMap, isDark) {
-    const hasSelection = !!state.selectedNodeId;
     state.links.forEach((lk, idx) => {
       const from = nodePosMap.get(lk.fromId);
       const to = nodePosMap.get(lk.toId);
@@ -685,11 +737,11 @@
         }
       }
 
-      const p1 = projectPoint(from.x, from.y - 78, from.z);
-      const p2 = projectPoint(to.x, to.y + 78, to.z);
+      const p1 = projectPoint(from.x, from.y - 84, from.z);
+      const p2 = projectPoint(to.x, to.y + 84, to.z);
       const midX = (from.x + to.x) * 0.5;
       const midY = (from.y + to.y) * 0.5;
-      const midZ = (from.z + to.z) * 0.5 + 22;
+      const midZ = (from.z + to.z) * 0.5;
       const pm = projectPoint(midX, midY, midZ);
       if (!p1 || !p2 || !pm) return;
 
@@ -697,7 +749,7 @@
         verified: isDark ? '#30D158' : '#34C759',
         draft:    isDark ? '#FF9230' : '#FF8D28',
         broken:   isDark ? '#FF4245' : '#FF383C',
-        gedcom:   isDark ? 'rgba(0, 145, 255, 0.55)' : 'rgba(0, 136, 255, 0.45)'
+        gedcom:   isDark ? '#0091FF' : '#0088FF'
       };
       const strokeColor = colorMap[lk.status] || colorMap.gedcom;
       const isHighlighted = state.selectedNodeId === lk.fromId || state.selectedNodeId === lk.toId;
@@ -718,29 +770,29 @@
           ctx.lineTo(bx, by);
         }
       }
-      ctx.lineWidth = Math.max(1.1, (isHighlighted ? 2.4 : 1.65) * Math.min(p1.scale, p2.scale));
+      ctx.lineWidth = Math.max(1.2, (isHighlighted ? 2.6 : 1.9) * Math.min(p1.scale, p2.scale));
       ctx.strokeStyle = strokeColor;
-      ctx.globalAlpha = hasSelection ? (isHighlighted ? 0.55 : 0.16) : 0.72;
-      if (lk.status === 'gedcom') ctx.setLineDash([5, 5]);
+      ctx.globalAlpha = lk.status === 'gedcom' ? 0.55 : 0.92;
+      if (lk.status === 'gedcom') ctx.setLineDash([6, 6]);
       ctx.stroke();
 
       ctx.setLineDash([]);
-      const rDot = Math.max(2.1, 3.4 * Math.min(p1.scale, p2.scale));
+      const rDot = Math.max(2.2, 3.6 * Math.min(p1.scale, p2.scale));
       ctx.fillStyle = strokeColor;
       ctx.beginPath(); ctx.arc(p1.sx, p1.sy, rDot, 0, Math.PI * 2); ctx.fill();
       if (drawFrac >= 0.98) {
         ctx.beginPath(); ctx.arc(p2.sx, p2.sy, rDot, 0, Math.PI * 2); ctx.fill();
       }
 
-      if (!state.reducedMotion && drawFrac >= 1 && !hasSelection && lk.status === 'verified') {
+      if (!state.reducedMotion && drawFrac >= 1 && lk.status === 'verified') {
         const t = ((state.elapsed * 0.30 + idx * 0.23) % 1);
         const inv = 1 - t;
         const bx = inv * inv * p1.sx + 2 * inv * t * pm.sx + t * t * p2.sx;
         const by = inv * inv * p1.sy + 2 * inv * t * pm.sy + t * t * p2.sy;
         ctx.beginPath();
-        ctx.arc(bx, by, Math.max(2.2, 3.8 * pm.scale), 0, Math.PI * 2);
+        ctx.arc(bx, by, Math.max(2.3, 4 * pm.scale), 0, Math.PI * 2);
         ctx.fillStyle = strokeColor;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = 0.95;
         ctx.fill();
       }
       ctx.restore();
@@ -751,7 +803,6 @@
     if (!state.active) return;
     state.rafId = requestAnimationFrame(renderFrame);
 
-    // Delta temps indépendant de la fréquence (fluide natif 60 / 90 / 120 / 144 Hz)
     const dt = state.lastTime ? Math.min(0.05, Math.max(0.001, (ts - state.lastTime) / 1000)) : (1 / 120);
     state.lastTime = ts;
     state.elapsed += dt;
@@ -776,27 +827,38 @@
     ctx.fillRect(0, 0, state.width, state.height);
 
     const nodePosMap = new Map();
-    const bobAmp = state.reducedMotion ? 0 : 4.2;
+    const bobAmp = state.reducedMotion ? 0 : 3.8;
     const fanEase = 1 - Math.exp(-9.0 * dt);
-    const hasSelection = !!state.selectedNodeId;
+    const spreadSpacing = 154;
+
+    // Calculer l'écartement anti-chevauchement des voisins sur la même rangée quand une pile se déploie gauche -> droite
+    const selNode = state.selectedNodeId ? state.nodes.find(n => n.id === state.selectedNodeId) : null;
+    const selExtraHalfW = (selNode && selNode.docs.length > 1)
+      ? ((selNode.docs.length - 1) * spreadSpacing * 0.5)
+      : 0;
 
     state.nodes.forEach((nd) => {
       const targetFan = (state.selectedNodeId === nd.id) ? 1 : 0;
       nd.fanT += (targetFan - nd.fanT) * fanEase;
       if (Math.abs(targetFan - nd.fanT) < 0.001) nd.fanT = targetFan;
 
-      // Flottement doux réduit à 0 quand la rangée est déployée devant l'utilisateur
-      const amp = bobAmp * (1 - nd.fanT * 0.65);
+      let targetPushX = 0;
+      if (selNode && selExtraHalfW > 0 && nd.id !== selNode.id && nd.rowKey === selNode.rowKey) {
+        const dir = nd.baseX >= selNode.baseX ? 1 : -1;
+        targetPushX = dir * selExtraHalfW;
+      }
+      nd.pushX += (targetPushX - nd.pushX) * fanEase;
+
+      const amp = bobAmp * (1 - nd.fanT * 0.7);
       const floatY = Math.sin(state.elapsed * 0.85 + nd.phase) * amp;
-      const floatX = Math.cos(state.elapsed * 0.48 + nd.phase * 1.3) * (amp * 0.28);
-      nd.x = nd.baseX + floatX;
+      const floatX = Math.cos(state.elapsed * 0.48 + nd.phase * 1.3) * (amp * 0.25);
+      nd.x = nd.baseX + nd.pushX + floatX;
       nd.y = nd.baseY + floatY;
       nd.z = nd.baseZ;
       nodePosMap.set(nd.id, nd);
     });
 
     const drawList = [];
-    const spreadSpacing = 152;
 
     state.nodes.forEach((nd) => {
       const isNodeSelected = state.selectedNodeId === nd.id;
@@ -806,23 +868,22 @@
       const fan = _easeInOutCubic(nd.fanT);
 
       nd.docs.forEach((doc, docIdx) => {
-        // Position empilée en profondeur Z (état repos)
-        const stackedX = nd.x + docIdx * 4;
-        const stackedY = nd.y - docIdx * 8;
-        const stackedZ = nd.z - docIdx * 42;
+        // Position empilée en profondeur Z (uniquement un léger rebord visible derrière la carte principale)
+        const stackedX = nd.x + docIdx * 7;
+        const stackedY = nd.y - docIdx * 7;
+        const stackedZ = nd.z - docIdx * 24;
 
-        // Position déployée de GAUCHE À DROITE (au clic sur la fiche d'une personne)
+        // Position déployée de GAUCHE À DROITE (au clic sur la personne)
         const spreadX = nd.x + (docIdx - (nDocs - 1) * 0.5) * spreadSpacing;
         const spreadY = nd.y;
-        const spreadZ = nd.z + 96;
+        const spreadZ = nd.z + 24;
 
         let wx = stackedX + (spreadX - stackedX) * fan;
         let wy = stackedY + (spreadY - stackedY) * fan;
         let wz = stackedZ + (spreadZ - stackedZ) * fan;
         let extraScale = 1;
-        let alphaBoost = 1;
 
-        // Animation lente et fluide d'arrivée d'un nouveau document (depuis la fermeture vers le bas)
+        // Animation lente et soyeuse d'arrivée d'un nouveau document
         const anim = state.incomingAnims.get(doc.uid);
         if (anim) {
           const rawT = (state.elapsed - anim.startTime) / anim.duration;
@@ -832,13 +893,11 @@
             state.incomingAnims.delete(doc.uid);
           } else {
             const p = _easeOutQuint(rawT);
-            // Légère courbe en arc vers l'avant pour une arrivée organique ultra-smooth
             const arcLift = Math.sin(p * Math.PI) * 55;
             wx = anim.startX + (wx - anim.startX) * p;
             wy = anim.startY + (wy - anim.startY) * p;
             wz = anim.startZ + (wz - anim.startZ) * p + arcLift;
             extraScale = 1.42 - 0.42 * p;
-            alphaBoost = Math.min(1, rawT * 3.5);
           }
         }
 
@@ -848,20 +907,10 @@
         const isActiveCard = isNodeSelected && docIdx === (nd.activeDocIdx || 0);
         const variant = isActiveCard
           ? 'selected'
-          : (isNodeHovered && !hasSelection && docIdx === 0
+          : (isNodeHovered && !state.selectedNodeId && docIdx === 0
             ? 'hover'
-            : ((docIdx > 0 && fan < 0.25) ? 'back' : 'normal'));
+            : ((docIdx > 0 && fan < 0.25) ? 'stack-back' : (isBackPlane ? 'back-plane' : 'normal')));
         const showStackCount = (docIdx === 0 && fan < 0.25) ? nDocs : 0;
-
-        let cardAlpha = alphaBoost;
-        if (hasSelection && !isNodeSelected) {
-          cardAlpha *= 0.26;
-        } else if (isBackPlane && !isNodeSelected && !isNodeHovered) {
-          cardAlpha *= 0.78;
-        } else if (docIdx > 0 && fan < 0.99) {
-          const stackFade = Math.max(0.70, 1 - docIdx * 0.08);
-          cardAlpha *= (stackFade + (1 - stackFade) * fan);
-        }
 
         drawList.push({
           proj,
@@ -872,20 +921,19 @@
           showStackCount,
           isBackPlane,
           isNodeSelected,
-          extraScale,
-          alpha: cardAlpha
+          extraScale
         });
       });
     });
 
-    // Tri Painter's algorithm : arrière-plan -> liens -> premier plan -> rangée sélectionnée au-dessus
-    drawList.sort((a, b) => {
+    // Tri Painter's algorithm strict : Plan 2 arrière -> Liens -> Plan 1 avant (cartes 100 % SOLIDES)
+    const backItems = drawList.filter(it => it.isBackPlane && !it.isNodeSelected);
+    const frontItems = drawList.filter(it => !it.isBackPlane || it.isNodeSelected);
+    backItems.sort((a, b) => b.proj.depth - a.proj.depth);
+    frontItems.sort((a, b) => {
       if (a.isNodeSelected !== b.isNodeSelected) return a.isNodeSelected ? 1 : -1;
       return b.proj.depth - a.proj.depth;
     });
-
-    const backItems = drawList.filter(it => it.isBackPlane && !it.isNodeSelected);
-    const frontItems = drawList.filter(it => !it.isBackPlane || it.isNodeSelected);
 
     const drawSpriteItem = (item) => {
       const mult = item.extraScale || 1;
@@ -899,7 +947,8 @@
       const x = item.proj.sx - w * 0.5;
       const y = item.proj.sy - h * 0.5;
 
-      ctx.globalAlpha = item.alpha;
+      // TOUJOURS 100 % SOLIDE (jamais de transparence fantôme)
+      ctx.globalAlpha = 1;
       ctx.drawImage(sprite, x - padPx, y - padPx, w + padPx * 2, h + padPx * 2);
 
       state.hitRects.push({
@@ -912,15 +961,9 @@
     };
 
     state.hitRects = [];
-    ctx.save();
     backItems.forEach(drawSpriteItem);
-    ctx.restore();
-
     _drawLinks3D(ctx, nodePosMap, isDark);
-
-    ctx.save();
     frontItems.forEach(drawSpriteItem);
-    ctx.restore();
   }
 
   function _hitTest(clientX, clientY, isTouch = false) {
@@ -938,44 +981,331 @@
     return null;
   }
 
-  function focusNode(nodeId, preferredDocIdx = null) {
-    const nd = state.nodes.find(n => n.id === nodeId);
-    if (!nd) return;
-    state.selectedNodeId = nd.id;
-    if (typeof preferredDocIdx === 'number' && preferredDocIdx >= 0 && preferredDocIdx < nd.docs.length) {
-      nd.activeDocIdx = preferredDocIdx;
+  // ==========================================================================
+  // LÉGENDE DES LIENS (BOUTON i HAUT DROITE + POPOVER LIQUID GLASS)
+  // ==========================================================================
+  function toggleLegend(forceState) {
+    state.legendOpen = typeof forceState === 'boolean' ? forceState : !state.legendOpen;
+    const pop = document.getElementById('futur-legend-popover');
+    const btn = document.getElementById('futur-legend-btn');
+    if (btn) {
+      btn.setAttribute('aria-expanded', state.legendOpen ? 'true' : 'false');
+      btn.classList.toggle('is-active', state.legendOpen);
+    }
+    if (!pop) return;
+    if (state.legendOpen) {
+      pop.classList.remove('hidden');
+      void pop.offsetWidth;
+      pop.classList.add('is-open');
+    } else {
+      pop.classList.remove('is-open');
+      setTimeout(() => { if (!state.legendOpen && pop) pop.classList.add('hidden'); }, 220);
+    }
+  }
+
+  function closeLegend() {
+    if (state.legendOpen) toggleLegend(false);
+  }
+
+  // ==========================================================================
+  // SHEET APPLE HIG iOS 27 / macOS 27 LIQUID GLASS (3 ÉTATS : mini / small / large)
+  // ==========================================================================
+  function _findClosestNodeToScreenCenter() {
+    if (!state.nodes.length) return null;
+    const cx = state.width * 0.5;
+    const cy = state.height * 0.5;
+    let bestNode = null;
+    let bestDist = Infinity;
+    state.nodes.forEach((nd) => {
+      const proj = projectPoint(nd.x, nd.y, nd.z);
+      if (!proj) return;
+      const d = Math.hypot(proj.sx - cx, proj.sy - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestNode = nd;
+      }
+    });
+    return bestNode || state.nodes[0];
+  }
+
+  function _formatPersonFullBirthDeath(p) {
+    if (!p) return { birth: '', death: '' };
+    const grabDate = (kind) => {
+      const isBirth = kind === 'birth';
+      if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof getEnqueteDraftKey === 'function') {
+        const dr = enqueteDrafts[getEnqueteDraftKey(p.id, isBirth ? 'birth' : 'death')];
+        if (dr) {
+          const d = String((dr.extraction && dr.extraction.actDate) || dr.date || '').trim();
+          if (d) return d;
+        }
+      }
+      if (Array.isArray(p.events)) {
+        const re = isBirth ? /(naiss|bapt|birth)/i : /(déc|dec|inhum|sépul|sepul|death|burial)/i;
+        const ev = p.events.find(e => e && re.test(String(e.type || '')));
+        if (ev) {
+          const d = String((ev.extraction && ev.extraction.actDate) || ev.date || ev.year || '').trim();
+          if (d) return d;
+        }
+      }
+      const direct = String(isBirth ? (p.birthDate || '') : (p.deathDate || '')).trim();
+      if (direct) return direct;
+      if (typeof _extractPersonLifeYear === 'function') {
+        return _extractPersonLifeYear(p, kind) || '';
+      }
+      return '';
+    };
+    const birth = grabDate('birth');
+    const death = p.is_living ? 'Vivant' : grabDate('death');
+    return { birth, death };
+  }
+
+  function setSheetMode(mode) {
+    const prevMode = state.sheetMode;
+    state.sheetMode = mode || 'mini';
+    const stage = document.getElementById('view-futur');
+    const sheet = document.getElementById('futur-sheet');
+    const fab = document.getElementById('futur-3d-add-fab');
+    const searchWrap = document.getElementById('futur-sheet-search-mode');
+    const personWrap = document.getElementById('futur-sheet-person-mode');
+    const searchCloseBtn = document.getElementById('futur-sheet-search-close');
+    const resultsWrap = document.getElementById('futur-sheet-search-results');
+
+    const isLarge = state.sheetMode === 'large';
+    if (stage) stage.classList.toggle('has-large-sheet', isLarge);
+    if (document.documentElement) document.documentElement.classList.toggle('futur-sheet-is-large', isLarge);
+
+    if (sheet) {
+      sheet.style.height = '';
+      sheet.classList.remove('is-dragging', 'is-mini', 'is-small', 'is-large');
+      sheet.classList.add(`is-${state.sheetMode}`);
+    }
+    if (fab) {
+      fab.classList.remove('is-dragging-follow', 'is-above-mini', 'is-above-small', 'is-hidden-large');
+      fab.style.bottom = '';
+      if (isLarge) fab.classList.add('is-hidden-large');
+      else if (state.sheetMode === 'small') fab.classList.add('is-above-small');
+      else fab.classList.add('is-above-mini');
     }
 
-    // Cadrer parfaitement la rangée horizontale gauche -> droite selon la largeur d'écran
-    const nDocs = nd.docs.length;
-    const neededWorldW = Math.max(210, nDocs * 158 + 56);
-    const availPxW = Math.max(280, state.width - 36);
-    const focal = 860;
-    const fitDist = (neededWorldW * focal) / availPxW;
-    const baseDist = nd.connected ? 680 : 580;
+    if (searchWrap) searchWrap.classList.toggle('hidden', state.sheetMode === 'small');
+    if (personWrap) {
+      personWrap.classList.toggle('hidden', state.sheetMode !== 'small');
+      if (state.sheetMode === 'small' && prevMode !== 'small') {
+        personWrap.classList.remove('is-anim-in');
+        void personWrap.offsetWidth;
+        personWrap.classList.add('is-anim-in');
+      }
+    }
+    if (searchCloseBtn) searchCloseBtn.classList.toggle('hidden', state.sheetMode !== 'large');
+    if (resultsWrap) {
+      resultsWrap.classList.toggle('hidden', state.sheetMode !== 'large');
+      if (state.sheetMode === 'large' && prevMode !== 'large') {
+        resultsWrap.classList.remove('is-anim-in');
+        void resultsWrap.offsetWidth;
+        resultsWrap.classList.add('is-anim-in');
+      }
+    }
 
-    state.targetYaw = 0;
-    state.targetPitch = 0;
-    state.targetPanX = nd.baseX;
-    // Remonter très légèrement le centre pour laisser de la place à la barre d'actions en bas
-    state.targetPanY = nd.baseY + 28;
-    state.targetCamDist = Math.max(480, Math.min(1800, Math.max(baseDist, fitDist) + (nd.baseZ + 96)));
-    renderInspectorCard();
+    if (state.sheetMode === 'large') {
+      closeLegend();
+      renderSearchResults();
+    } else if (state.sheetMode === 'small') {
+      closeLegend();
+      renderPersonSheet();
+    }
   }
 
-  function selectDocInRow(docIndex) {
-    const nd = state.nodes.find(n => n.id === state.selectedNodeId);
-    if (!nd || docIndex < 0 || docIndex >= nd.docs.length) return;
-    nd.activeDocIdx = docIndex;
-    renderInspectorCard();
+  function openLargeSearch() {
+    state.selectedNodeId = null;
+    setSheetMode('large');
+    const inp = document.getElementById('futur-sheet-search-input');
+    if (inp && document.activeElement !== inp) {
+      try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+    }
   }
 
-  function renderInspectorCard() {
-    const el = document.getElementById('futur-3d-inspector');
+  function closeToMini() {
+    state.selectedNodeId = null;
+    state.searchQuery = '';
+    const inp = document.getElementById('futur-sheet-search-input');
+    if (inp) {
+      inp.value = '';
+      inp.blur();
+    }
+    const clearBtn = document.getElementById('futur-sheet-search-clear');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    const sheet = document.getElementById('futur-sheet');
+    if (sheet) sheet.style.setProperty('--futur-kb-inset', '0px');
+    setSheetMode('mini');
+  }
+
+  function handleSearchInput(val) {
+    state.searchQuery = String(val || '');
+    const clearBtn = document.getElementById('futur-sheet-search-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !state.searchQuery.trim());
+    if (state.sheetMode !== 'large') setSheetMode('large');
+    renderSearchResults();
+  }
+
+  function clearSearchInput() {
+    state.searchQuery = '';
+    const inp = document.getElementById('futur-sheet-search-input');
+    if (inp) {
+      inp.value = '';
+      inp.focus();
+    }
+    const clearBtn = document.getElementById('futur-sheet-search-clear');
+    if (clearBtn) clearBtn.classList.add('hidden');
+    renderSearchResults();
+  }
+
+  function _normSearch(s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  }
+
+  function renderSearchResults() {
+    const listEl = document.getElementById('futur-sheet-search-results');
+    if (!listEl) return;
+    const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+    const q = _normSearch(state.searchQuery);
+    const allPeople = (typeof db !== 'undefined' && db && Array.isArray(db.people)) ? db.people : [];
+    const people = (typeof isBatchAppNativePerson === 'function')
+      ? allPeople.filter(isBatchAppNativePerson)
+      : allPeople;
+    const nodeById = new Map(state.nodes.map(n => [n.id, n]));
+
+    if (!q) {
+      if (state.nodes.length === 0) {
+        listEl.innerHTML = `
+          <div class="futur-sheet-empty-state">
+            <div class="futur-sheet-empty-gray">Tapez un nom pour rechercher une personne.</div>
+          </div>
+        `;
+        return;
+      }
+      const quickList = state.nodes.slice(0, 12);
+      listEl.innerHTML = `
+        <div class="futur-sheet-section-lbl">Documents dans FUTUR</div>
+        <div class="futur-sheet-list-group">
+          ${quickList.map(nd => {
+            const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(nd.person) : '';
+            const spanTxt = span && span !== 'Dates n.c.' ? span : '';
+            return `
+              <button type="button" onclick="Futur3DEngine.selectSearchPerson('${esc(nd.id)}')" class="futur-sheet-list-row">
+                <div class="min-w-0 text-left">
+                  <div class="futur-sheet-row-name truncate">${esc(nd.fullName)}</div>
+                  <div class="futur-sheet-row-sub">${spanTxt ? `${esc(spanTxt)} · ` : ''}${nd.docs.length} document${nd.docs.length > 1 ? 's' : ''}</div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 shrink-0 futur-sheet-chev"></i>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+      if (window.lucide) { try { lucide.createIcons({ root: listEl }); } catch (_) {} }
+      return;
+    }
+
+    const terms = q.split(/\s+/).filter(Boolean);
+    const matches = people.filter(p => {
+      const nd = nodeById.get(p.id);
+      const hay = _normSearch(`${p.lastName || ''} ${p.firstName || ''} ${nd ? nd.fullName : ''}`);
+      return terms.every(t => hay.includes(t));
+    }).sort((a, b) => {
+      const aHas = nodeById.has(a.id) ? 0 : 1;
+      const bHas = nodeById.has(b.id) ? 0 : 1;
+      if (aHas !== bHas) return aHas - bHas;
+      return `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`);
+    }).slice(0, 30);
+
+    if (matches.length === 0) {
+      listEl.innerHTML = `
+        <div class="futur-sheet-empty-state">
+          <div class="futur-sheet-empty-gray">Aucune suggestion trouvée.</div>
+          <button type="button" onclick="Futur3DEngine.addMissingPersonFromSearch()" class="futur-sheet-add-missing-btn">
+            Ajouter une personne manquante
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    listEl.innerHTML = `
+      <div class="futur-sheet-list-group">
+        ${matches.map(p => {
+          const nd = nodeById.get(p.id);
+          const displayName = nd ? nd.fullName : `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim() || 'Individu';
+          const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(p) : '';
+          const spanTxt = span && span !== 'Dates n.c.' ? span : '';
+          const sub = nd
+            ? `${spanTxt ? `${spanTxt} · ` : ''}${nd.docs.length} document${nd.docs.length > 1 ? 's' : ''}`
+            : (spanTxt || 'Aucun document dans FUTUR');
+          return `
+            <button type="button" onclick="Futur3DEngine.selectSearchPerson('${esc(p.id)}')" class="futur-sheet-list-row">
+              <div class="min-w-0 text-left">
+                <div class="futur-sheet-row-name truncate">${esc(displayName)}</div>
+                <div class="futur-sheet-row-sub">${esc(sub)}</div>
+              </div>
+              <i data-lucide="chevron-right" class="w-4 h-4 shrink-0 futur-sheet-chev"></i>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+    if (window.lucide) { try { lucide.createIcons({ root: listEl }); } catch (_) {} }
+  }
+
+  function selectSearchPerson(personId) {
+    const inp = document.getElementById('futur-sheet-search-input');
+    if (inp) inp.blur();
+    const nd = state.nodes.find(n => n.id === personId);
+    if (nd) {
+      focusNode(nd.id, 0);
+    } else {
+      closeToMini();
+      openPerson(personId);
+    }
+  }
+
+  function addMissingPersonFromSearch() {
+    const raw = state.searchQuery.trim();
+    closeToMini();
+    if (typeof openAddPersonModal === 'function') {
+      openAddPersonModal();
+      return;
+    }
+    if (raw && typeof db !== 'undefined' && Array.isArray(db.people)) {
+      const parts = raw.split(/\s+/).filter(Boolean);
+      const last = (parts.length > 1 ? parts[parts.length - 1] : parts[0]).toLocaleUpperCase('fr-FR');
+      const first = parts.length > 1
+        ? ((typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(parts.slice(0, -1).join(' ')) : parts.slice(0, -1).join(' '))
+        : '';
+      const newP = {
+        id: `manual-${Date.now()}`,
+        lastName: last,
+        firstName: first,
+        gender: '',
+        birthDate: '',
+        birthPlace: '',
+        deathDate: '',
+        dataSource: 'USER_UNVERIFIED',
+        provenance: 'USER_UNVERIFIED',
+        events: []
+      };
+      db.people.push(newP);
+      if (typeof syncDataToBackend === 'function') syncDataToBackend();
+      if (typeof showToast === 'function') showToast(`${last} ${first} ajouté(e)`.trim());
+      openPerson(newP.id);
+      return;
+    }
+    if (typeof openBatchImportModal === 'function') openBatchImportModal();
+  }
+
+  function renderPersonSheet() {
+    const el = document.getElementById('futur-sheet-person-mode');
     if (!el) return;
     const nd = state.nodes.find(n => n.id === state.selectedNodeId);
     if (!nd) {
-      el.classList.add('hidden');
       el.innerHTML = '';
       return;
     }
@@ -984,29 +1314,82 @@
     const activeDoc = nd.docs[nd.activeDocIdx || 0] || nd.docs[0];
     const safeId = esc(nd.id);
     const safeAct = esc(activeDoc ? activeDoc.actKey : 'birth');
+    const { birth, death } = _formatPersonFullBirthDeath(nd.person);
+
+    const datesParts = [];
+    if (birth) datesParts.push(`Né(e) ${birth}`);
+    if (death) datesParts.push(death === 'Vivant' ? 'Vivant' : `Décédé(e) ${death}`);
+    const datesLine = datesParts.length > 0 ? datesParts.join(' · ') : 'Dates non renseignées';
+
+    const docChipsHtml = nd.docs.length > 0 ? `
+      <div class="futur-3d-doc-chips">
+        ${nd.docs.map((d, idx) => {
+          const isAct = idx === (nd.activeDocIdx || 0);
+          return `
+            <button type="button" onclick="event.stopPropagation(); Futur3DEngine.selectDocInRow(${idx})" class="futur-3d-doc-chip ${isAct ? 'is-active' : ''}" aria-pressed="${isAct ? 'true' : 'false'}">
+              <span>${esc(d.actLabel)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
 
     el.innerHTML = `
-      <div class="futur-3d-inspector-head">
-        <div class="min-w-0">
+      <div class="futur-sheet-small-head">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.closeToMini()" class="futur-sheet-close-btn" aria-label="Fermer">
+          <i data-lucide="x"></i>
+        </button>
+        <div class="futur-sheet-small-titlewrap min-w-0">
           <div class="futur-3d-inspector-name truncate">${esc(nd.fullName)}</div>
-          <div class="futur-3d-inspector-sub">${esc(activeDoc.actLabel)}${activeDoc.date ? ` · ${esc(activeDoc.date)}` : ''} · ${nd.docs.length} document${nd.docs.length > 1 ? 's' : ''}</div>
+          <div class="futur-3d-inspector-sub truncate">${esc(datesLine)}</div>
         </div>
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.clearSelection()" class="futur-3d-icon-btn" aria-label="Fermer">
-          <i data-lucide="x" class="w-4 h-4 stroke-[2.1]"></i>
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.editExtraction('${safeId}', '${safeAct}')" class="futur-sheet-close-btn futur-sheet-edit-btn" title="Modifier l'extraction" aria-label="Modifier l'extraction">
+          <i data-lucide="square-pen"></i>
         </button>
       </div>
-      <div class="futur-3d-inspector-actions">
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openAct('${safeId}', '${safeAct}')" class="futur-3d-btn-secondary">
-          <i data-lucide="file-text" class="w-3.5 h-3.5 stroke-[2]"></i>
+      ${docChipsHtml}
+      <div class="futur-sheet-actions">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openAct('${safeId}', '${safeAct}')" class="futur-3d-btn-secondary flex-1 justify-center">
+          <i data-lucide="file-text"></i>
           <span>Ouvrir l'acte</span>
         </button>
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openPerson('${safeId}')" class="futur-3d-btn-primary">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openPerson('${safeId}')" class="futur-3d-btn-secondary flex-1 justify-center">
+          <i data-lucide="user"></i>
           <span>Voir la fiche</span>
         </button>
       </div>
     `;
-    el.classList.remove('hidden');
     if (window.lucide) { try { lucide.createIcons({ root: el }); } catch (_) {} }
+  }
+
+  function focusNode(nodeId, preferredDocIdx = null) {
+    const nd = state.nodes.find(n => n.id === nodeId);
+    if (!nd) return;
+    state.selectedNodeId = nd.id;
+    if (typeof preferredDocIdx === 'number' && preferredDocIdx >= 0 && preferredDocIdx < nd.docs.length) {
+      nd.activeDocIdx = preferredDocIdx;
+    }
+
+    const nDocs = nd.docs.length;
+    const neededWorldW = Math.max(210, nDocs * 160 + 56);
+    const availPxW = Math.max(280, state.width - 36);
+    const focal = 860;
+    const fitDist = (neededWorldW * focal) / availPxW;
+    const baseDist = nd.connected ? 680 : 600;
+
+    state.targetYaw = 0;
+    state.targetPitch = 0;
+    state.targetPanX = nd.baseX;
+    state.targetPanY = nd.baseY + 58;
+    state.targetCamDist = Math.max(480, Math.min(1800, Math.max(baseDist, fitDist) + (nd.baseZ + 24)));
+    setSheetMode('small');
+  }
+
+  function selectDocInRow(docIndex) {
+    const nd = state.nodes.find(n => n.id === state.selectedNodeId);
+    if (!nd || docIndex < 0 || docIndex >= nd.docs.length) return;
+    nd.activeDocIdx = docIndex;
+    renderPersonSheet();
   }
 
   function resizeCanvas() {
@@ -1021,6 +1404,142 @@
     state.canvas.height = Math.floor(state.height * state.dpr);
     state.canvas.style.width = `${state.width}px`;
     state.canvas.style.height = `${state.height}px`;
+  }
+
+  // Adapter la hauteur de la sheet recherche au clavier virtuel iOS (visualViewport)
+  function _bindVisualViewport() {
+    if (window._futurVvBound || !window.visualViewport) return;
+    window._futurVvBound = true;
+    const syncVv = () => {
+      if (!state.active) return;
+      const sheet = document.getElementById('futur-sheet');
+      if (!sheet) return;
+      if (state.sheetMode === 'large') {
+        const kbH = Math.max(0, window.innerHeight - window.visualViewport.height - (window.visualViewport.offsetTop || 0));
+        sheet.style.setProperty('--futur-kb-inset', `${Math.round(kbH)}px`);
+      } else {
+        sheet.style.setProperty('--futur-kb-inset', '0px');
+      }
+    };
+    window.visualViewport.addEventListener('resize', syncVv);
+    window.visualViewport.addEventListener('scroll', syncVv);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !state.active) return;
+      if (state.legendOpen) {
+        e.stopPropagation();
+        closeLegend();
+      } else if (state.sheetMode !== 'mini') {
+        e.stopPropagation();
+        closeToMini();
+      }
+    });
+  }
+
+  // Drag interactif 1:1 au doigt (Apple HIG iOS 27 Sheet)
+  // - Mini -> glisser vers le haut => Small (sélectionne automatiquement la carte la plus proche du centre)
+  // - Small ou Large -> glisser vers le bas => Mini (fermeture douce)
+  // - Large reste réservé au clic sur la barre de recherche
+  function _bindSheetSwipe() {
+    const sheet = document.getElementById('futur-sheet');
+    if (!sheet || sheet._futurSwipeBound) return;
+    sheet._futurSwipeBound = true;
+
+    let dragging = false;
+    let startY = 0;
+    let startH = 0;
+    let startTime = 0;
+    let lastDy = 0;
+
+    const onStart = (e) => {
+      // Ne pas intercepter les boutons ni l'input de recherche ni le scroll interne de la liste
+      if (e.target && e.target.closest('button, input')) return;
+      const resultsEl = document.getElementById('futur-sheet-search-results');
+      if (resultsEl && resultsEl.contains(e.target) && resultsEl.scrollTop > 2) return;
+
+      dragging = true;
+      startY = e.clientY;
+      startH = sheet.getBoundingClientRect().height;
+      startTime = performance.now();
+      lastDy = 0;
+      sheet.classList.add('is-dragging');
+      const fab = document.getElementById('futur-3d-add-fab');
+      if (fab && state.sheetMode !== 'large') {
+        fab.classList.add('is-dragging-follow');
+      }
+      try { sheet.setPointerCapture(e.pointerId); } catch (_) {}
+    };
+
+    const onMove = (e) => {
+      if (!dragging) return;
+      const dy = e.clientY - startY; // < 0 = vers le haut, > 0 = vers le bas
+      lastDy = dy;
+      const minH = 74;
+      const maxH = state.sheetMode === 'large'
+        ? Math.max(260, window.innerHeight - 24)
+        : 280; // En mode mini/small, le drag vers le haut plafonne à l'état small (large = clic recherche)
+
+      let rawH = startH - dy;
+      if (rawH < minH) rawH = minH - (minH - rawH) * 0.25;
+      if (rawH > maxH) rawH = maxH + (rawH - maxH) * 0.22;
+      const appliedH = Math.max(54, Math.round(rawH));
+      sheet.style.height = `${appliedH}px`;
+
+      // Le FAB suit en temps réel (1:1 120fps) la bordure supérieure de la sheet pendant le drag
+      const fab = document.getElementById('futur-3d-add-fab');
+      if (fab && state.sheetMode !== 'large') {
+        const isDesktop = document.documentElement.classList.contains('platform-desktop');
+        fab.style.bottom = isDesktop
+          ? `${Math.max(20, appliedH + 18 + 14)}px`
+          : `${appliedH + 14}px`;
+      }
+    };
+
+    const onEnd = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      sheet.classList.remove('is-dragging');
+      sheet.style.height = '';
+      const fab = document.getElementById('futur-3d-add-fab');
+      if (fab) {
+        fab.classList.remove('is-dragging-follow');
+        fab.style.bottom = '';
+      }
+      try { sheet.releasePointerCapture(e.pointerId); } catch (_) {}
+
+      const elapsedMs = Math.max(16, performance.now() - startTime);
+      const velocity = lastDy / elapsedMs; // px/ms
+
+      if (state.sheetMode === 'mini') {
+        if (lastDy < -34 || velocity < -0.35) {
+          // Passage Mini -> Small sans clic sur une carte : sélectionne la carte la plus proche du centre !
+          const closest = _findClosestNodeToScreenCenter();
+          if (closest) {
+            focusNode(closest.id, closest.activeDocIdx || 0);
+          } else {
+            setSheetMode('mini');
+          }
+        } else {
+          setSheetMode('mini');
+        }
+      } else if (state.sheetMode === 'small') {
+        if (lastDy > 40 || velocity > 0.35) {
+          closeToMini();
+        } else {
+          setSheetMode('small');
+        }
+      } else if (state.sheetMode === 'large') {
+        if (lastDy > 56 || velocity > 0.4) {
+          closeToMini();
+        } else {
+          setSheetMode('large');
+        }
+      }
+    };
+
+    sheet.addEventListener('pointerdown', onStart);
+    sheet.addEventListener('pointermove', onMove);
+    sheet.addEventListener('pointerup', onEnd);
+    sheet.addEventListener('pointercancel', onEnd);
   }
 
   function _bindEvents(canvas) {
@@ -1064,12 +1583,12 @@
 
         if (state.pinchStartDist > 10) {
           const factor = state.pinchStartDist / Math.max(10, dist);
-          state.targetCamDist = Math.max(280, Math.min(2400, state.pinchStartCam * factor));
+          state.targetCamDist = Math.max(360, Math.min(2200, state.pinchStartCam * factor));
         }
         const dMidX = midX - state.pinchMidX;
         const dMidY = midY - state.pinchMidY;
-        state.targetYaw = Math.max(-1.05, Math.min(1.05, state.pinchStartYaw + dMidX * 0.0055));
-        state.targetPitch = Math.max(-0.85, Math.min(0.85, state.pinchStartPitch + dMidY * 0.0055));
+        state.targetYaw = Math.max(-0.95, Math.min(0.95, state.pinchStartYaw + dMidX * 0.0045));
+        state.targetPitch = Math.max(-0.75, Math.min(0.75, state.pinchStartPitch + dMidY * 0.0045));
         state.dragMoved = true;
         return;
       }
@@ -1082,14 +1601,14 @@
         state.lastY = e.clientY;
 
         if (state.dragMode === 'orbit') {
-          state.targetYaw = Math.max(-1.15, Math.min(1.15, state.targetYaw + dx * 0.006));
-          state.targetPitch = Math.max(-0.9, Math.min(0.9, state.targetPitch + dy * 0.006));
+          state.targetYaw = Math.max(-1.05, Math.min(1.05, state.targetYaw + dx * 0.0055));
+          state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.0055));
         } else {
           const panScale = state.camDist / 860;
           state.targetPanX -= dx * panScale;
           state.targetPanY -= dy * panScale;
-          state.dragTiltYaw = Math.max(-0.12, Math.min(0.12, state.dragTiltYaw + dx * 0.0008));
-          state.dragTiltPitch = Math.max(-0.09, Math.min(0.09, state.dragTiltPitch + dy * 0.0008));
+          state.dragTiltYaw = Math.max(-0.08, Math.min(0.08, state.dragTiltYaw + dx * 0.00055));
+          state.dragTiltPitch = Math.max(-0.06, Math.min(0.06, state.dragTiltPitch + dy * 0.00055));
         }
       } else if (e.pointerType !== 'touch') {
         const hit = _hitTest(e.clientX, e.clientY, false);
@@ -1106,17 +1625,16 @@
       const moved = state.dragMoved;
       const isTouch = e.pointerType === 'touch';
       state.activePointers.delete(e.pointerId);
-      if (state.activePointers.size === 0) {
-        state.dragging = false;
-      }
+      if (state.activePointers.size === 0) state.dragging = false;
+
       if (wasDragging && !moved && e.button !== 2) {
+        if (state.legendOpen) closeLegend();
         const hit = _hitTest(e.clientX, e.clientY, isTouch);
         if (hit) {
           if (state.selectedNodeId === hit.nodeId) {
             const nd = state.nodes.find(n => n.id === hit.nodeId);
             if (nd && nd.activeDocIdx === hit.docIdx) {
-              // Second clic sur la carte déjà sélectionnée dans la rangée -> ouvre l'acte directement !
-              window.Futur3DEngine.openAct(hit.nodeId, hit.actKey);
+              openAct(hit.nodeId, hit.actKey);
             } else {
               selectDocInRow(hit.docIdx);
             }
@@ -1128,14 +1646,12 @@
           const now = Date.now();
           if (now - state.lastTapTime < 310) {
             resetCamera();
-            state.selectedNodeId = null;
-            renderInspectorCard();
+            closeToMini();
             state.lastTapTime = 0;
           } else {
             state.lastTapTime = now;
-            if (state.selectedNodeId) {
-              state.selectedNodeId = null;
-              renderInspectorCard();
+            if (state.selectedNodeId || state.sheetMode !== 'mini') {
+              closeToMini();
             }
           }
         }
@@ -1149,7 +1665,7 @@
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const delta = e.deltaY * (e.deltaMode === 1 ? 26 : 1);
-      state.targetCamDist = Math.max(280, Math.min(2400, state.targetCamDist * (1 + delta * 0.0012)));
+      state.targetCamDist = Math.max(360, Math.min(2200, state.targetCamDist * (1 + delta * 0.0012)));
     }, { passive: false });
 
     window.addEventListener('resize', () => {
@@ -1164,10 +1680,9 @@
     state.targetPanY = 0;
     const hasFront = state.nodes.some(n => n.connected);
     const hasBack = state.nodes.some(n => !n.connected);
-    state.targetCamDist = (hasFront && hasBack) ? 1040 : (state.nodes.length > 10 ? 1100 : 900);
+    state.targetCamDist = (hasFront && hasBack) ? 1060 : (state.nodes.length > 10 ? 1120 : 920);
   }
 
-  // Animation d'import lente et soyeuse (120fps) synchronisée avec la fermeture vers le bas
   function animateIncomingDocuments(entries) {
     if (!Array.isArray(entries) || entries.length === 0) return;
     buildSceneGraph();
@@ -1210,7 +1725,7 @@
       state.targetPitch = 0;
       state.targetPanX = focusTarget.baseX;
       state.targetPanY = focusTarget.baseY;
-      state.targetCamDist = focusTarget.connected ? 860 : 780;
+      state.targetCamDist = focusTarget.connected ? 880 : 800;
     }
   }
 
@@ -1222,10 +1737,24 @@
     state.reducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     _refreshThemeCache();
     _bindEvents(canvas);
+    _bindVisualViewport();
+    _bindSheetSwipe();
     resizeCanvas();
     buildSceneGraph();
     resetCamera();
-    renderInspectorCard();
+    closeLegend();
+
+    // Animation d'entrée fluide de la sheet à l'ouverture de FUTUR
+    const sheet = document.getElementById('futur-sheet');
+    if (sheet && !state.reducedMotion) {
+      sheet.classList.add('is-entering');
+      setSheetMode(state.selectedNodeId ? 'small' : 'mini');
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => sheet.classList.remove('is-entering'));
+      });
+    } else {
+      setSheetMode(state.selectedNodeId ? 'small' : 'mini');
+    }
 
     state.active = true;
     state.lastTime = 0;
@@ -1235,6 +1764,10 @@
 
   function unmount() {
     state.active = false;
+    closeLegend();
+    const stage = document.getElementById('view-futur');
+    if (stage) stage.classList.remove('has-large-sheet');
+    if (document.documentElement) document.documentElement.classList.remove('futur-sheet-is-large');
     if (state.rafId) {
       cancelAnimationFrame(state.rafId);
       state.rafId = null;
@@ -1246,11 +1779,12 @@
     if (!state.active) return;
     resizeCanvas();
     buildSceneGraph();
+    if (state.sheetMode === 'small') renderPersonSheet();
+    else if (state.sheetMode === 'large') renderSearchResults();
   }
 
   function clearSelection() {
-    state.selectedNodeId = null;
-    renderInspectorCard();
+    closeToMini();
   }
 
   function openPerson(personId) {
@@ -1276,6 +1810,16 @@
     }
   }
 
+  function editExtraction(personId, actKey) {
+    const id = personId || state.selectedNodeId;
+    if (!id) return;
+    if (typeof window.openEditExtractionModal === 'function') {
+      window.openEditExtractionModal(id, actKey || 'birth');
+    } else {
+      openAct(id, actKey || 'birth');
+    }
+  }
+
   window.Futur3DEngine = {
     mount,
     unmount,
@@ -1284,9 +1828,20 @@
     focusNode,
     selectDocInRow,
     animateIncomingDocuments,
+    toggleLegend,
+    closeLegend,
+    openLargeSearch,
+    openSearchSheet: openLargeSearch,
+    closeToMini,
+    closeSearchSheet: closeToMini,
+    handleSearchInput,
+    clearSearchInput,
+    selectSearchPerson,
+    addMissingPersonFromSearch,
     clearSelection,
     openPerson,
     openAct,
+    editExtraction,
     openSelectedFiche: () => openPerson(state.selectedNodeId),
     openSelectedAct: (actKey) => openAct(state.selectedNodeId, actKey)
   };

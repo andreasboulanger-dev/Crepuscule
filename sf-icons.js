@@ -34,6 +34,9 @@
     'arrow-left-right':
       '<path d="m7.5 16.75-4-4 4-4"/><path d="M3.5 12.75h17"/><path d="m16.5 7.25 4 4-4 4"/>',
 
+    'arrow-up-right':
+      '<path d="M7.5 16.5 16.5 7.5"/><path d="M8.5 7.5h8v8"/>',
+
     'baby':
       '<circle cx="12" cy="12.5" r="8.25"/><path d="M12 4.25c.75-1.4 2.2-1.8 3.1-1.15"/><circle cx="9.2" cy="11.5" r="0.85" fill="currentColor" stroke="none"/><circle cx="14.8" cy="11.5" r="0.85" fill="currentColor" stroke="none"/><path d="M9.5 15.25a3.2 3.2 0 0 0 5 0"/>',
 
@@ -154,6 +157,9 @@
     'heart-pulse':
       '<path d="M12 20.25s-7.75-4.7-7.75-10.4a4.6 4.6 0 0 1 7.75-3.35 4.6 4.6 0 0 1 7.75 3.35c0 5.7-7.75 10.4-7.75 10.4Z"/><path d="M6.75 12h2.6l1.35-2.75 2.1 5 1.35-2.25h3.1"/>',
 
+    'highlighter':
+      '<path d="m9.5 11.5-5.25 5.25v2.75h2.75l5.25-5.25"/><path d="m14.25 4.75 5 5-7 7-5-5 7-7Z"/><path d="M4.25 20.25h15.5"/>',
+
     'history':
       '<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6.05L3.5 8.5"/><path d="M3.5 3.75v4.75h4.75"/><path d="M12 7.5V12l3.25 1.85"/>',
 
@@ -162,6 +168,9 @@
 
     'info':
       '<circle cx="12" cy="12" r="9.25"/><path d="M12 11v5.25"/><circle cx="12" cy="7.6" r="0.85" fill="currentColor" stroke="none"/>',
+
+    'info-i':
+      '<circle cx="12" cy="6.6" r="1.35" fill="currentColor" stroke="none"/><path d="M10.4 10.75h1.6v6.5" stroke-width="2.15"/><path d="M9.9 17.5h4.2" stroke-width="2.0"/>',
 
     'key-round':
       '<circle cx="8" cy="15.5" r="4.25"/><path d="m11.1 12.4 8.65-8.65"/><path d="m16.75 6.75 2.5 2.5"/><path d="m19 4.5 2 2"/>',
@@ -270,6 +279,9 @@
 
     'sparkles':
       '<path d="M12 3.25 13.85 8.4 19 10.25l-5.15 1.85L12 17.25l-1.85-5.15L5 10.25 10.15 8.4 12 3.25Z"/><path d="M18.75 3.5v3"/><path d="M17.25 5h3"/><path d="M5.5 16.5v2.5"/><path d="M4.25 17.75h2.5"/>',
+
+    'square-pen':
+      '<path d="M12 4.75H6.5A2.75 2.75 0 0 0 3.75 7.5v10A2.75 2.75 0 0 0 6.5 20.25h10A2.75 2.75 0 0 0 19.25 17.5V12"/><path d="M18.38 3.62a1.75 1.75 0 0 1 2.48 2.48l-8.4 8.4-3.21.75.75-3.21 8.38-8.42Z"/>',
 
     'sun':
       '<circle cx="12" cy="12" r="4"/><path d="M12 2.75v2"/><path d="M12 19.25v2"/><path d="m5.45 5.45 1.45 1.45"/><path d="m17.1 17.1 1.45 1.45"/><path d="M2.75 12h2"/><path d="M19.25 12h2"/><path d="m5.45 18.55 1.45-1.45"/><path d="m17.1 6.9 1.45-1.45"/>',

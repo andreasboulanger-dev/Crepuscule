@@ -57,10 +57,10 @@
   
   <!-- Tailwind CSS pré-compilé (100 % hors-ligne) & Icônes SF Symbols locales -->
   <link rel="stylesheet" href="tailwind.min.css?v=2026.9" />
-  <script src="sf-icons.js?v=2026.9"></script>
+  <script src="sf-icons.js?v=2026.13"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.207" />
+  <link rel="stylesheet" href="styles.css?v=2026.221" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -4152,17 +4152,104 @@
           </div>
         </section>
 
-        <!-- VUE FUTUR : ESPACE 3D PLAT & PROFONDEUR FLOTTANTE DES DOCUMENTS -->
+        <!-- VUE FUTUR : ESPACE 3D 2 PLANS SOLIDES + LÉGENDE + SHEET APPLE HIG iOS 27 LG -->
         <section id="view-futur" class="hidden futur-3d-stage">
           <canvas id="futur-3d-canvas" class="futur-3d-canvas" aria-label="Vue 3D flottante des documents"></canvas>
 
-          <!-- Inspecteur flottant Liquid Glass (uniquement visible lorsqu'une personne est sélectionnée) -->
-          <div id="futur-3d-inspector" class="futur-3d-inspector liquid-glass hidden no-print" role="region" aria-label="Documents de la personne sélectionnée"></div>
+          <!-- Fondu progressif supérieur (identique à Analyse — Apple HIG Scroll Edge Effect Soft) -->
+          <div class="futur-top-header-fade no-print" aria-hidden="true"></div>
 
-          <!-- FAB Déposer des documents en bas à droite -->
-          <button type="button" id="futur-3d-add-fab" onclick="event.stopPropagation(); openBatchImportModal()" title="Déposer des documents" aria-label="Déposer des documents" class="futur-3d-add-fab no-print">
+          <!-- Bouton Légende (i) rond Apple HIG iOS 27 LG (passe derrière la Sheet) -->
+          <button type="button" id="futur-legend-btn" onclick="event.stopPropagation(); Futur3DEngine.toggleLegend()" title="Légende des liens" aria-label="Légende des liens" aria-expanded="false" class="futur-legend-btn liquid-glass no-print">
+            <i data-lucide="info-i" class="w-5 h-5"></i>
+          </button>
+
+          <div id="futur-legend-popover" class="futur-legend-popover liquid-glass hidden no-print" role="dialog" aria-label="Légende des liens FUTUR" onclick="event.stopPropagation()">
+            <div class="futur-legend-title">Légende des liens</div>
+            <div class="futur-legend-list">
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
+                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-green)" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-green)"/>
+                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-green)"/>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Prouvé GPS</span>
+                  <span class="futur-legend-desc">Filiation confirmée par un acte vérifié</span>
+                </div>
+              </div>
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
+                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-orange)" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-orange)"/>
+                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-orange)"/>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Quarantaine</span>
+                  <span class="futur-legend-desc">Nom concordant dans un brouillon à valider</span>
+                </div>
+              </div>
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
+                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-red)" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-red)"/>
+                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-red)"/>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Conflit / Homonyme</span>
+                  <span class="futur-legend-desc">Discordance détectée sur la filiation</span>
+                </div>
+              </div>
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
+                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-blue)" stroke-width="2.2" stroke-dasharray="4 4" stroke-linecap="round"/>
+                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-blue)"/>
+                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-blue)"/>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Piste GEDCOM</span>
+                  <span class="futur-legend-desc">Lien issu du GEDCOM sans acte prouvé</span>
+                </div>
+              </div>
+            </div>
+            <div class="futur-legend-foot">Plan avant : reliés · Plan arrière : documents libres</div>
+          </div>
+
+          <!-- FAB Déposer des documents : aligné Apple HIG au-dessus à droite de la sheet -->
+          <button type="button" id="futur-3d-add-fab" onclick="event.stopPropagation(); openBatchImportModal()" title="Déposer des documents" aria-label="Déposer des documents" class="futur-3d-add-fab is-above-mini no-print">
             <i data-lucide="plus" class="w-6 h-6 stroke-[2.2]"></i>
           </button>
+
+          <!-- Sheet Apple HIG iOS 27 / macOS 27 Liquid Glass (3 états : mini / small / large) -->
+          <div id="futur-sheet" class="futur-sheet liquid-glass is-mini no-print" role="region" aria-label="Recherche et détails FUTUR" onclick="event.stopPropagation()">
+            <div id="futur-sheet-grabber-zone" class="futur-sheet-grabber-zone" aria-hidden="true">
+              <div class="futur-sheet-grabber"></div>
+            </div>
+
+            <!-- États MINI & LARGE : Barre de recherche (avec croix haut-gauche en état LARGE) -->
+            <div id="futur-sheet-search-mode" class="futur-sheet-search-mode">
+              <div class="futur-sheet-search-row">
+                <button type="button" id="futur-sheet-search-close" onclick="event.stopPropagation(); Futur3DEngine.closeToMini()" class="futur-sheet-close-btn hidden" aria-label="Fermer la recherche">
+                  <i data-lucide="x" class="w-5 h-5 stroke-[2.15]"></i>
+                </button>
+                <div class="futur-sheet-search-pill" onclick="Futur3DEngine.openLargeSearch()">
+                  <i data-lucide="search" class="w-4 h-4 shrink-0 futur-sheet-search-ico"></i>
+                  <input id="futur-sheet-search-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false"
+                         placeholder="Rechercher une personne…"
+                         onfocus="Futur3DEngine.openLargeSearch()"
+                         oninput="Futur3DEngine.handleSearchInput(this.value)"
+                         class="futur-sheet-search-input" />
+                  <button type="button" id="futur-sheet-search-clear" onclick="event.stopPropagation(); Futur3DEngine.clearSearchInput()" class="futur-sheet-clear-btn hidden" aria-label="Effacer la recherche">
+                    <i data-lucide="x" class="w-3.5 h-3.5 stroke-[2.4]"></i>
+                  </button>
+                </div>
+              </div>
+              <div id="futur-sheet-search-results" class="futur-sheet-search-results hidden"></div>
+            </div>
+
+            <!-- État SMALL : Détail de la personne cliquée (croix haut-gauche + nom + dates + 2 boutons) -->
+            <div id="futur-sheet-person-mode" class="futur-sheet-person-mode hidden"></div>
+          </div>
         </section>
 
       </main>
@@ -5135,8 +5222,9 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="futur3d.js?v=2026.4"></script>
-  <script src="app.js?v=2026.319"></script>
+  <script src="futur3d.js?v=2026.10"></script>
+  <script defer src="vendor/pdfjs/pdf.min.js?v=3.11.174"></script>
+  <script src="app.js?v=2026.332"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

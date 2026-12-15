@@ -152,7 +152,10 @@ function getPersonProvenanceBadge(p) {
   if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(p)) {
     return { level: 'VERIFIED', label: 'Vérifié GPS', cssClass: 'is-verified' };
   }
-  if (p.dataOrigin === 'USER_UNVERIFIED') {
+  if (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE') {
+    return { level: 'QUARANTINE', label: 'Quarantaine · Vase clos', cssClass: 'is-user-unverified' };
+  }
+  if (p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'USER_UNVERIFIED' || p.provenance === 'USER_UNVERIFIED') {
     return { level: 'USER_UNVERIFIED', label: 'Non vérifié · Saisie utilisateur', cssClass: 'is-user-unverified' };
   }
   const fmt = (db && db.sourceFormat === 'JSON') ? 'JSON' : 'GEDCOM';
@@ -3576,6 +3579,7 @@ function switchView(viewName, addToHistory = true) {
   const sourcesFilterAnchor = document.getElementById('header-sources-filter-anchor');
   document.documentElement.classList.toggle('is-sources-view', viewName === 'sources');
   document.documentElement.classList.toggle('is-fiche-directory-view', viewName === 'fiche-directory');
+  document.documentElement.classList.toggle('is-futur-view', viewName === 'futur');
   const tbSearchInput = document.getElementById('toolbar-search-input');
   const tbSearchBox = document.getElementById('toolbar-search-box');
   if (tbSearchInput && tbSearchBox) {
@@ -9169,6 +9173,9 @@ async function handleJsonImportText(rawText) {
   refreshSettingsImportSummary();
   renderAll();
   recenterOnRoot();
+  if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') {
+    Futur3DEngine.refresh();
+  }
   showToast(`${normalized.detectedFormat} restauré (${db.people.length} fiches)`);
 }
 
@@ -9260,6 +9267,9 @@ function handleJsonExport(explicitVersion) {
     let savedHistory = [];
     let savedLastSession = null;
     try { savedEnqueteDrafts = JSON.parse(localStorage.getItem(treeStorageKey('lignee_enquete_drafts_v1')) || '{}'); } catch (_) {}
+    if ((!savedEnqueteDrafts || Object.keys(savedEnqueteDrafts).length === 0) && typeof enqueteDrafts !== 'undefined' && enqueteDrafts && Object.keys(enqueteDrafts).length > 0) {
+      savedEnqueteDrafts = enqueteDrafts;
+    }
     try { savedHistory = JSON.parse(localStorage.getItem(treeStorageKey('lignee_activity_history')) || '[]'); } catch (_) {}
     try { savedLastSession = JSON.parse(localStorage.getItem(treeStorageKey('lignee_last_search_session')) || 'null'); } catch (_) {}
 
@@ -9550,8 +9560,14 @@ function getTopmostOpenModal() {
   return null;
 }
 
-// Strict LIFO Escape Stack (closes ONLY the single topmost active layer among all 16 closable surfaces)
+// Strict LIFO Escape Stack (closes ONLY the single topmost active layer among all closable surfaces)
 function handleTopmostEscape() {
+  // 0. Quick Look (« Coup d'œil » document)
+  const qlOverlay = document.getElementById('apple-quicklook-overlay');
+  if (qlOverlay && qlOverlay.classList.contains('is-open')) {
+    if (typeof closeDocumentQuickLook === 'function') closeDocumentQuickLook();
+    return true;
+  }
   // 1. Native HIG Alert Dialog
   const confirmOverlay = document.getElementById('apple-confirm-overlay');
   if (confirmOverlay && !confirmOverlay.classList.contains('hidden')) {
@@ -14577,6 +14593,44 @@ function _batchMapActKey(rawType) {
   return 'other';
 }
 
+// Vase clos strict : retourne true UNIQUEMENT pour les personnes présentes dans l'application
+// (vérifiées GPS, avec brouillon d'enquête, temporaires ou créées manuellement) — JAMAIS les pistes GEDCOM pures.
+function isBatchAppNativePerson(p) {
+  if (!p) return false;
+  if (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE') return true;
+  if (p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'USER_UNVERIFIED' || p.provenance === 'USER_UNVERIFIED') return true;
+  if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(p)) return true;
+  if (typeof hasEnqueteDraft === 'function' && ['birth', 'marriage', 'death', 'other'].some(k => hasEnqueteDraft(p, k))) return true;
+  return false;
+}
+
+function _batchGetAppNativeLifeYear(p, kind) {
+  if (!p) return null;
+  // Lire uniquement les actes prouvés GPS, les brouillons d'enquête, ou les champs directs de fiches créées dans l'app (jamais les events GEDCOM importés)
+  const extractY = (s) => {
+    const m = String(s || '').match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+    return m ? parseInt(m[1], 10) : null;
+  };
+  if (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function') {
+    const ev = findEnqueteEvent(p, kind);
+    if (ev && isEnqueteEventVerified(ev)) {
+      const y = ev.year || extractY(ev.date);
+      if (y) return y;
+    }
+  }
+  if (typeof getEnqueteDraft === 'function') {
+    const dr = getEnqueteDraft(p.id, kind);
+    if (dr) {
+      const y = dr.year || extractY(dr.date) || extractY(dr.extraction && (dr.extraction.date || dr.extraction.actDate));
+      if (y) return y;
+    }
+  }
+  if (p.isTemporary || p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'QUARANTINE_TEMP' || p.dataSource === 'USER_UNVERIFIED') {
+    return extractY(kind === 'birth' ? p.birthDate : p.deathDate);
+  }
+  return null;
+}
+
 function _batchFindBestPerson(ext) {
   if (!ext || typeof db === 'undefined' || !Array.isArray(db.people)) return { person: null, score: 0 };
   const sLast = ext.subjectLastName || ext.groomLastName || ext.brideLastName || '';
@@ -14589,18 +14643,17 @@ function _batchFindBestPerson(ext) {
   let best = null;
   let bestScore = 0;
 
-  db.people.forEach(cand => {
+  // VASE CLOS STRICT : on ne compare qu'aux personnes déjà présentes dans le logiciel (JAMAIS le GEDCOM)
+  const appPeople = db.people.filter(isBatchAppNativePerson);
+  appPeople.forEach(cand => {
     const cmp = _auditCompareNames(cand.lastName, cand.firstName, sLast, sFirst);
     if (cmp.level === 'error' || cmp.level === 'skip') return;
     let score = (cmp.lastSim * 0.55) + (cmp.firstSim * 0.45);
     if (cmp.lastLevel === 'exact') score += 0.12;
     if (cmp.firstLevel === 'exact' || cmp.firstLevel === 'tolerated') score += 0.08;
 
-    // Bonus/malus par années de naissance et décès (lit events GEDCOM/GPS + champs directs -> départage les homonymes)
-    const candBirthYStr = typeof _extractPersonLifeYear === 'function' ? _extractPersonLifeYear(cand, 'birth') : '';
-    const candDeathYStr = typeof _extractPersonLifeYear === 'function' ? _extractPersonLifeYear(cand, 'death') : '';
-    const candBirthY = candBirthYStr ? parseInt(candBirthYStr, 10) : null;
-    const candDeathY = candDeathYStr ? parseInt(candDeathYStr, 10) : null;
+    const candBirthY = _batchGetAppNativeLifeYear(cand, 'birth');
+    const candDeathY = _batchGetAppNativeLifeYear(cand, 'death');
 
     if (candBirthY && actDate && actKey === 'birth') {
       const diff = Math.abs(candBirthY - actDate.year);
@@ -14638,18 +14691,29 @@ function _batchReadFileAsDataUrl(file) {
 
 async function handleBatchFilesInput(inputEl, kind) {
   const files = Array.from((inputEl && inputEl.files) || []);
+  if (!files.length) return;
   if (kind === 'scans') {
-    batchImportState.scans = await Promise.all(files.map(_batchReadFileAsDataUrl));
+    const incoming = await Promise.all(files.map(_batchReadFileAsDataUrl));
+    const existing = Array.isArray(batchImportState.scans) ? batchImportState.scans.slice() : [];
+    incoming.forEach((f) => {
+      if (!existing.some(e => e.name === f.name && e.size === f.size)) {
+        existing.push(f);
+      }
+    });
+    batchImportState.scans = existing;
   } else if (kind === 'jsons') {
-    const parsed = [];
+    const existingJ = Array.isArray(batchImportState.jsons) ? batchImportState.jsons.slice() : [];
     for (const f of files) {
       try {
         const txt = await f.text();
-        parsed.push({ name: f.name, raw: txt });
+        const prevIdx = existingJ.findIndex(j => j.name === f.name);
+        if (prevIdx >= 0) existingJ[prevIdx] = { name: f.name, raw: txt };
+        else existingJ.push({ name: f.name, raw: txt });
       } catch (_) {}
     }
-    batchImportState.jsons = parsed;
+    batchImportState.jsons = existingJ;
   }
+  try { if (inputEl) inputEl.value = ''; } catch (_) {}
   updateBatchImportedFilesLabel();
   analyzeBatchImportItems();
   const scrollEl = document.getElementById('batch-import-scroll');
@@ -14659,15 +14723,16 @@ async function handleBatchFilesInput(inputEl, kind) {
 function updateBatchImportedFilesLabel() {
   const lbl = document.getElementById('batch-imported-files-label');
   if (!lbl) return;
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
   const names = [
     ...(batchImportState.scans || []).map(f => f.name),
     ...(batchImportState.jsons || []).map(f => f.name)
   ].filter(Boolean);
   if (names.length === 0) {
-    lbl.textContent = '';
+    lbl.innerHTML = '';
     lbl.classList.add('is-hidden');
   } else {
-    lbl.textContent = names.join(' · ');
+    lbl.innerHTML = names.map(n => `<div class="batch-imported-file-line truncate">${esc(n)}</div>`).join('');
     lbl.classList.remove('is-hidden');
   }
 }
@@ -14720,6 +14785,9 @@ function analyzeBatchImportItems() {
       const marg = (rawExt && rawExt.mentionsMarginales && typeof rawExt.mentionsMarginales === 'object') ? rawExt.mentionsMarginales : ((parentObj && parentObj.mentionsMarginales) || {});
 
       const flat = Object.assign({}, arch, main, parents, comp, sigs, marg);
+      // Conserver les clés de premier niveau d'extraction (gpsVerdict, autresPersonnesFAN, champsIncertains)
+      const resolvedGpsVerdict = (rawExt && rawExt.gpsVerdict) || (parentObj && parentObj.gpsVerdict) || '';
+      if (resolvedGpsVerdict && !flat.gpsVerdict) flat.gpsVerdict = String(resolvedGpsVerdict).trim();
       const actTypeLabel = (actItem && (actItem.type || actItem.typeActe)) || flat.documentNature || flat.actType || flat.type || '';
       if (actTypeLabel && !flat.actType) {
         flat.actType = actTypeLabel;
@@ -14731,12 +14799,16 @@ function analyzeBatchImportItems() {
       }
       if (!flat.actDate && flat.date) flat.actDate = flat.date;
       if (!flat.actDate && actItem && actItem.date) flat.actDate = actItem.date;
+      if (!flat.date && actItem && actItem.date) flat.date = actItem.date;
       if (!flat.actDate && flat.actDateRepublican && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
         const conv = convertRepublicanDateTextToJJMMAAAA(flat.actDateRepublican);
         if (conv) flat.actDate = conv;
       }
       if (flat.actDate && typeof normalizeEnqueteDateJJMMAAAA === 'function') {
         flat.actDate = normalizeEnqueteDateJJMMAAAA(flat.actDate);
+      }
+      if (flat.date && typeof normalizeEnqueteDateJJMMAAAA === 'function') {
+        flat.date = normalizeEnqueteDateJJMMAAAA(flat.date);
       }
       if (flat.subjectLastName) flat.subjectLastName = String(flat.subjectLastName).trim().toLocaleUpperCase('fr-FR');
       if (flat.subjectFirstName && typeof formatEnqueteProperFirstName === 'function') {
@@ -14751,6 +14823,31 @@ function analyzeBatchImportItems() {
         flat.brideFirstName = formatEnqueteProperFirstName(flat.brideFirstName);
       }
 
+      const parseBoxVal = (val) => {
+        if (typeof parseAiHighlightBoxValue === 'function') return parseAiHighlightBoxValue(val);
+        if (Array.isArray(val) && val.length === 4) {
+          const n = val.map(Number);
+          return n.every(Number.isFinite) ? n : null;
+        }
+        return null;
+      };
+      const rawZones = (rawExt && rawExt.zonesSurlignage && typeof rawExt.zonesSurlignage === 'object')
+        ? rawExt.zonesSurlignage
+        : ((parentObj && parentObj.zonesSurlignage && typeof parentObj.zonesSurlignage === 'object') ? parentObj.zonesSurlignage : {});
+      const cleanBoxes = {};
+      Object.keys(rawZones).forEach((k) => {
+        const nums = parseBoxVal(rawZones[k]);
+        if (!nums) return;
+        const y1 = Math.max(0, Math.min(1000, nums[0]));
+        const x1 = Math.max(0, Math.min(1000, nums[1]));
+        const y2 = Math.max(0, Math.min(1000, nums[2]));
+        const x2 = Math.max(0, Math.min(1000, nums[3]));
+        if (y2 > y1 + 1 && x2 > x1 + 1) cleanBoxes[k] = [y1, x1, y2, x2];
+      });
+      if (Object.keys(cleanBoxes).length > 0) {
+        flat.aiHighlightBoxes = cleanBoxes;
+      }
+
       const structuredPayload = (rawExt && (rawExt.archive || rawExt.actePrincipal || rawExt.filiationParents || rawExt.comparantsEtTemoins))
         ? {
             inventaireActes: parentObj && parentObj.inventaireActes ? parentObj.inventaireActes : undefined,
@@ -14762,7 +14859,7 @@ function analyzeBatchImportItems() {
             mentionsMarginales: marg,
             autresPersonnesFAN: Array.isArray(rawExt.autresPersonnesFAN) ? rawExt.autresPersonnesFAN : (Array.isArray(parentObj && parentObj.autresPersonnesFAN) ? parentObj.autresPersonnesFAN : []),
             champsIncertains: Array.isArray(rawExt.champsIncertains) ? rawExt.champsIncertains : (Array.isArray(parentObj && parentObj.champsIncertains) ? parentObj.champsIncertains : []),
-            zonesSurlignage: (rawExt.zonesSurlignage && typeof rawExt.zonesSurlignage === 'object') ? rawExt.zonesSurlignage : ((parentObj && parentObj.zonesSurlignage) || {}),
+            zonesSurlignage: cleanBoxes,
             gpsVerdict: rawExt.gpsVerdict || (parentObj && parentObj.gpsVerdict) || ''
           }
         : flat;
@@ -14792,26 +14889,33 @@ function analyzeBatchImportItems() {
   batchImportState.jsons.forEach(jf => pushJsonPayload(jf.raw, jf.name));
   if (pastedRaw) pushJsonPayload(pastedRaw, 'pasted.json');
 
-  // Appairage scans <-> JSON par nom de fichier (sans extension) ou par index
+  // Appairage scans <-> JSON : support natif de plusieurs vues par acte (ex. Page entière PDF + Agrandissement/Zoom PDF)
   const items = [];
   const usedScanIdx = new Set();
   const stem = (n) => String(n || '').replace(/\.[^.]+$/, '').toLowerCase();
+  const distinctJsonSources = new Set(extractedList.map(e => e.fileNameHint || 'pasted.json')).size;
+  const attachAllScansToEachAct = batchImportState.scans.length > 0 && (distinctJsonSources <= 1 || batchImportState.scans.length === 1);
 
   extractedList.forEach((entry, idx) => {
-    let scan = null;
-    if (entry.fileNameHint) {
-      const targetStem = stem(entry.fileNameHint);
-      const foundIdx = batchImportState.scans.findIndex((s, si) => !usedScanIdx.has(si) && stem(s.name) === targetStem);
-      if (foundIdx >= 0) {
-        usedScanIdx.add(foundIdx);
-        scan = batchImportState.scans[foundIdx];
+    let attachedScans = [];
+    if (attachAllScansToEachAct) {
+      attachedScans = batchImportState.scans.slice();
+    } else {
+      let scan = null;
+      if (entry.fileNameHint) {
+        const targetStem = stem(entry.fileNameHint);
+        const foundIdx = batchImportState.scans.findIndex((s, si) => !usedScanIdx.has(si) && stem(s.name) === targetStem);
+        if (foundIdx >= 0) {
+          usedScanIdx.add(foundIdx);
+          scan = batchImportState.scans[foundIdx];
+        }
       }
-    }
-    if (!scan && batchImportState.scans.length === 1) {
-      scan = batchImportState.scans[0];
-    } else if (!scan && batchImportState.scans[idx] && !usedScanIdx.has(idx)) {
-      usedScanIdx.add(idx);
-      scan = batchImportState.scans[idx];
+      if (!scan && batchImportState.scans[idx] && !usedScanIdx.has(idx)) {
+        usedScanIdx.add(idx);
+        scan = batchImportState.scans[idx];
+      }
+      if (scan) attachedScans = [scan];
+      else if (batchImportState.scans.length > 0) attachedScans = batchImportState.scans.slice();
     }
     const actKey = _batchMapActKey(entry.actTypeHint || entry.ext.documentNature || entry.ext.actType || entry.ext.type);
     const match = _batchFindBestPerson(entry.ext);
@@ -14823,7 +14927,9 @@ function analyzeBatchImportItems() {
       roleSide: 'subject',
       ext: entry.ext,
       rawPayload: entry.rawPayload || entry.ext,
-      scan,
+      scan: attachedScans[0] || null,
+      scans: attachedScans,
+      activeScanIdx: 0,
       actKey,
       targetPersonId: match.person ? match.person.id : '__TEMP__',
       confidence: confPct
@@ -14938,6 +15044,19 @@ function handleBatchSheetScroll(scrollEl) {
 }
 
 function handleBatchHeaderBack() {
+  if (batchImportState && batchImportState.verifyMode) {
+    const curSec = batchImportState.verifySectionIdx || 0;
+    if (curSec > 0) {
+      setBatchVerifySection(curSec - 1);
+      return;
+    }
+    if (batchImportState.directEditMode) {
+      closeBatchImportModal(false);
+      return;
+    }
+    closeBatchVerifyExtractionView();
+    return;
+  }
   const scrollEl = document.getElementById('batch-import-scroll');
   const step2 = document.getElementById('batch-step-2');
   const step3 = document.getElementById('batch-step-3');
@@ -15000,12 +15119,23 @@ function handleBatchWheelScroll(scrollEl, itemIdx) {
 function renderBatchImportPreview() {
   const wrap = document.getElementById('batch-import-preview-list');
   const commitBtn = document.getElementById('batch-import-commit-btn');
+  const closeBtn = document.getElementById('batch-header-close-btn');
+  const verifyBtn = document.getElementById('batch-verify-extract-btn');
   if (!wrap) return;
   const items = batchImportState.items || [];
   const hasAnySelected = items.some(x => x.selected === true);
   if (commitBtn) {
     commitBtn.classList.toggle('is-hidden', !hasAnySelected);
     commitBtn.disabled = !hasAnySelected;
+  }
+  if (closeBtn) {
+    closeBtn.classList.toggle('is-replaced', hasAnySelected);
+    closeBtn.setAttribute('aria-hidden', hasAnySelected ? 'true' : 'false');
+    closeBtn.tabIndex = hasAnySelected ? -1 : 0;
+  }
+  if (verifyBtn) {
+    verifyBtn.classList.toggle('is-hidden', !hasAnySelected);
+    verifyBtn.disabled = !hasAnySelected;
   }
   const scrollEl = document.getElementById('batch-import-scroll');
   if (scrollEl) handleBatchSheetScroll(scrollEl);
@@ -15016,8 +15146,9 @@ function renderBatchImportPreview() {
   }
 
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  // VASE CLOS STRICT : le picker ne liste QUE les personnes présentes dans le logiciel (jamais les pistes GEDCOM importées)
   const sortedPeople = (typeof db !== 'undefined' && Array.isArray(db.people))
-    ? db.people.slice().sort((a, b) => `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`))
+    ? db.people.filter(isBatchAppNativePerson).sort((a, b) => `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`))
     : [];
 
   const renderAppleTick = (isChecked) => isChecked
@@ -15041,7 +15172,7 @@ function renderBatchImportPreview() {
     ].filter(Boolean);
 
     const wheelChoices = [
-      { id: '__TEMP__', label: subj && !/^Acte #\d+$/.test(subj) ? `+ Fiche temporaire : ${subj}` : '+ Créer une fiche temporaire' },
+      { id: '__TEMP__', label: '+ Créer une fiche temporaire' },
       ...sortedPeople.map(p => {
         const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(p) : '';
         const spanTxt = span && span !== 'Dates n.c.' ? ` (${span})` : '';
@@ -15147,6 +15278,7 @@ function commitBatchImportItems() {
         deathDate: it.actKey === 'death' ? actDateNorm : '',
         isTemporary: true,
         quarantined: true,
+        dataOrigin: 'USER_UNVERIFIED',
         dataSource: 'QUARANTINE_TEMP',
         provenance: 'QUARANTINE',
         events: []
@@ -15164,25 +15296,56 @@ function commitBatchImportItems() {
     const payloadObj = it.rawPayload || it.ext;
     if (payloadObj && typeof applyEnqueteAiJsonToDraft === 'function') {
       applyEnqueteAiJsonToDraft(person, it.actKey, JSON.stringify(payloadObj), true);
-    } else {
-      if (it.ext.actDate) draft.date = it.ext.actDate;
-      if (it.ext.communeArrondissement || it.ext.exactAddress) {
-        draft.place = it.ext.communeArrondissement || it.ext.exactAddress;
+    }
+    // Appliquer prioritairement les champs éventuellement corrigés dans "Vérifier l'extraction"
+    if (it.ext && typeof it.ext === 'object') {
+      if (it.ext.date || it.ext.actDate) {
+        const dStr = it.ext.date || it.ext.actDate;
+        const parsedD = (typeof parseEnqueteDateInput === 'function') ? parseEnqueteDateInput(dStr) : { storedDate: dStr, year: null };
+        draft.date = parsedD.storedDate || dStr;
+        if (parsedD.year) draft.year = parsedD.year;
       }
-      if (it.ext.cote || it.ext.supportType) {
-        draft.sources = [it.ext.supportType, it.ext.cote].filter(Boolean).join(' · ');
+      if (it.ext.place || it.ext.communeArrondissement || it.ext.exactAddress) {
+        draft.place = it.ext.place || it.ext.communeArrondissement || it.ext.exactAddress;
       }
+      if (it.ext.cote) {
+        draft.sources = it.ext.cote;
+      }
+      if (it.ext.gpsVerdict) draft.gpsVerdict = it.ext.gpsVerdict;
       draft.extraction = Object.assign({}, draft.extraction || {}, it.ext);
     }
     draft.sourceFiles = prevSourceFiles;
-    if (it.scan) {
-      draft.sourceFiles.push({
-        id: `sf-${Date.now()}-${idx}`,
-        name: it.scan.name,
-        type: it.scan.type,
-        size: it.scan.size,
-        dataUrl: it.scan.dataUrl
+    draft._manualMode = true;
+    if (!(batchImportState && batchImportState.directEditMode)) {
+      const scansToAttach = (Array.isArray(it.scans) && it.scans.length > 0)
+        ? it.scans
+        : (it.scan ? [it.scan] : []);
+      scansToAttach.forEach((sc, sIdx) => {
+        if (!sc || !sc.dataUrl) return;
+        const alreadyIn = draft.sourceFiles.some(sf => sf && sf.name === sc.name && (sf.size || 0) === (sc.size || 0));
+        if (!alreadyIn) {
+          draft.sourceFiles.push({
+            id: `sf-${Date.now()}-${idx}-${sIdx}`,
+            name: sc.name,
+            type: sc.type,
+            size: sc.size,
+            url: sc.dataUrl,
+            dataUrl: sc.dataUrl
+          });
+        }
       });
+    }
+    // En mode édition directe sur un acte déjà vérifié GPS, synchroniser aussi l'événement officiel
+    if (batchImportState && batchImportState.directEditMode && typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function') {
+      const offEv = findEnqueteEvent(person, it.actKey);
+      if (offEv && isEnqueteEventVerified(offEv)) {
+        if (draft.date) offEv.date = draft.date;
+        if (draft.year) offEv.year = draft.year;
+        if (draft.place) offEv.place = draft.place;
+        if (draft.sources) offEv.sources = draft.sources;
+        if (draft.gpsVerdict) offEv.gpsVerdict = draft.gpsVerdict;
+        offEv.extraction = Object.assign({}, offEv.extraction || {}, draft.extraction || {});
+      }
     }
     attached++;
     importedEntries.push({ personId: person.id, actKey: it.actKey });
@@ -15192,7 +15355,14 @@ function commitBatchImportItems() {
   if (typeof syncDataToBackend === 'function') syncDataToBackend();
   if (typeof renderSourcesView === 'function') renderSourcesView();
   if (typeof renderPersonFiche === 'function' && activeFichePersonId) renderPersonFiche();
+  const isDirectEdit = !!(batchImportState && batchImportState.directEditMode);
   const isOnFutur = typeof currentView !== 'undefined' && currentView === 'futur' && window.Futur3DEngine && typeof Futur3DEngine.animateIncomingDocuments === 'function';
+  if (isDirectEdit) {
+    closeBatchImportModal(false);
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+    if (typeof showToast === 'function') showToast('Extraction mise à jour');
+    return;
+  }
   if (isOnFutur) {
     closeBatchImportModal(true);
     Futur3DEngine.animateIncomingDocuments(importedEntries);
@@ -15203,6 +15373,52 @@ function commitBatchImportItems() {
     showToast(`${attached} acte(s) importé(s) en quarantaine${tempCreated ? ` · ${tempCreated} fiche(s) temporaire(s) créée(s)` : ''}`);
   }
 }
+
+function openEditExtractionModal(personId, actKey) {
+  if (!personId || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+  const p = db.people.find(x => x.id === personId);
+  if (!p) return;
+  const key = actKey || 'birth';
+  const ev = (typeof getEnqueteWorkingEvent === 'function') ? getEnqueteWorkingEvent(p, key) : null;
+  const extClone = Object.assign({}, (ev && ev.extraction) ? ev.extraction : {});
+  if (ev && ev.date && !extClone.date) extClone.date = formatEnqueteDateDisplay ? formatEnqueteDateDisplay(ev.date, ev.year) : ev.date;
+  if (ev && ev.place && !extClone.place) extClone.place = ev.place;
+  if (ev && (ev.sources || ev.source) && !extClone.cote) extClone.cote = ev.sources || ev.source;
+  if (ev && ev.gpsVerdict && !extClone.gpsVerdict) extClone.gpsVerdict = ev.gpsVerdict;
+
+  const files = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
+  const scansList = files
+    .map(f => f ? { name: f.name || 'Document', type: f.type || 'image/jpeg', size: f.size || 0, dataUrl: f.url || f.dataUrl || '' } : null)
+    .filter(s => s && s.dataUrl);
+  const scanObj = scansList[0] || null;
+
+  openBatchImportModal();
+  batchImportState.directEditMode = true;
+  batchImportState.items = [{
+    id: `edit-${p.id}-${key}`,
+    selected: true,
+    expanded: true,
+    roleSide: 'subject',
+    ext: extClone,
+    rawPayload: null,
+    scan: scanObj,
+    scans: scansList,
+    activeScanIdx: 0,
+    actKey: key,
+    targetPersonId: p.id,
+    confidence: 100
+  }];
+
+  const closeBtn = document.getElementById('batch-header-close-btn');
+  if (closeBtn) {
+    closeBtn.classList.add('is-replaced');
+    closeBtn.setAttribute('aria-hidden', 'true');
+  }
+  openBatchVerifyExtractionView();
+  const titleEl = document.getElementById('batch-header-title');
+  if (titleEl) titleEl.textContent = "Modifier l'extraction";
+}
+window.openEditExtractionModal = openEditExtractionModal;
 
 function buildBatchGenericAiPrompt() {
   if (typeof buildEnquetePerfectAiPrompt === 'function') {
@@ -15237,7 +15453,7 @@ function downloadBatchAiPrompt() {
 }
 
 async function copyBatchAiPrompt(openGoogle = false) {
-  const shortInstruction = 'Applique intégralement toutes les règles du fichier prompt joint (Empreinte_Prompt_Extraction.txt) au(x) document(s) scanné(s) joint(s), sans aucune hallucination. OBLIGATOIRE : omets toutes les clés vides ("", [], {}) et renvoie un JSON compact dans un seul bloc de code.';
+  const shortInstruction = 'Applique intégralement toutes les règles du fichier prompt joint (Empreinte_Prompt_Extraction.txt) au(x) document(s) joint(s), sans aucune hallucination. OBLIGATOIRE : (1) omets toutes les clés vides ("", [], {}) ; (2) dans "zonesSurlignage", renseigne 100 % DES CHAMPS EXTRAITS visibles sur l\'acte (nom, prénoms, date, heure, lieu, sexe, filiation, parents, âges, professions, domiciles, déclarant, officier, témoins, mentions marginales, n° d\'acte) en chaîne entre guillemets "y1,x1,y2,x2" (JAMAIS entre crochets [ ]) ; (3) affiche le JSON complet dans un bloc de code copiable dans la boîte de dialogue ET fournis aussi ce JSON en fichier .json téléchargeable si ta plateforme le permet.';
   const textToCopy = openGoogle ? shortInstruction : buildBatchGenericAiPrompt();
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -15254,8 +15470,1269 @@ async function copyBatchAiPrompt(openGoogle = false) {
   }
 }
 
+const BATCH_VERIFY_SECTIONS = [
+  { key: 'archive',   title: 'Document source & Transcription', shortTitle: 'Document' },
+  { key: 'main',      title: "Champs principaux de l'acte",     shortTitle: 'Principal' },
+  { key: 'filiation', title: 'Filiation & Parents',             shortTitle: 'Parents' },
+  { key: 'context',   title: 'Champs secondaires & Contextuels',shortTitle: 'Contexte' },
+  { key: 'gps',       title: 'Analyse GPS & Conflits détectés', shortTitle: 'Verdict GPS' }
+];
+
+function _batchVerifySectionFilled(it, secKey) {
+  const ext = (it && it.ext) ? it.ext : {};
+  const hasAny = (...ks) => ks.some(k => ext[k] !== undefined && ext[k] !== null && String(ext[k]).trim() !== '');
+  if (secKey === 'archive') {
+    return !!(it.scan || hasAny('supportType', 'cote', 'actDate', 'actNumber', 'folioOrView', 'transcription'));
+  }
+  if (secKey === 'main') {
+    if (it.actKey === 'marriage') return hasAny('date', 'actDate', 'place', 'groomLastName', 'brideLastName');
+    return hasAny('subjectLastName', 'subjectFirstName', 'date', 'actDate', 'place', 'documentNature');
+  }
+  if (secKey === 'filiation') {
+    return hasAny('fatherLastName', 'fatherFirstName', 'motherLastName', 'motherFirstName', 'brideFatherLastName', 'brideMotherLastName');
+  }
+  if (secKey === 'context') {
+    return hasAny('declarantLastName', 'declarantFirstName', 'officiantName', 'witness1Name', 'witness2Name', 'sigPrimary', 'sigOfficial', 'marginalMarriageDate', 'marginalDeathDate', 'marginalOther');
+  }
+  if (secKey === 'gps') {
+    return !!(ext.gpsVerdict && String(ext.gpsVerdict).trim().length >= 15);
+  }
+  return false;
+}
+
+function syncBatchVerifyHeaderValider() {
+  const commitBtn = document.getElementById('batch-import-commit-btn');
+  const sheet = document.querySelector('#batch-import-modal-overlay .batch-fullscreen-sheet');
+  const inVerify = !!(batchImportState && batchImportState.verifyMode);
+  if (sheet) sheet.classList.toggle('is-verify-mode', inVerify);
+  if (!commitBtn) return;
+
+  const hasAnySelected = (batchImportState.items || []).some(x => x.selected === true);
+  if (!hasAnySelected) {
+    commitBtn.classList.add('is-hidden');
+    commitBtn.classList.remove('is-verify-locked');
+    commitBtn.disabled = true;
+    return;
+  }
+
+  commitBtn.classList.remove('is-hidden');
+  if (inVerify) {
+    const isLastSection = (batchImportState.verifySectionIdx || 0) >= (BATCH_VERIFY_SECTIONS.length - 1);
+    commitBtn.classList.toggle('is-verify-locked', !isLastSection);
+    commitBtn.disabled = !isLastSection;
+  } else {
+    commitBtn.classList.remove('is-verify-locked');
+    commitBtn.disabled = false;
+  }
+}
+
+function autoFillBatchVerifyGpsVerdict() {
+  const it = (batchImportState.items || [])[batchImportState.verifyItemIdx];
+  if (!it) return;
+  if (!it.ext || typeof it.ext !== 'object') it.ext = {};
+  const ext = it.ext;
+  const actMap = { birth: 'acte de naissance', marriage: 'acte de mariage', death: 'acte de décès', other: ext.documentNature || 'document archivistique' };
+  const actLbl = actMap[it.actKey] || 'document';
+  const support = ext.supportType || 'registre numérisé';
+  const isDerivative = /insee|table\s+décennale|livret|presse|faire-part|copie|transcription/i.test(`${support} ${ext.documentNature || ''} ${ext.cote || ''}`);
+  const srcQual = isDerivative ? 'source dérivée' : 'source originale';
+  const infoQual = isDerivative ? 'information secondaire' : 'information primaire';
+  const refParts = [ext.cote ? `cote ${ext.cote}` : '', ext.actNumber ? `acte n° ${ext.actNumber}` : '', ext.folioOrView ? `vue ${ext.folioOrView}` : ''].filter(Boolean);
+  const refTxt = refParts.length ? ` (${refParts.join(', ')})` : '';
+
+  const subj = it.actKey === 'marriage'
+    ? [
+        `${ext.groomFirstName || ''} ${ext.groomLastName || ''}`.trim(),
+        `${ext.brideFirstName || ''} ${ext.brideLastName || ''}`.trim()
+      ].filter(Boolean).join(' & ')
+    : `${ext.subjectFirstName || ''} ${ext.subjectLastName || ''}`.trim();
+  const dateEv = ext.date || ext.actDate || '';
+  const placeEv = ext.place || ext.communeModern || '';
+  const hasParents = !!(ext.fatherLastName || ext.fatherFirstName || ext.motherLastName || ext.motherFirstName);
+  const hasWitnesses = !!(ext.witness1Name || ext.witness1FirstName || ext.witness2Name || ext.witness2FirstName);
+  const hasMargin = !!(ext.marginalMarriageDate || ext.marginalDeathDate || ext.marginalPacsDate || ext.marginalDivorceDate || ext.marginalOther);
+  const hasUncertain = /\[\?\]|\[illisible\]/i.test(String(ext.transcription || ''));
+
+  const p1 = `Qualification GPS : ${srcQual} (${support}${refTxt}), ${infoQual} constituant une preuve directe de l'${actLbl}${subj ? ` de ${subj}` : ''}${dateEv ? ` le ${dateEv}` : ''}${placeEv ? ` à ${placeEv}` : ''}.`;
+  const corrParts = [];
+  if (hasParents) corrParts.push('filiation parentale relevée');
+  if (hasWitnesses) corrParts.push('témoins/cercle FAN renseignés');
+  if (hasMargin) corrParts.push('mentions marginales dérivées présentes');
+  const p2 = `Cohérence interne : ${corrParts.length ? corrParts.join(', ') : 'éléments factuels cohérents'} ; ${hasUncertain ? 'quelques passages peu lisibles marqués [?] à recouper.' : 'bonne lisibilité permettant une exploitation fiable en vase clos.'}`;
+
+  const verdict = `${p1} ${p2}`;
+  it.ext.gpsVerdict = verdict;
+  renderBatchVerifyPage(false);
+  if (typeof showToast === 'function') showToast('Verdict GPS généré automatiquement');
+}
+
+function toggleBatchVerifyExpertMode() {
+  batchImportState.expertMode = !batchImportState.expertMode;
+  const page = document.getElementById('batch-verify-page');
+  const btn = document.getElementById('batch-verify-expert-btn');
+  if (page) page.classList.toggle('is-expert-mode', !!batchImportState.expertMode);
+  if (btn) {
+    btn.classList.toggle('is-active', !!batchImportState.expertMode);
+    btn.setAttribute('aria-pressed', batchImportState.expertMode ? 'true' : 'false');
+  }
+}
+
+function toggleBatchVerifyOptionalBlock(blockKey) {
+  if (!batchImportState.verifyOpenBlocks) batchImportState.verifyOpenBlocks = {};
+  const k = `${batchImportState.verifyItemIdx || 0}::${blockKey}`;
+  if (batchImportState.verifyOpenBlocks[k]) {
+    closeBatchVerifyOptionalBlock(blockKey);
+    return;
+  }
+  batchImportState.verifyOpenBlocks[k] = true;
+  batchImportState._justOpenedBlock = blockKey;
+  renderBatchVerifyPage(false);
+}
+
+function closeBatchVerifyOptionalBlock(blockKey) {
+  if (!batchImportState.verifyOpenBlocks) batchImportState.verifyOpenBlocks = {};
+  const itemIdx = batchImportState.verifyItemIdx || 0;
+  const k = `${itemIdx}::${blockKey}`;
+  const it = (batchImportState.items || [])[itemIdx];
+
+  // Effacer les champs du bloc retiré explicitement par '-'
+  const blockFieldMap = {
+    declarant1: ['declarantLastName', 'declarantFirstName', 'declarantAge', 'declarantOccupation', 'declarantResidence', 'declarantRelation'],
+    declarant2: ['declarant2LastName', 'declarant2FirstName', 'declarant2Age', 'declarant2Occupation', 'declarant2Residence', 'declarant2Relation'],
+    godparents: ['godfatherLastName', 'godfatherFirstName', 'godfatherAge', 'godfatherOccupation', 'godfatherResidence', 'godfatherRelation', 'godmotherLastName', 'godmotherFirstName', 'godmotherAge', 'godmotherOccupation', 'godmotherResidence', 'godmotherRelation', 'sigGodfather', 'sigGodmother'],
+    witness1: ['witness1Name', 'witness1FirstName', 'witness1Age', 'witness1Occupation', 'witness1Residence', 'witness1Relation', 'sigWitness1'],
+    witness2: ['witness2Name', 'witness2FirstName', 'witness2Age', 'witness2Occupation', 'witness2Residence', 'witness2Relation', 'sigWitness2'],
+    witness3: ['witness3Name', 'witness3FirstName', 'witness3Age', 'witness3Occupation', 'witness3Residence', 'witness3Relation', 'sigWitness3'],
+    witness4: ['witness4Name', 'witness4FirstName', 'witness4Age', 'witness4Occupation', 'witness4Residence', 'witness4Relation', 'sigWitness4'],
+    margMarriage: ['marginalMarriageDate', 'marginalMarriagePlace', 'marginalMarriageSpouse'],
+    margPacs: ['marginalPacsDate', 'marginalPacsPlace', 'marginalPacsPartner'],
+    margDivorce: ['marginalDivorceDate', 'marginalDivorcePlace', 'marginalDivorceType'],
+    margDeath: ['marginalDeathDate', 'marginalDeathPlace'],
+    margOther: ['marginalOther'],
+    census: ['censusYear', 'censusHouseNumber', 'censusHouseholdNumber', 'householdHeadName', 'relationToHouseholdHead', 'employerName', 'educationLevel'],
+    military: ['militaryClass', 'militaryMatricule', 'recruitmentOffice', 'militaryHeight', 'militaryHairEyes', 'militaryDistinctiveMarks', 'militaryInstructionLevel', 'militaryCampaigns', 'militaryDecorations', 'militaryResidences'],
+    notary: ['notaryActNature', 'notaryName', 'notaryPlace', 'notaryRegistryDate', 'notaryAmountOrProperty', 'documentSummary']
+  };
+  if (it && it.ext && Array.isArray(blockFieldMap[blockKey])) {
+    blockFieldMap[blockKey].forEach(fk => { delete it.ext[fk]; });
+  }
+
+  const wrap = document.querySelector(`.batch-verify-expand-wrap[data-verify-block="${blockKey}"]`);
+  delete batchImportState.verifyOpenBlocks[k];
+  if (wrap) {
+    wrap.classList.remove('is-open');
+    setTimeout(() => renderBatchVerifyPage(false), 300);
+  } else {
+    renderBatchVerifyPage(false);
+  }
+}
+
+function openBatchVerifyExtractionView() {
+  const items = batchImportState.items || [];
+  const firstSelIdx = items.findIndex(x => x.selected === true);
+  if (firstSelIdx < 0) return;
+
+  batchImportState.verifyMode = true;
+  batchImportState.verifyItemIdx = firstSelIdx;
+  batchImportState.verifySectionIdx = 0;
+  batchImportState.expertMode = false;
+  batchImportState._justOpenedBlock = null;
+  if (!batchImportState.verifyOpenBlocks) batchImportState.verifyOpenBlocks = {};
+
+  const verifyPage = document.getElementById('batch-verify-page');
+  const scrollEl = document.getElementById('batch-import-scroll');
+  const titleEl = document.getElementById('batch-header-title');
+  const fab = document.getElementById('batch-next-fab');
+
+  if (titleEl) titleEl.textContent = "Vérifier l'extraction";
+  if (fab) fab.classList.add('is-hidden');
+  if (scrollEl) scrollEl.classList.add('is-under-verify');
+  syncBatchVerifyHeaderValider();
+  if (verifyPage) {
+    verifyPage.classList.remove('hidden', 'is-expert-mode');
+    renderBatchVerifyPage();
+    void verifyPage.offsetWidth;
+    verifyPage.classList.add('is-open');
+  }
+}
+
+function closeBatchVerifyExtractionView() {
+  batchImportState.verifyMode = false;
+  const verifyPage = document.getElementById('batch-verify-page');
+  const scrollEl = document.getElementById('batch-import-scroll');
+  const titleEl = document.getElementById('batch-header-title');
+
+  if (titleEl) titleEl.textContent = 'Dépôt de document';
+  if (scrollEl) {
+    scrollEl.classList.remove('is-under-verify');
+    handleBatchSheetScroll(scrollEl);
+  }
+  syncBatchVerifyHeaderValider();
+  if (verifyPage) {
+    verifyPage.classList.remove('is-open');
+    setTimeout(() => {
+      if (!batchImportState.verifyMode && verifyPage) verifyPage.classList.add('hidden');
+    }, 360);
+  }
+  renderBatchImportPreview();
+}
+
+function setBatchVerifyScanIdx(scanIdx) {
+  const items = batchImportState.items || [];
+  const itemIdx = batchImportState.verifyItemIdx || 0;
+  const it = items[itemIdx];
+  if (!it) return;
+  const scans = (Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : (it.scan ? [it.scan] : []);
+  if (!scans.length) return;
+  it.activeScanIdx = Math.max(0, Math.min(scans.length - 1, Number(scanIdx) || 0));
+  it.scan = scans[it.activeScanIdx];
+  renderBatchVerifyPage(false);
+}
+window.setBatchVerifyScanIdx = setBatchVerifyScanIdx;
+
+function setBatchVerifyItem(itemIdx) {
+  if (!batchImportState.items || !batchImportState.items[itemIdx]) return;
+  batchImportState.verifyItemIdx = itemIdx;
+  batchImportState.verifySectionIdx = 0;
+  syncBatchVerifyHeaderValider();
+  renderBatchVerifyPage();
+}
+
+function setBatchVerifySection(secIdx) {
+  const clamped = Math.max(0, Math.min(BATCH_VERIFY_SECTIONS.length - 1, Number(secIdx) || 0));
+  batchImportState.verifySectionIdx = clamped;
+  syncBatchVerifyHeaderValider();
+  renderBatchVerifyPage();
+  const bodyWrap = document.getElementById('batch-verify-scroll');
+  if (bodyWrap) bodyWrap.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function updateBatchVerifyField(field, rawValue, isBlur = false, rerenderAfter = false) {
+  const it = (batchImportState.items || [])[batchImportState.verifyItemIdx];
+  if (!it) return;
+  if (!it.ext || typeof it.ext !== 'object') it.ext = {};
+  let val = String(rawValue == null ? '' : rawValue);
+  if (isBlur && typeof normalizeEnqueteFieldValue === 'function') {
+    val = normalizeEnqueteFieldValue(field, val);
+  }
+  it.ext[field] = val;
+  if (field === 'date' && !it.ext.actDate) it.ext.actDate = val;
+  if (field === 'actDateRepublican' && typeof convertRepublicanDateTextToJJMMAAAA === 'function') {
+    const g = convertRepublicanDateTextToJJMMAAAA(val);
+    if (g) {
+      it.ext.actDate = g;
+      if (!it.ext.date) it.ext.date = g;
+    }
+  }
+  // Mettre à jour les segments d'état sans perdre le focus clavier
+  BATCH_VERIFY_SECTIONS.forEach((sec, si) => {
+    const segBtn = document.querySelector(`.batch-verify-seg-btn[data-seg-idx="${si}"]`);
+    if (segBtn) segBtn.classList.toggle('is-done', _batchVerifySectionFilled(it, sec.key));
+  });
+  if (rerenderAfter) renderBatchVerifyPage(false);
+}
+
+function handleBatchVerifyFieldInput(el, field) {
+  if (!el) return;
+  if (typeof ENQUETE_DATE_FIELDS !== 'undefined' && ENQUETE_DATE_FIELDS.has(field) && typeof formatEnqueteDateLiveInput === 'function') {
+    formatEnqueteDateLiveInput(el);
+  } else if (field === 'eventTime' && typeof formatEnqueteTimeLiveInput === 'function') {
+    formatEnqueteTimeLiveInput(el);
+  }
+  updateBatchVerifyField(field, el.value, false);
+  if (typeof ENQUETE_PLACE_FIELDS !== 'undefined' && ENQUETE_PLACE_FIELDS.has(field) && typeof handleEnquetePlaceAutocompleteInput === 'function') {
+    handleEnquetePlaceAutocompleteInput(el, 'batch', field);
+  }
+}
+
+function handleBatchVerifyFieldBlur(el, field) {
+  if (!el) return;
+  if (typeof normalizeEnqueteFieldValue === 'function') {
+    const norm = normalizeEnqueteFieldValue(field, el.value);
+    if (norm !== el.value) el.value = norm;
+  }
+  updateBatchVerifyField(field, el.value, true);
+}
+
+function renderBatchVerifyPage(animateSection = true) {
+  const progEl = document.getElementById('batch-verify-progress-bar');
+  const bodyEl = document.getElementById('batch-verify-body');
+  const verifyPage = document.getElementById('batch-verify-page');
+  const verifyScroll = document.getElementById('batch-verify-scroll');
+  if (!progEl || !bodyEl) return;
+  const savedScrollTop = (!animateSection && verifyScroll) ? verifyScroll.scrollTop : null;
+
+  const items = batchImportState.items || [];
+  const selectedEntries = items.map((item, idx) => ({ item, idx })).filter(e => e.item.selected === true);
+  if (selectedEntries.length === 0) {
+    closeBatchVerifyExtractionView();
+    return;
+  }
+  if (!items[batchImportState.verifyItemIdx] || items[batchImportState.verifyItemIdx].selected !== true) {
+    batchImportState.verifyItemIdx = selectedEntries[0].idx;
+  }
+  const itemIdx = batchImportState.verifyItemIdx;
+  const it = items[itemIdx];
+  const ext = it.ext || {};
+  const actKey = it.actKey || 'birth';
+  const secIdx = Math.max(0, Math.min(BATCH_VERIFY_SECTIONS.length - 1, batchImportState.verifySectionIdx || 0));
+  const curSec = BATCH_VERIFY_SECTIONS[secIdx];
+  const isExpert = !!batchImportState.expertMode;
+  const justOpened = batchImportState._justOpenedBlock || null;
+  batchImportState._justOpenedBlock = null;
+
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  const hasVal = (...vals) => vals.some(v => v !== undefined && v !== null && String(v).trim().length > 0);
+  const isBlkOpen = (bk) => !!(batchImportState.verifyOpenBlocks && batchImportState.verifyOpenBlocks[`${itemIdx}::${bk}`]);
+
+  if (verifyPage) verifyPage.classList.toggle('is-expert-mode', isExpert);
+  syncBatchVerifyHeaderValider();
+
+  // 1. Barre d'état d'avancement segmentée 120fps GPU (bleu pur Apple, JAMAIS recréée afin d'animer scaleX en douceur)
+  if (!progEl.querySelector('.batch-verify-segments')) {
+    progEl.innerHTML = `
+      <div class="batch-verify-segments" role="tablist" aria-label="Sections d'extraction">
+        ${BATCH_VERIFY_SECTIONS.map((sec, si) => `
+          <button type="button" role="tab" data-seg-idx="${si}" aria-selected="false" aria-label="${esc(sec.title)}" title="${esc(sec.title)}" onclick="setBatchVerifySection(${si})" class="batch-verify-seg-btn">
+            <span class="batch-verify-seg-track"><span class="batch-verify-seg-fill"></span></span>
+          </button>
+        `).join('')}
+      </div>
+      <div class="batch-verify-seg-meta">
+        <span id="batch-verify-seg-title" class="batch-verify-seg-title truncate"></span>
+        <button type="button" id="batch-verify-expert-btn" onclick="toggleBatchVerifyExpertMode()" aria-pressed="false" class="batch-verify-expert-btn">
+          <span>Mode Expert</span>
+        </button>
+      </div>
+    `;
+  }
+  progEl.querySelectorAll('.batch-verify-seg-btn').forEach((btn) => {
+    const si = Number(btn.getAttribute('data-seg-idx'));
+    const isFilled = si <= secIdx;
+    const isCurrent = si === secIdx;
+    btn.classList.toggle('is-filled', isFilled);
+    btn.classList.toggle('is-current', isCurrent);
+    btn.setAttribute('aria-selected', isCurrent ? 'true' : 'false');
+  });
+  const segTitleEl = document.getElementById('batch-verify-seg-title');
+  if (segTitleEl) segTitleEl.textContent = curSec.title;
+  const expBtnEl = document.getElementById('batch-verify-expert-btn');
+  if (expBtnEl) {
+    expBtnEl.classList.toggle('is-active', isExpert);
+    expBtnEl.setAttribute('aria-pressed', isExpert ? 'true' : 'false');
+  }
+
+  // Helper 1 champ = 1 ligne : retourne { html, filled } pour filtrage intelligent + dépliage doux en Mode Expert
+  const mkRow = (label, field, placeholder = '', opts = null, rerenderOnChange = false, forceVisible = false) => {
+    const rawVal = ext[field] != null ? String(ext[field]) : '';
+    const val = (rawVal && typeof normalizeEnqueteFieldValue === 'function') ? normalizeEnqueteFieldValue(field, rawVal) : rawVal;
+    const filled = val.trim().length > 0;
+    const isDate = typeof ENQUETE_DATE_FIELDS !== 'undefined' && ENQUETE_DATE_FIELDS.has(field);
+    const isTime = field === 'eventTime';
+    const ph = placeholder || (isDate ? 'JJ/MM/AAAA' : (isTime ? 'HH:MM' : 'Non renseigné'));
+    const fSafe = esc(field);
+
+    let innerHtml = '';
+    if (Array.isArray(opts)) {
+      const hasMatch = !val || opts.some(o => o.value === val || (o.aliases && o.aliases.includes(val)));
+      const effOpts = hasMatch ? opts : [...opts, { value: val, label: val }];
+      innerHtml = `
+        <div class="batch-verify-row">
+          <label class="batch-verify-row-label" title="${esc(label)}">${esc(label)}</label>
+          <select onchange="updateBatchVerifyField('${fSafe}', this.value, true, ${rerenderOnChange ? 'true' : 'false'})" class="batch-verify-row-select">
+            ${effOpts.map(o => {
+              const isSel = o.value === val || (o.aliases && o.aliases.includes(val));
+              return `<option value="${esc(o.value)}" ${isSel ? 'selected' : ''}>${esc(o.label)}</option>`;
+            }).join('')}
+          </select>
+        </div>
+      `;
+    } else {
+      innerHtml = `
+        <div class="batch-verify-row">
+          <label class="batch-verify-row-label" title="${esc(label)}">${esc(label)}</label>
+          <input type="text" value="${esc(val)}" placeholder="${esc(ph)}"
+                 oninput="handleBatchVerifyFieldInput(this, '${fSafe}')"
+                 onblur="handleBatchVerifyFieldBlur(this, '${fSafe}')"
+                 class="batch-verify-row-input" />
+        </div>
+      `;
+    }
+    const slotCls = (filled || forceVisible) ? 'is-filled' : 'is-empty-hidden';
+    return {
+      filled: filled || forceVisible,
+      html: `<div class="batch-verify-field-slot ${slotCls}"><div class="batch-verify-field-slot-inner">${innerHtml}</div></div>`
+    };
+  };
+
+  // Groupe Apple HIG Inset Grouped List : masqué doucement si 100 % vide hors Mode Expert
+  const renderGroup = (title, rowList, opts = {}) => {
+    const cleanRows = (rowList || []).filter(Boolean);
+    const anyFilled = cleanRows.some(r => r.filled);
+    const forceShow = !!opts.forceVisible;
+    const plusKey = opts.plusBlockKey || '';
+    const plusTitle = opts.plusTitle || 'Ajouter';
+    const minusKey = opts.minusBlockKey || '';
+    const minusTitle = opts.minusTitle || 'Retirer';
+    const cardCap = opts.cardCap || '';
+    const isStackedCont = !!opts.stackedContinuation;
+    const slotCls = `${(anyFilled || forceShow || plusKey || minusKey) ? 'is-filled' : 'is-empty-hidden'}${isStackedCont ? ' is-stacked-cont' : ''}`;
+    const headHtml = (title || plusKey || minusKey) ? `
+      <div class="batch-verify-sub-head">
+        <span class="batch-verify-sub-label">${esc(title || '')}</span>
+        <div class="batch-verify-head-actions">
+          ${minusKey ? `
+            <button type="button" onclick="closeBatchVerifyOptionalBlock('${esc(minusKey)}')" title="${esc(minusTitle)}" aria-label="${esc(minusTitle)}" class="batch-verify-minus-btn">
+              <i data-lucide="minus" class="w-4 h-4 stroke-[2.3]"></i>
+            </button>
+          ` : ''}
+          ${plusKey ? `
+            <button type="button" onclick="toggleBatchVerifyOptionalBlock('${esc(plusKey)}')" title="${esc(plusTitle)}" aria-label="${esc(plusTitle)}" class="batch-verify-plus-btn">
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    ` : '';
+    const cardHtml = cleanRows.length > 0 ? `
+      <div class="batch-verify-group-card">
+        ${cardCap ? `<div class="batch-verify-card-cap">${esc(cardCap)}</div>` : ''}
+        ${cleanRows.map(r => r.html).join('')}
+      </div>
+    ` : '';
+    return {
+      filled: anyFilled || forceShow,
+      html: `
+        <div class="batch-verify-group-slot ${slotCls}">
+          <div class="batch-verify-group-slot-inner">
+            ${headHtml}
+            ${cardHtml}
+          </div>
+        </div>
+      `
+    };
+  };
+
+  // Wrapper d'ouverture / fermeture douce pour les blocs ajoutés par + (avec bouton -)
+  const wrapExpandable = (blockKey, innerHtml) => {
+    const startClosed = justOpened === blockKey;
+    return `
+      <div class="batch-verify-expand-wrap ${startClosed ? '' : 'is-open'}" data-verify-block="${esc(blockKey)}">
+        <div class="batch-verify-expand-inner">${innerHtml}</div>
+      </div>
+    `;
+  };
+
+  const renderTextarea = (label, field, placeholder = '', rows = 5, forceVisible = false, headerActionHtml = '') => {
+    const val = ext[field] != null ? String(ext[field]) : '';
+    const filled = val.trim().length > 0 || forceVisible;
+    const fSafe = esc(field);
+    const slotCls = filled ? 'is-filled' : 'is-empty-hidden';
+    return {
+      filled,
+      html: `
+        <div class="batch-verify-group-slot ${slotCls}">
+          <div class="batch-verify-group-slot-inner">
+            <div class="batch-verify-textarea-card">
+              <div class="batch-verify-textarea-head">
+                <label class="batch-verify-textarea-lbl">${esc(label)}</label>
+                ${headerActionHtml}
+              </div>
+              <textarea rows="${rows}" spellcheck="false" placeholder="${esc(placeholder)}"
+                        oninput="updateBatchVerifyField('${fSafe}', this.value, false)"
+                        class="batch-verify-textarea">${esc(val)}</textarea>
+            </div>
+          </div>
+        </div>
+      `
+    };
+  };
+
+  const renderSubHeadOnly = (title, plusKey = '', plusTitle = 'Ajouter', minusKey = '', minusTitle = 'Retirer', hideWhenEssentialEmpty = false) => {
+    const inner = `
+      <div class="batch-verify-sub-head">
+        <span class="batch-verify-sub-label">${esc(title)}</span>
+        <div class="batch-verify-head-actions">
+          ${minusKey ? `
+            <button type="button" onclick="closeBatchVerifyOptionalBlock('${esc(minusKey)}')" title="${esc(minusTitle)}" aria-label="${esc(minusTitle)}" class="batch-verify-minus-btn">
+              <i data-lucide="minus" class="w-4 h-4 stroke-[2.3]"></i>
+            </button>
+          ` : ''}
+          ${plusKey ? `
+            <button type="button" onclick="toggleBatchVerifyOptionalBlock('${esc(plusKey)}')" title="${esc(plusTitle)}" aria-label="${esc(plusTitle)}" class="batch-verify-plus-btn">
+              <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+    if (hideWhenEssentialEmpty) {
+      return `<div class="batch-verify-group-slot is-empty-hidden"><div class="batch-verify-group-slot-inner">${inner}</div></div>`;
+    }
+    return inner;
+  };
+
+  // Listes d'options pour les menus déroulants natifs du système (iOS / macOS / OS utilisateur)
+  const genderOpts = [
+    { value: '', label: '—' },
+    { value: 'Masculin', label: 'Masculin', aliases: ['M', 'm', 'Homme'] },
+    { value: 'Féminin', label: 'Féminin', aliases: ['F', 'f', 'Femme'] }
+  ];
+  const filiationOpts = [
+    { value: '', label: 'Non renseigné' },
+    { value: 'Légitime', label: 'Légitime' },
+    { value: 'Naturel (non reconnu)', label: 'Naturel (non reconnu)', aliases: ['Naturel'] },
+    { value: 'Naturel reconnu (père)', label: 'Reconnu (père)' },
+    { value: 'Naturel reconnu (mère)', label: 'Reconnu (mère)' },
+    { value: 'Naturel reconnu (les deux parents)', label: 'Reconnu (2 parents)' },
+    { value: 'Légitimé par mariage subséquent', label: 'Légitimé par mariage' },
+    { value: 'Enfant trouvé / Abandonné', label: 'Enfant trouvé' },
+    { value: 'Adopté', label: 'Adopté' }
+  ];
+  const aliveOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'alive', label: 'Vivant(e)' },
+    { value: 'deceased', label: 'Décédé(e)' }
+  ];
+  const majorityGroomOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Majeur', label: 'Majeur' },
+    { value: 'Mineur', label: 'Mineur' },
+    { value: 'Mineur émancipé', label: 'Mineur émancipé' }
+  ];
+  const majorityBrideOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Majeure', label: 'Majeure' },
+    { value: 'Mineure', label: 'Mineure' },
+    { value: 'Mineure émancipée', label: 'Mineure émancipée' }
+  ];
+  const maritalStatusOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Célibataire', label: 'Célibataire' },
+    { value: 'Marié(e)', label: 'Marié(e)', aliases: ['Marié', 'Mariée'] },
+    { value: 'Veuf / Veuve', label: 'Veuf / Veuve', aliases: ['Veuf', 'Veuve'] },
+    { value: 'Divorcé(e)', label: 'Divorcé(e)', aliases: ['Divorcé', 'Divorcée'] },
+    { value: 'Pacsé(e)', label: 'Pacsé(e)', aliases: ['Pacsé', 'Pacsée'] },
+    { value: 'Séparé(e)', label: 'Séparé(e)', aliases: ['Séparé', 'Séparée'] }
+  ];
+  const signatureOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Oui (signé)', label: 'Oui (signé)', aliases: ['Oui', 'Signé'] },
+    { value: 'Ne sait signer', label: 'Ne sait signer' },
+    { value: 'Ne peut signer', label: 'Ne peut signer' },
+    { value: 'Marque / Croix', label: 'Marque / Croix' },
+    { value: 'Absent(e)', label: 'Absent(e)', aliases: ['Absent', 'Absente'] },
+    { value: 'Illisible', label: 'Illisible' }
+  ];
+  const presentationOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: "Enfant présenté à l'officier", label: "Présenté à l'officier" },
+    { value: 'Constaté à domicile', label: 'Constaté à domicile' },
+    { value: 'Présenté sans vie', label: 'Présenté sans vie' }
+  ];
+  const householdRelOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Chef de ménage', label: 'Chef de ménage', aliases: ['Chef'] },
+    { value: 'Épouse / Conjoint', label: 'Épouse / Conjoint', aliases: ['Épouse', 'Époux', 'Femme', 'Conjoint'] },
+    { value: 'Fils / Fille', label: 'Fils / Fille', aliases: ['Fils', 'Fille', 'Enfant'] },
+    { value: 'Père / Mère', label: 'Père / Mère', aliases: ['Père', 'Mère'] },
+    { value: 'Beau-parent', label: 'Beau-parent', aliases: ['Beau-père', 'Belle-mère'] },
+    { value: 'Frère / Sœur', label: 'Frère / Sœur', aliases: ['Frère', 'Sœur'] },
+    { value: 'Petit-enfant', label: 'Petit-enfant', aliases: ['Petit-fils', 'Petite-fille'] },
+    { value: 'Domestique / Servante', label: 'Domestique', aliases: ['Domestique', 'Servante', 'Valet'] },
+    { value: 'Ouvrier / Apprenti', label: 'Ouvrier / Apprenti' },
+    { value: 'Pensionnaire / Locataire', label: 'Pensionnaire' },
+    { value: 'Autre parent', label: 'Autre parent' }
+  ];
+  const educationOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: '0 - Ne sait ni lire ni écrire', label: '0 — Illettré', aliases: ['0', 'Ne sait ni lire ni écrire'] },
+    { value: '1 - Sait lire seulement', label: '1 — Sait lire', aliases: ['1', 'Sait lire'] },
+    { value: '2 - Sait lire et écrire', label: '2 — Lire & écrire', aliases: ['2', 'Sait lire et écrire'] },
+    { value: '3 - Instruction primaire', label: '3 — Primaire', aliases: ['3', 'Instruction primaire'] },
+    { value: '4 - Enseignement secondaire', label: '4 — Secondaire', aliases: ['4', 'Brevet'] },
+    { value: '5 - Enseignement supérieur', label: '5 — Supérieur', aliases: ['5'] },
+    { value: 'Non vérifié', label: 'Non vérifié' }
+  ];
+  const divorceTypeOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Divorce par jugement', label: 'Jugement' },
+    { value: 'Consentement mutuel', label: 'Consentement mutuel' },
+    { value: 'Séparation de corps', label: 'Séparation de corps' },
+    { value: 'Annulation de mariage', label: 'Annulation' }
+  ];
+  const militaryDeathOpts = [
+    { value: '', label: 'Aucune' },
+    { value: 'Mort pour la France', label: 'Mort pour la France' },
+    { value: 'Mort pour la France (Jugement)', label: 'MPF (Jugement)' },
+    { value: 'Mort en déportation', label: 'Mort en déportation' },
+    { value: 'Victime civile', label: 'Victime civile' },
+    { value: 'Disparu au combat', label: 'Disparu au combat' }
+  ];
+  const sacramentsOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Tous les sacrements', label: 'Tous les sacrements' },
+    { value: 'Extrême-onction', label: 'Extrême-onction' },
+    { value: 'Confession & Communion', label: 'Confession & Comm.' },
+    { value: 'Mort subite (sans sacrement)', label: 'Sans sacrement' },
+    { value: 'Ondoiement', label: 'Ondoiement' }
+  ];
+  const parentalConsentOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Présents et consentants', label: 'Présents & consentants' },
+    { value: 'Consentement notarié', label: 'Acte notarié' },
+    { value: 'Acte respectueux', label: 'Acte respectueux' },
+    { value: 'Parents décédés', label: 'Parents décédés' },
+    { value: 'Conseil de famille / Aïeux', label: 'Aïeux / Conseil' },
+    { value: 'Majeur (dispensé)', label: 'Majeur (dispensé)' }
+  ];
+  const dispensationOpts = [
+    { value: '', label: 'Aucune' },
+    { value: 'Consanguinité (2e degré)', label: 'Consang. 2e degré' },
+    { value: 'Consanguinité (3e degré)', label: 'Consang. 3e degré' },
+    { value: 'Consanguinité (4e degré)', label: 'Consang. 4e degré' },
+    { value: 'Affinité', label: 'Affinité' },
+    { value: 'Temps clos (Avent / Carême)', label: 'Temps clos' },
+    { value: 'Publication de bans', label: 'Dispense de bans' },
+    { value: 'Âge (mineur)', label: 'Dispense d\'âge' }
+  ];
+  const actContinuationOpts = [
+    { value: '', label: 'Non' },
+    { value: 'Complet sur cette vue', label: 'Complet (1 vue)' },
+    { value: 'Suite sur vue suivante', label: 'Suite vue suivante' },
+    { value: 'Début sur vue précédente', label: 'Début vue précéd.' }
+  ];
+  const relationOpts = [
+    { value: '', label: 'Non renseigné' },
+    { value: 'Père', label: 'Père', aliases: ["Père de l'enfant"] },
+    { value: 'Mère', label: 'Mère' },
+    { value: 'Époux / Épouse', label: 'Époux / Épouse', aliases: ['Conjoint', 'Époux', 'Épouse'] },
+    { value: 'Enfant', label: 'Enfant', aliases: ['Fils', 'Fille'] },
+    { value: 'Frère / Sœur', label: 'Frère / Sœur', aliases: ['Frère', 'Sœur'] },
+    { value: 'Grand-parent', label: 'Grand-parent', aliases: ['Grand-père', 'Grand-mère'] },
+    { value: 'Oncle / Tante', label: 'Oncle / Tante', aliases: ['Oncle', 'Tante'] },
+    { value: 'Cousin(e)', label: 'Cousin(e)', aliases: ['Cousin', 'Cousine'] },
+    { value: 'Beau-parent / Beau-frère / Belle-sœur', label: 'Belle-famille' },
+    { value: 'Parrain', label: 'Parrain' },
+    { value: 'Marraine', label: 'Marraine' },
+    { value: 'Voisin(e)', label: 'Voisin(e)', aliases: ['Voisin', 'Voisine'] },
+    { value: 'Ami(e)', label: 'Ami(e)', aliases: ['Ami', 'Amie'] },
+    { value: 'Collègue / Confrère', label: 'Collègue' },
+    { value: 'Officier / Maire / Curé / Notaire', label: 'Officier / Curé' },
+    { value: 'Sage-femme / Médecin', label: 'Médecin / Sage-femme' },
+    { value: 'Témoin sans lien indiqué', label: 'Témoin', aliases: ['Témoin', 'Aucun lien indiqué'] },
+    { value: 'Autre', label: 'Autre' }
+  ];
+  const docNatureOpts = [
+    { value: '', label: 'Non renseigné' },
+    { value: 'Recensement de population', label: 'Recensement', aliases: ['Recensement'] },
+    { value: 'Fiche matricule militaire', label: 'Fiche matricule', aliases: ['Matricule militaire', 'Registre matricule'] },
+    { value: 'Acte notarié (Vente / Bail / Partage)', label: 'Acte notarié', aliases: ['Acte notarié'] },
+    { value: 'Contrat de mariage (Notaire)', label: 'Contrat de mariage' },
+    { value: 'Testament / Inventaire après décès', label: 'Testament / Inventaire', aliases: ['Testament', 'Inventaire après décès'] },
+    { value: 'Table décennale', label: 'Table décennale', aliases: ['Tables décennales'] },
+    { value: 'Livret de famille', label: 'Livret de famille' },
+    { value: 'Passeport / Permis de séjour', label: 'Passeport', aliases: ['Passeport'] },
+    { value: 'Acte de naturalisation', label: 'Naturalisation', aliases: ['Naturalisation'] },
+    { value: 'Liste électorale / Rôle fiscal', label: 'Liste électorale', aliases: ['Liste électorale'] },
+    { value: "Dossier d'assistance / Pupille / Tutelle", label: 'Tutelle / Assistance' },
+    { value: 'Article de presse / Faire-part', label: 'Presse / Faire-part', aliases: ['Presse', 'Faire-part'] },
+    { value: 'Autre document', label: 'Autre document', aliases: ['Autre'] }
+  ];
+  const supportOpts = [
+    { value: '', label: 'Non renseigné' },
+    { value: "Registre d'état civil", label: "Registre d'état civil" },
+    { value: 'Registre paroissial (BMS)', label: 'Registre paroissial' },
+    { value: 'Recensement de population', label: 'Recensement' },
+    { value: 'Registre matricule militaire', label: 'Registre matricule' },
+    { value: 'Minute notariale', label: 'Minute notariale' },
+    { value: 'Table décennale', label: 'Table décennale' },
+    { value: 'Fichier INSEE (Décès)', label: 'Fichier INSEE' },
+    { value: 'Autre', label: 'Autre' }
+  ];
+
+  // Sélecteur d'acte si plusieurs actes sont cochés
+  const multiActSwitcherHtml = selectedEntries.length > 1 ? `
+    <div class="batch-verify-act-pills">
+      ${selectedEntries.map(({ item, idx }) => {
+        const subName = `${item.ext.subjectFirstName || item.ext.groomFirstName || ''} ${item.ext.subjectLastName || item.ext.groomLastName || ''}`.trim() || `Acte ${idx + 1}`;
+        const active = idx === itemIdx;
+        return `<button type="button" onclick="setBatchVerifyItem(${idx})" class="batch-verify-act-pill ${active ? 'is-active' : ''}">${esc(subName)}</button>`;
+      }).join('')}
+    </div>
+  ` : '';
+
+  const blocks = [];
+  let sectionHasVisibleEssential = false;
+  const pushGroup = (g) => {
+    if (g.filled) sectionHasVisibleEssential = true;
+    blocks.push(g.html);
+  };
+
+  if (curSec.key === 'archive') {
+    const itemScans = (Array.isArray(it.scans) && it.scans.length > 0)
+      ? it.scans
+      : (it.scan ? [it.scan] : []);
+    const activeScanIdx = Math.max(0, Math.min(itemScans.length - 1, Number(it.activeScanIdx) || 0));
+    const activeScan = itemScans[activeScanIdx] || null;
+    if (activeScan && activeScan.dataUrl) {
+      const scanSrc = String(activeScan.dataUrl || '');
+      const scanType = String(activeScan.type || '');
+      const scanName = String(activeScan.name || 'Document');
+      const isPdfScan = scanType.toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(scanName) || /^data:application\/pdf/i.test(scanSrc);
+      const isImgScan = !isPdfScan && (
+        scanType.startsWith('image/')
+        || /^data:image\//i.test(scanSrc)
+        || /\.(png|jpe?g|webp|gif|avif|bmp)(\?|$)/i.test(scanName || scanSrc)
+      );
+      const hlBoxes = (ext.aiHighlightBoxes && typeof ext.aiHighlightBoxes === 'object') ? ext.aiHighlightBoxes : {};
+      const viewableUrl = (typeof getEnqueteViewableUrl === 'function')
+        ? getEnqueteViewableUrl(scanSrc, isPdfScan ? 'application/pdf' : scanType)
+        : scanSrc;
+
+      const labelForScan = (sc, sIdx) => {
+        const nm = String((sc && sc.name) || '');
+        if (/(zoom|detail|détail|agrand|crop|focus|zone)/i.test(nm)) return 'Zoom';
+        if (/(entier|entière|full|complet|page|registre|global)/i.test(nm)) return 'Page entière';
+        return `Vue ${sIdx + 1}`;
+      };
+
+      const qlDocs = itemScans.map((sc, sIdx) => {
+        const sUrl = String(sc.dataUrl || '');
+        const sType = String(sc.type || '');
+        const sName = String(sc.name || `Document ${sIdx + 1}`);
+        const sIsPdf = sType.toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(sName) || /^data:application\/pdf/i.test(sUrl);
+        const sView = (typeof getEnqueteViewableUrl === 'function') ? getEnqueteViewableUrl(sUrl, sIsPdf ? 'application/pdf' : sType) : sUrl;
+        return { src: sView, title: sName, label: labelForScan(sc, sIdx), isPdf: sIsPdf };
+      });
+
+      const qlCtxId = `batch-verify-${itemIdx}-${activeScanIdx}`;
+      if (typeof window.registerQuickLookContext === 'function') {
+        window.registerQuickLookContext(qlCtxId, {
+          boxes: hlBoxes,
+          ext: ext,
+          isPdf: isPdfScan,
+          openUrl: viewableUrl,
+          docs: qlDocs,
+          activeDocIdx: activeScanIdx
+        });
+      }
+      if (isImgScan) {
+        sectionHasVisibleEssential = true;
+        const hlHtml = Object.keys(hlBoxes).map((fk) => {
+          const b = hlBoxes[fk];
+          if (!Array.isArray(b) || b.length !== 4) return '';
+          const [y1, x1, y2, x2] = b.map(Number);
+          if ([y1, x1, y2, x2].some(n => !Number.isFinite(n))) return '';
+          const top = Math.max(0, Math.min(100, y1 / 10));
+          const left = Math.max(0, Math.min(100, x1 / 10));
+          const height = Math.max(1.2, Math.min(100 - top, (y2 - y1) / 10));
+          const width = Math.max(1.5, Math.min(100 - left, (x2 - x1) / 10));
+          return `<span class="batch-verify-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+        }).join('');
+        blocks.push(`
+          <div class="batch-verify-scan-preview" data-quicklook-src="${esc(viewableUrl)}" data-quicklook-title="${esc(scanName)}" data-quicklook-ctx="${esc(qlCtxId)}" title="Appui prolongé pour ouvrir en Coup d'œil HD">
+            <div class="batch-verify-scan-stage">
+              <img src="${esc(viewableUrl)}" alt="${esc(scanName)}" draggable="false" />
+              ${hlHtml ? `<div class="batch-verify-hl-layer">${hlHtml}</div>` : ''}
+            </div>
+          </div>
+        `);
+      } else if (isPdfScan && viewableUrl) {
+        sectionHasVisibleEssential = true;
+        const hlHtmlPdf = Object.keys(hlBoxes).map((fk) => {
+          const b = hlBoxes[fk];
+          if (!Array.isArray(b) || b.length !== 4) return '';
+          const [y1, x1, y2, x2] = b.map(Number);
+          if ([y1, x1, y2, x2].some(n => !Number.isFinite(n))) return '';
+          const top = Math.max(0, Math.min(100, y1 / 10));
+          const left = Math.max(0, Math.min(100, x1 / 10));
+          const height = Math.max(1.2, Math.min(100 - top, (y2 - y1) / 10));
+          const width = Math.max(1.5, Math.min(100 - left, (x2 - x1) / 10));
+          return `<span class="batch-verify-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+        }).join('');
+        blocks.push(`
+          <div class="batch-verify-scan-preview is-pdf" data-quicklook-src="${esc(viewableUrl)}" data-quicklook-title="${esc(scanName)}" data-quicklook-ctx="${esc(qlCtxId)}" data-quicklook-is-pdf="1" title="Appui prolongé pour ouvrir le PDF en Coup d'œil HD">
+            <div class="batch-verify-scan-stage" data-pdf-preview-stage="1">
+              <canvas class="batch-verify-pdf-canvas" data-pdf-preview-src="${esc(viewableUrl)}" data-pdf-preview-ctx="${esc(qlCtxId)}"></canvas>
+              <div class="batch-verify-hl-layer">${hlHtmlPdf}</div>
+            </div>
+            <span class="batch-verify-pdf-badge">PDF · Coup d'œil HD</span>
+          </div>
+        `);
+      }
+      if (itemScans.length > 1) {
+        blocks.push(`
+          <div class="batch-verify-doc-switcher" role="tablist" aria-label="Vues du document">
+            ${itemScans.map((sc, sIdx) => {
+              const isAct = sIdx === activeScanIdx;
+              const shortLbl = labelForScan(sc, sIdx);
+              return `<button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" title="${esc(sc.name || shortLbl)}" onclick="setBatchVerifyScanIdx(${sIdx})" class="batch-verify-doc-pill ${isAct ? 'is-active' : ''}">${esc(shortLbl)}</button>`;
+            }).join('')}
+          </div>
+        `);
+      }
+    }
+    pushGroup(renderGroup('Archive', [
+      mkRow('Support', 'supportType', '', supportOpts),
+      mkRow('Cote', 'cote'),
+      mkRow("Date de l'acte", 'actDate'),
+      mkRow('Date républ.', 'actDateRepublican', '12 Ventôse An VIII')
+    ]));
+    pushGroup(renderGroup('Références', [
+      mkRow('Folio / Vue', 'folioOrView'),
+      mkRow("N° d'acte", 'actNumber'),
+      mkRow('Suite autre vue', 'actContinuation', '', actContinuationOpts)
+    ]));
+    pushGroup(renderTextarea('Transcription intégrale', 'transcription', "Transcription fidèle de l'acte…", 6));
+  } else if (curSec.key === 'main') {
+    if (actKey === 'marriage') {
+      pushGroup(renderGroup('Célébration', [
+        mkRow('Date mariage', 'date'),
+        mkRow('Heure', 'eventTime')
+      ]));
+      pushGroup(renderGroup('Lieu', [
+        mkRow('Commune (acte)', 'place'),
+        mkRow('Commune actuelle', 'communeModern'),
+        mkRow('Code postal', 'communePostalCode', '91220'),
+        mkRow('Code INSEE', 'communeInseeCode', '91103'),
+        mkRow('Département', 'communeArrondissement')
+      ]));
+      pushGroup(renderGroup('Époux / Conjoint 1', [
+        mkRow('Nom', 'groomLastName'),
+        mkRow('Prénoms', 'groomFirstName'),
+        mkRow('Naissance', 'groomBirthDate'),
+        mkRow('Âge', 'groomAge'),
+        mkRow('Majorité', 'groomMajority', '', majorityGroomOpts),
+        mkRow('Lieu naissance', 'groomBirthPlace')
+      ]));
+      pushGroup(renderGroup('', [
+        mkRow('Profession', 'groomOccupation'),
+        mkRow('Domicile', 'groomResidence'),
+        mkRow('Paroisse orig.', 'groomOriginParish'),
+        mkRow('État antérieur', 'groomPriorStatus', '', maritalStatusOpts),
+        mkRow('Ancien conjoint', 'groomPriorSpouse')
+      ], { stackedContinuation: true }));
+      pushGroup(renderGroup('Épouse / Conjoint 2', [
+        mkRow('Nom', 'brideLastName'),
+        mkRow('Prénoms', 'brideFirstName'),
+        mkRow('Naissance', 'brideBirthDate'),
+        mkRow('Âge', 'brideAge'),
+        mkRow('Majorité', 'brideMajority', '', majorityBrideOpts),
+        mkRow('Lieu naissance', 'brideBirthPlace')
+      ]));
+      pushGroup(renderGroup('', [
+        mkRow('Profession', 'brideOccupation'),
+        mkRow('Domicile', 'brideResidence'),
+        mkRow('Paroisse orig.', 'brideOriginParish'),
+        mkRow('État antérieur', 'bridePriorStatus', '', maritalStatusOpts),
+        mkRow('Ancien conjoint', 'bridePriorSpouse')
+      ], { stackedContinuation: true }));
+      pushGroup(renderGroup('Contrat de mariage', [
+        mkRow('Date contrat', 'contractDate'),
+        mkRow('Notaire', 'contractNotaryName'),
+        mkRow('Étude notaire', 'contractNotaryPlace'),
+        mkRow('Dot / Régime', 'contractDowryRegime')
+      ]));
+      pushGroup(renderGroup('Bans & Autorisations', [
+        mkRow('Dates bans', 'bansDates'),
+        mkRow('Lieux bans', 'bansPlaces'),
+        mkRow('Dispense', 'dispensationInfo', '', dispensationOpts),
+        mkRow('Consentement', 'parentalConsent', '', parentalConsentOpts),
+        mkRow('Légitimation', 'childrenLegitimation')
+      ]));
+    } else if (actKey === 'death') {
+      pushGroup(renderGroup('Défunt', [
+        mkRow('Nom', 'subjectLastName'),
+        mkRow('Prénoms', 'subjectFirstName'),
+        mkRow('Sexe', 'subjectGender', '', genderOpts),
+        mkRow('Âge au décès', 'ageAtDeath'),
+        mkRow('Date naissance', 'deceasedBirthDate'),
+        mkRow('Lieu naissance', 'deceasedBirthPlace')
+      ]));
+      pushGroup(renderGroup('Décès', [
+        mkRow('Date décès', 'date'),
+        mkRow('Heure', 'eventTime'),
+        mkRow('Cause décès', 'deathCause')
+      ]));
+      pushGroup(renderGroup('Lieu du décès', [
+        mkRow('Commune (acte)', 'place'),
+        mkRow('Commune actuelle', 'communeModern'),
+        mkRow('Code postal', 'communePostalCode', '91220'),
+        mkRow('Code INSEE', 'communeInseeCode', '91103'),
+        mkRow('Département', 'communeArrondissement'),
+        mkRow('Adresse', 'exactAddress')
+      ]));
+      pushGroup(renderGroup('Situation personnelle', [
+        mkRow('Profession', 'deceasedOccupation'),
+        mkRow('Domicile', 'deceasedResidence'),
+        mkRow('État civil', 'maritalStatusAtDeath', '', maritalStatusOpts),
+        mkRow('Conjoint', 'deceasedSpouseName')
+      ]));
+      pushGroup(renderGroup('Sépulture', [
+        mkRow('Date inhum.', 'burialDate'),
+        mkRow('Cimetière', 'burialPlace'),
+        mkRow('Sacrements', 'sacramentsReceived', '', sacramentsOpts)
+      ]));
+      pushGroup(renderGroup('Mentions & Transcription', [
+        mkRow('Mention guerre', 'militaryDeathMention', '', militaryDeathOpts),
+        mkRow('Date transcr.', 'transcriptionDate'),
+        mkRow('Lieu transcr.', 'transcriptionCommune')
+      ]));
+      pushGroup(renderGroup('Succession', [
+        mkRow('Date testament', 'probateDate'),
+        mkRow('Héritiers / Legs', 'probateAndHeirs')
+      ]));
+    } else if (actKey === 'other') {
+      pushGroup(renderGroup('Document', [
+        mkRow('Nature', 'documentNature', '', docNatureOpts),
+        mkRow('Date document', 'date'),
+        mkRow('Heure', 'eventTime')
+      ]));
+      pushGroup(renderGroup('Lieu', [
+        mkRow('Commune (acte)', 'place'),
+        mkRow('Commune actuelle', 'communeModern'),
+        mkRow('Code postal', 'communePostalCode', '91220'),
+        mkRow('Code INSEE', 'communeInseeCode', '91103'),
+        mkRow('Département', 'communeArrondissement'),
+        mkRow('Adresse', 'exactAddress')
+      ]));
+      pushGroup(renderGroup('Personne principale', [
+        mkRow('Nom', 'subjectLastName'),
+        mkRow('Prénoms', 'subjectFirstName'),
+        mkRow('Sexe', 'subjectGender', '', genderOpts),
+        mkRow('Date naissance', 'subjectBirthDate'),
+        mkRow('Lieu naissance', 'subjectBirthPlace')
+      ]));
+      pushGroup(renderGroup('', [
+        mkRow('Âge mentionné', 'subjectAge'),
+        mkRow('Profession', 'subjectOccupation'),
+        mkRow('Nationalité', 'subjectNationality'),
+        mkRow('Statut social', 'socialStatus')
+      ], { stackedContinuation: true }));
+
+      const censusHasData = hasVal(ext.censusYear, ext.censusHouseNumber, ext.censusHouseholdNumber, ext.householdHeadName, ext.relationToHouseholdHead, ext.employerName, ext.educationLevel);
+      const showCensus = censusHasData || isBlkOpen('census');
+      blocks.push(renderSubHeadOnly('Recensement', !showCensus ? 'census' : '', 'Ajouter Recensement', showCensus ? 'census' : '', 'Retirer Recensement', !showCensus));
+      if (showCensus) {
+        sectionHasVisibleEssential = true;
+        const fc = isBlkOpen('census');
+        blocks.push(wrapExpandable('census', `
+          ${renderGroup('', [
+            mkRow('Année', 'censusYear', '', null, false, fc),
+            mkRow('N° maison / rue', 'censusHouseNumber', '', null, false, fc),
+            mkRow('N° ménage', 'censusHouseholdNumber', '', null, false, fc),
+            mkRow('Chef de ménage', 'householdHeadName', '', null, false, fc)
+          ], { forceVisible: true }).html}
+          ${renderGroup('', [
+            mkRow('Lien au chef', 'relationToHouseholdHead', '', householdRelOpts, false, fc),
+            mkRow('Employeur', 'employerName', '', null, false, fc),
+            mkRow('Instruction', 'educationLevel', '', educationOpts, false, fc)
+          ], { forceVisible: true }).html}
+        `));
+      }
+
+      const milHasData = hasVal(ext.militaryClass, ext.militaryMatricule, ext.recruitmentOffice, ext.militaryHeight, ext.militaryHairEyes, ext.militaryDistinctiveMarks, ext.militaryInstructionLevel, ext.militaryCampaigns, ext.militaryDecorations, ext.militaryResidences);
+      const showMil = milHasData || isBlkOpen('military');
+      blocks.push(renderSubHeadOnly('Fiche matricule & Militaire', !showMil ? 'military' : '', 'Ajouter Militaire', showMil ? 'military' : '', 'Retirer Militaire', !showMil));
+      if (showMil) {
+        sectionHasVisibleEssential = true;
+        const fm = isBlkOpen('military');
+        blocks.push(wrapExpandable('military', `
+          ${renderGroup('', [
+            mkRow('Classe', 'militaryClass', '', null, false, fm),
+            mkRow('N° matricule', 'militaryMatricule', '', null, false, fm),
+            mkRow('Bureau recrut.', 'recruitmentOffice', '', null, false, fm),
+            mkRow('Taille', 'militaryHeight', '', null, false, fm),
+            mkRow('Cheveux / Yeux', 'militaryHairEyes', '', null, false, fm),
+            mkRow('Signes part.', 'militaryDistinctiveMarks', '', null, false, fm)
+          ], { forceVisible: true }).html}
+          ${renderGroup('', [
+            mkRow('Instruction mil.', 'militaryInstructionLevel', '', educationOpts, false, fm),
+            mkRow('Campagnes', 'militaryCampaigns', '', null, false, fm),
+            mkRow('Décorations', 'militaryDecorations', '', null, false, fm),
+            mkRow('Résidences', 'militaryResidences', '', null, false, fm)
+          ], { forceVisible: true }).html}
+        `));
+      }
+
+      const notaryHasData = hasVal(ext.notaryActNature, ext.notaryName, ext.notaryPlace, ext.notaryRegistryDate, ext.notaryAmountOrProperty, ext.documentSummary);
+      const showNotary = notaryHasData || isBlkOpen('notary');
+      blocks.push(renderSubHeadOnly('Acte notarié & Synthèse', !showNotary ? 'notary' : '', 'Ajouter Acte notarié', showNotary ? 'notary' : '', 'Retirer Notarié', !showNotary));
+      if (showNotary) {
+        sectionHasVisibleEssential = true;
+        const fn = isBlkOpen('notary');
+        blocks.push(wrapExpandable('notary', renderGroup('', [
+          mkRow('Nature notariée', 'notaryActNature', '', null, false, fn),
+          mkRow('Notaire', 'notaryName', '', null, false, fn),
+          mkRow('Étude', 'notaryPlace', '', null, false, fn),
+          mkRow('Date enreg.', 'notaryRegistryDate', '', null, false, fn),
+          mkRow('Biens / Clauses', 'notaryAmountOrProperty', '', null, false, fn),
+          mkRow('Synthèse', 'documentSummary', '', null, false, fn)
+        ], { forceVisible: true }).html));
+      }
+    } else {
+      pushGroup(renderGroup('Enfant', [
+        mkRow('Nom', 'subjectLastName'),
+        mkRow('Prénoms', 'subjectFirstName'),
+        mkRow('Choix de nom', 'subjectChosenName'),
+        mkRow('Sexe', 'subjectGender', '', genderOpts)
+      ]));
+      pushGroup(renderGroup('Date & Heure', [
+        mkRow('Date naissance', 'date'),
+        mkRow('Heure', 'eventTime'),
+        mkRow('Date baptême', 'baptismDate')
+      ]));
+      pushGroup(renderGroup('Lieu', [
+        mkRow('Commune (acte)', 'place'),
+        mkRow('Commune actuelle', 'communeModern'),
+        mkRow('Code postal', 'communePostalCode', '91220'),
+        mkRow('Code INSEE', 'communeInseeCode', '91103'),
+        mkRow('Département', 'communeArrondissement'),
+        mkRow('Adresse', 'exactAddress')
+      ]));
+      pushGroup(renderGroup('Statut', [
+        mkRow('Filiation', 'filiationStatus', '', filiationOpts),
+        mkRow('Statut social', 'socialStatus')
+      ]));
+    }
+  } else if (curSec.key === 'filiation') {
+    const pushParentGroup = (title, prefix) => {
+      const isDec = ext[`${prefix}AliveChoice`] === 'deceased' || hasVal(ext[`${prefix}DeathDate`], ext[`${prefix}DeathPlace`]);
+      const card1 = renderGroup(title, [
+        mkRow('Nom', `${prefix}LastName`),
+        mkRow('Prénoms', `${prefix}FirstName`),
+        mkRow('Date naissance', `${prefix}BirthDate`),
+        mkRow('Âge', `${prefix}Age`)
+      ]);
+      const card2 = renderGroup('', [
+        mkRow('Profession', `${prefix}Occupation`),
+        mkRow('Lieu naissance', `${prefix}BirthPlace`),
+        mkRow('Domicile', `${prefix}Residence`),
+        mkRow('Statut', `${prefix}AliveChoice`, '', aliveOpts, true),
+        isDec ? mkRow('Date décès', `${prefix}DeathDate`) : null,
+        isDec ? mkRow('Lieu décès', `${prefix}DeathPlace`) : null
+      ], { stackedContinuation: true });
+      pushGroup(card1);
+      pushGroup(card2);
+    };
+    pushParentGroup(actKey === 'marriage' ? "Père de l'époux" : 'Père', 'father');
+    pushParentGroup(actKey === 'marriage' ? "Mère de l'époux" : 'Mère', 'mother');
+    if (actKey === 'marriage') {
+      pushParentGroup("Père de l'épouse", 'brideFather');
+      pushParentGroup("Mère de l'épouse", 'brideMother');
+    }
+  } else if (curSec.key === 'context') {
+    const decl1HasData = hasVal(ext.declarantLastName, ext.declarantFirstName, ext.declarantAge, ext.declarantOccupation, ext.declarantResidence, ext.declarantRelation);
+    const showDecl1 = decl1HasData || isBlkOpen('declarant1');
+    const decl2HasData = hasVal(ext.declarant2LastName, ext.declarant2FirstName, ext.declarant2Age, ext.declarant2Occupation, ext.declarant2Residence, ext.declarant2Relation);
+    const showDecl2 = decl2HasData || isBlkOpen('declarant2');
+    const nextDeclKey = !showDecl1 ? 'declarant1' : (!showDecl2 ? 'declarant2' : '');
+
+    const gpHasData = hasVal(ext.godfatherLastName, ext.godfatherFirstName, ext.godfatherAge, ext.godfatherOccupation, ext.godfatherResidence, ext.godfatherRelation, ext.godmotherLastName, ext.godmotherFirstName, ext.godmotherAge, ext.godmotherOccupation, ext.godmotherResidence, ext.godmotherRelation);
+    const showGodparents = gpHasData || isBlkOpen('godparents');
+
+    const visibleWitnesses = [];
+    let nextWitnessIdx = null;
+    [1, 2, 3, 4].forEach(wi => {
+      const hasW = hasVal(ext[`witness${wi}Name`], ext[`witness${wi}FirstName`], ext[`witness${wi}Age`], ext[`witness${wi}Occupation`], ext[`witness${wi}Residence`], ext[`witness${wi}Relation`]) || isBlkOpen(`witness${wi}`);
+      if (hasW) visibleWitnesses.push(wi);
+      else if (nextWitnessIdx === null) nextWitnessIdx = wi;
+    });
+
+    const margDefs = [
+      { key: 'margMarriage', label: 'Mention mariage', fields: [['Date', 'marginalMarriageDate', null], ['Lieu', 'marginalMarriagePlace', null], ['Conjoint', 'marginalMarriageSpouse', null]] },
+      { key: 'margDeath',    label: 'Mention décès',   fields: [['Date', 'marginalDeathDate', null], ['Lieu', 'marginalDeathPlace', null]] },
+      { key: 'margPacs',     label: 'Mention PACS',    fields: [['Date', 'marginalPacsDate', null], ['Lieu', 'marginalPacsPlace', null], ['Partenaire', 'marginalPacsPartner', null]] },
+      { key: 'margDivorce',  label: 'Mention divorce', fields: [['Date', 'marginalDivorceDate', null], ['Lieu', 'marginalDivorcePlace', null], ['Type', 'marginalDivorceType', divorceTypeOpts]] },
+      { key: 'margOther',    label: 'Autre mention',   fields: [['Mention', 'marginalOther', null]] }
+    ];
+    const visibleMargs = [];
+    let nextMargKey = '';
+    margDefs.forEach(md => {
+      const hasM = hasVal(...md.fields.map(f => ext[f[1]])) || isBlkOpen(md.key);
+      if (hasM) visibleMargs.push(md);
+      else if (!nextMargKey) nextMargKey = md.key;
+    });
+
+    const hasW3 = visibleWitnesses.includes(3);
+    const hasW4 = visibleWitnesses.includes(4);
+
+    // 1. Déclarants : en-tête fixe ancré (zéro glitch au clic sur +) ; Déclarant 1 puis Déclarant 2 (6 champs chacun)
+    blocks.push(renderSubHeadOnly(
+      'Déclarants',
+      nextDeclKey,
+      nextDeclKey === 'declarant1' ? 'Ajouter Déclarant 1' : 'Ajouter Déclarant 2',
+      '',
+      '',
+      !showDecl1 && !showDecl2
+    ));
+    if (showDecl1) {
+      sectionHasVisibleEssential = true;
+      const forceD1 = isBlkOpen('declarant1');
+      blocks.push(wrapExpandable('declarant1', renderGroup('Déclarant 1', [
+        mkRow('Nom', 'declarantLastName', '', null, false, forceD1),
+        mkRow('Prénoms', 'declarantFirstName', '', null, false, forceD1),
+        mkRow('Âge', 'declarantAge', '', null, false, forceD1),
+        mkRow('Profession', 'declarantOccupation', '', null, false, forceD1),
+        mkRow('Domicile', 'declarantResidence', '', null, false, forceD1),
+        mkRow('Lien', 'declarantRelation', '', relationOpts, false, forceD1)
+      ], { forceVisible: true, minusBlockKey: 'declarant1', minusTitle: 'Retirer Déclarant 1' }).html));
+    }
+    if (showDecl2) {
+      sectionHasVisibleEssential = true;
+      const forceD2 = isBlkOpen('declarant2');
+      blocks.push(wrapExpandable('declarant2', renderGroup('Déclarant 2', [
+        mkRow('Nom', 'declarant2LastName', '', null, false, forceD2),
+        mkRow('Prénoms', 'declarant2FirstName', '', null, false, forceD2),
+        mkRow('Âge', 'declarant2Age', '', null, false, forceD2),
+        mkRow('Profession', 'declarant2Occupation', '', null, false, forceD2),
+        mkRow('Domicile', 'declarant2Residence', '', null, false, forceD2),
+        mkRow('Lien', 'declarant2Relation', '', relationOpts, false, forceD2)
+      ], { forceVisible: true, minusBlockKey: 'declarant2', minusTitle: 'Retirer Déclarant 2' }).html));
+    }
+
+    // 1b. Officier & Présentation (carte dédiée 2 champs)
+    pushGroup(renderGroup('Officier & Présentation', [
+      mkRow('Officier', 'officiantName'),
+      mkRow('Présentation', 'physicalPresentation', '', presentationOpts)
+    ]));
+
+    // 2. Parrain & Marraine : en-tête fixe ancré (+ ouvre sans glitch, - retire)
+    blocks.push(renderSubHeadOnly(
+      'Parrain & Marraine',
+      !showGodparents ? 'godparents' : '',
+      'Ajouter Parrain & Marraine',
+      showGodparents ? 'godparents' : '',
+      'Retirer Parrain & Marraine',
+      !showGodparents
+    ));
+    if (showGodparents) {
+      sectionHasVisibleEssential = true;
+      const forceGp = isBlkOpen('godparents');
+      const gpInner = `
+        ${renderGroup('Parrain', [
+          mkRow('Nom', 'godfatherLastName', '', null, false, forceGp),
+          mkRow('Prénoms', 'godfatherFirstName', '', null, false, forceGp),
+          mkRow('Âge', 'godfatherAge', '', null, false, forceGp),
+          mkRow('Profession', 'godfatherOccupation', '', null, false, forceGp),
+          mkRow('Domicile', 'godfatherResidence', '', null, false, forceGp),
+          mkRow('Lien', 'godfatherRelation', '', relationOpts, false, forceGp)
+        ], { forceVisible: true }).html}
+        ${renderGroup('Marraine', [
+          mkRow('Nom', 'godmotherLastName', '', null, false, forceGp),
+          mkRow('Prénoms', 'godmotherFirstName', '', null, false, forceGp),
+          mkRow('Âge', 'godmotherAge', '', null, false, forceGp),
+          mkRow('Profession', 'godmotherOccupation', '', null, false, forceGp),
+          mkRow('Domicile', 'godmotherResidence', '', null, false, forceGp),
+          mkRow('Lien', 'godmotherRelation', '', relationOpts, false, forceGp)
+        ], { forceVisible: true }).html}
+      `;
+      blocks.push(wrapExpandable('godparents', gpInner));
+    }
+
+    // 3. Témoins : en-tête fixe ancré (+ ajoute 1 -> 2 -> 3 -> 4, - retire chaque témoin ; 6 champs chacun)
+    blocks.push(renderSubHeadOnly('Témoins', nextWitnessIdx ? `witness${nextWitnessIdx}` : '', `Ajouter Témoin ${nextWitnessIdx || ''}`, '', '', visibleWitnesses.length === 0));
+    visibleWitnesses.forEach(wi => {
+      sectionHasVisibleEssential = true;
+      const forceW = isBlkOpen(`witness${wi}`);
+      const wCard = renderGroup(`Témoin ${wi}`, [
+        mkRow('Nom', `witness${wi}Name`, '', null, false, forceW),
+        mkRow('Prénoms', `witness${wi}FirstName`, '', null, false, forceW),
+        mkRow('Âge', `witness${wi}Age`, '', null, false, forceW),
+        mkRow('Profession', `witness${wi}Occupation`, '', null, false, forceW),
+        mkRow('Domicile', `witness${wi}Residence`, '', null, false, forceW),
+        mkRow('Lien', `witness${wi}Relation`, '', relationOpts, false, forceW)
+      ], { forceVisible: true, minusBlockKey: `witness${wi}`, minusTitle: `Retirer Témoin ${wi}` });
+      blocks.push(wrapExpandable(`witness${wi}`, wCard.html));
+    });
+
+    // 4. Signatures découpées en 2 groupes ≤ 6 champs
+    pushGroup(renderGroup('Signatures principales', [
+      mkRow('Père / Décl.', 'sigPrimary', '', signatureOpts),
+      mkRow('Mère / Épouse', 'sigSecondary', '', signatureOpts),
+      mkRow('Officier / Curé', 'sigOfficial', '', signatureOpts),
+      mkRow('Ne sait signer', 'unableToSign')
+    ]));
+    pushGroup(renderGroup('Signatures témoins & parrains', [
+      mkRow('Témoin 1', 'sigWitness1', '', signatureOpts),
+      mkRow('Témoin 2', 'sigWitness2', '', signatureOpts),
+      hasW3 ? mkRow('Témoin 3', 'sigWitness3', '', signatureOpts) : null,
+      hasW4 ? mkRow('Témoin 4', 'sigWitness4', '', signatureOpts) : null,
+      showGodparents ? mkRow('Parrain', 'sigGodfather', '', signatureOpts) : null,
+      showGodparents ? mkRow('Marraine', 'sigGodmother', '', signatureOpts) : null
+    ]));
+
+    // 5. Mentions marginales : en-tête fixe ancré (+ ajoute dans l'ordre, - retire)
+    blocks.push(renderSubHeadOnly('Mentions marginales', nextMargKey, 'Ajouter une mention marginale', '', '', visibleMargs.length === 0));
+    visibleMargs.forEach(md => {
+      sectionHasVisibleEssential = true;
+      const forceM = isBlkOpen(md.key);
+      const mCard = renderGroup(md.label, md.fields.map(f => mkRow(f[0], f[1], '', f[2], false, forceM)), {
+        forceVisible: true,
+        minusBlockKey: md.key,
+        minusTitle: `Retirer ${md.label}`
+      });
+      blocks.push(wrapExpandable(md.key, mCard.html));
+    });
+  } else {
+    // Section 5 : Verdict GPS toujours visible ; bouton "Remplir" affiché uniquement si le verdict n'a pas déjà été rempli par l'IA
+    sectionHasVisibleEssential = true;
+    const hasVerdictAlready = !!(ext.gpsVerdict && String(ext.gpsVerdict).trim().length > 0);
+    const autoFillBtnHtml = !hasVerdictAlready ? `
+      <button type="button" onclick="autoFillBatchVerifyGpsVerdict()" class="batch-verify-autofill-btn" title="Générer le verdict GPS à partir des champs extraits">
+        <i data-lucide="sparkles" class="w-3.5 h-3.5 stroke-[2.1]"></i>
+        <span>Remplir</span>
+      </button>
+    ` : '';
+    pushGroup(renderTextarea('Verdict GPS', 'gpsVerdict', "Analyse critique GPS générée par l'IA ou rédigée manuellement…", 6, true, autoFillBtnHtml));
+  }
+
+  const emptySectionHintHtml = !sectionHasVisibleEssential ? `
+    <div class="batch-verify-empty-hint">
+      <span>Aucun champ extrait dans cette section.</span>
+      <button type="button" onclick="toggleBatchVerifyExpertMode()" class="batch-verify-empty-hint-btn">Activer Mode Expert</button>
+    </div>
+  ` : '';
+
+  const isLast = secIdx === BATCH_VERIFY_SECTIONS.length - 1;
+  bodyEl.innerHTML = `
+    ${multiActSwitcherHtml}
+    <div class="${animateSection ? 'batch-verify-section-anim' : 'batch-verify-section-static'}">
+      ${blocks.join('')}
+      ${emptySectionHintHtml}
+    </div>
+    ${!isLast ? `
+      <div class="batch-verify-nav-footer">
+        <button type="button" onclick="setBatchVerifySection(${secIdx + 1})" class="batch-verify-next-icon-btn liquid-glass" title="Section suivante" aria-label="Section suivante">
+          <i data-lucide="chevron-right" class="w-5 h-5 stroke-[2.3]"></i>
+        </button>
+      </div>
+    ` : ''}
+  `;
+  if (window.lucide) { try { lucide.createIcons({ root: bodyEl }); } catch (_) {} }
+  if (typeof window.hydrateDocumentPreviews === 'function') {
+    window.hydrateDocumentPreviews(bodyEl);
+  }
+  if (savedScrollTop !== null && verifyScroll) {
+    verifyScroll.scrollTop = savedScrollTop;
+  }
+
+  // Déclencher l'animation douce d'ouverture pour tout nouveau bloc ajouté par + (double rAF = zéro glitch)
+  if (justOpened) {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const targetWrap = bodyEl.querySelector(`.batch-verify-expand-wrap[data-verify-block="${justOpened}"]`);
+        if (targetWrap) {
+          targetWrap.classList.add('is-open');
+        }
+      });
+    });
+  }
+}
+
 function openBatchImportModal() {
-  batchImportState = { scans: [], jsons: [], items: [] };
+  batchImportState = { scans: [], jsons: [], items: [], verifyMode: false, verifyItemIdx: 0, verifySectionIdx: 0 };
   const existing = document.getElementById('batch-import-modal-overlay');
   if (existing) existing.remove();
   const ov = document.createElement('div');
@@ -15270,10 +16747,13 @@ function openBatchImportModal() {
         <button type="button" id="batch-header-back-btn" onclick="handleBatchHeaderBack()" title="Retour" aria-label="Retour" class="macos-round-btn batch-header-round-btn shrink-0">
           <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
         </button>
-        <h2 class="batch-header-title">Dépôt de document</h2>
-        <div class="batch-header-right">
-          <button type="button" onclick="closeBatchImportModal()" title="Fermer" aria-label="Fermer" class="macos-round-btn batch-header-round-btn shrink-0">
+        <h2 id="batch-header-title" class="batch-header-title">Dépôt de document</h2>
+        <div class="batch-header-right batch-header-right-slot">
+          <button type="button" id="batch-header-close-btn" onclick="closeBatchImportModal()" title="Fermer" aria-label="Fermer" class="macos-round-btn batch-header-round-btn batch-header-close-morph shrink-0">
             <i data-lucide="x" class="w-4 h-4 stroke-[2.2] text-[#1D1D1F] dark:text-[#F5F5F7]"></i>
+          </button>
+          <button type="button" id="batch-import-commit-btn" onclick="commitBatchImportItems()" disabled class="batch-header-validate-btn is-hidden" title="Valider" aria-label="Valider l'import">
+            <i data-lucide="check" class="w-5 h-5 stroke-[2.4]"></i>
           </button>
         </div>
       </header>
@@ -15302,21 +16782,21 @@ function openBatchImportModal() {
         <!-- ÉTAPE 2 : COPIER PROMPT + GOOGLE IA + COLLER JSON -->
         <section id="batch-step-2" class="batch-step-section">
           <div class="batch-step-center space-y-4">
-            <div class="flex items-center justify-center gap-3 flex-wrap">
-              <button type="button" onclick="downloadBatchAiPrompt()" class="batch-prompt-pill cursor-pointer inline-flex items-center gap-1.5">
-                <i data-lucide="download" class="w-3.5 h-3.5 stroke-[2.1]"></i>
+            <div class="batch-step2-actions">
+              <button type="button" onclick="downloadBatchAiPrompt()" class="batch-prompt-pill cursor-pointer">
+                <i data-lucide="download"></i>
                 <span>Télécharger le prompt</span>
               </button>
-              <button type="button" onclick="copyBatchAiPrompt(true)" class="enquete-google-ai-btn cursor-pointer" style="height:36px;padding:0 16px;">
+              <button type="button" onclick="copyBatchAiPrompt(true)" class="batch-prompt-pill cursor-pointer">
                 <span>Google IA</span>
-                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>
+                <i data-lucide="arrow-up-right"></i>
               </button>
             </div>
             <textarea id="batch-json-paste" rows="7" oninput="analyzeBatchImportItems()" placeholder="Coller le JSON ici…" class="w-full px-4 py-3 rounded-[16px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] text-[13.5px] text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-[#86868B] focus:outline-none"></textarea>
           </div>
         </section>
 
-        <!-- ÉTAPE 3 : PICKER PERSONNE PAR ACTE + ANNULER TOUT EN BAS -->
+        <!-- ÉTAPE 3 : PICKER PERSONNE PAR ACTE + ANNULER (GAUCHE) + VÉRIFIER L'EXTRACTION (DROITE) -->
         <section id="batch-step-3" class="batch-step-section">
           <div class="batch-step-center space-y-4">
             <div id="batch-import-preview-list" class="space-y-3">
@@ -15324,10 +16804,23 @@ function openBatchImportModal() {
             </div>
             <div class="pt-4 pb-6 flex items-center justify-between gap-3">
               <button type="button" onclick="closeBatchImportModal()" class="ios27-modal-btn-cancel">Annuler</button>
-              <button type="button" id="batch-import-commit-btn" onclick="commitBatchImportItems()" disabled class="batch-footer-import-btn is-hidden">Importer</button>
+              <button type="button" id="batch-verify-extract-btn" onclick="openBatchVerifyExtractionView()" disabled class="batch-verify-extract-btn is-hidden">
+                <span>Vérifier l'extraction</span>
+                <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.1]"></i>
+              </button>
             </div>
           </div>
         </section>
+      </div>
+
+      <!-- ÉTAPE INTÉGRÉE : VÉRIFIER L'EXTRACTION (HEADER + BARRE SEGMENTÉE LIQUID GLASS AVEC FONDU VERS LE HAUT) -->
+      <div id="batch-verify-page" class="batch-verify-page hidden" aria-label="Vérifier l'extraction">
+        <div class="batch-verify-top-glass">
+          <div id="batch-verify-progress-bar" class="batch-verify-progress-wrap"></div>
+        </div>
+        <div id="batch-verify-scroll" class="batch-verify-scroll">
+          <div id="batch-verify-body" class="batch-verify-body"></div>
+        </div>
       </div>
 
       <button type="button" id="batch-next-fab" data-next-step="2" onclick="advanceBatchStepFab()" class="batch-next-fab is-hidden" title="Étape suivante" aria-label="Descendre à l'étape suivante">
@@ -16113,11 +17606,11 @@ function openEnqueteFromFiche(personId, actKey) {
   if (typeof selectPersonForSearch === 'function') {
     selectPersonForSearch(personId);
     if (normKey && typeof toggleEnquetePill === 'function') {
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         if (typeof activeEnquetePill === 'undefined' || activeEnquetePill !== normKey) {
           toggleEnquetePill(normKey);
         }
-      }, 160);
+      });
     }
   }
 }
@@ -16375,7 +17868,8 @@ function _buildFicheDetailsData(p, events) {
   const bEv = events.find(e => e.type === 'Naissance');
   const dEv = events.find(e => e.type === 'Décès');
 
-  const gedRef = p.gedcomOrigin || (p.dataOrigin !== 'USER_UNVERIFIED' ? p : null);
+  const isTempOrAppOnly = !!(p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE' || p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'USER_UNVERIFIED');
+  const gedRef = isTempOrAppOnly ? null : (p.gedcomOrigin || p);
   const gedEvents = gedRef && Array.isArray(gedRef.events) ? gedRef.events : [];
   const gedBirthEv = gedEvents.find(isBirth);
   const gedDeathEv = gedEvents.find(isDeath);
@@ -18267,7 +19761,14 @@ function renderEnqueteBody(person, key) {
   const placeVal = ev ? (ev.place || '') : '';
   const sourcesVal = ev ? (ev.sources || ev.source || '') : '';
   const sourceFiles = ev && Array.isArray(ev.sourceFiles) ? ev.sourceFiles : [];
-  const hasDocument = sourceFiles.length > 0 || !!(ev && ev.mediaUrl);
+  const hasExtractedData = !!(ev && (
+    (ev.extraction && typeof ev.extraction === 'object' && Object.keys(ev.extraction).some(k => !k.startsWith('ai') && ev.extraction[k] !== undefined && ev.extraction[k] !== null && String(ev.extraction[k]).trim() !== '')) ||
+    (ev.date && String(ev.date).trim() !== '') ||
+    (ev.place && String(ev.place).trim() !== '') ||
+    (ev.sources && String(ev.sources).trim() !== '') ||
+    (ev.gpsVerdict && String(ev.gpsVerdict).trim() !== '')
+  ));
+  const hasDocument = sourceFiles.length > 0 || !!(ev && ev.mediaUrl) || hasExtractedData;
   const dKey = getEnqueteDraftKey(person.id, key);
   const hasManualChoice = !!enqueteManualModeKeys[dKey] || !!(ev && ev._manualMode);
   const isPromptStep = !!enquetePromptStepKeys[dKey];
@@ -18516,7 +20017,7 @@ function renderEnqueteBody(person, key) {
 
   const filesHtml = sourceFiles.map((f, idx) => `
     <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-[12px] bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.04] dark:border-white/[0.07]">
-      <a href="${escapeEnqueteAttr(getEnqueteViewableUrl(f.url || '#', f.type || ''))}" target="_blank" rel="noopener" class="text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] hover:underline truncate">
+      <a href="${escapeEnqueteAttr(getEnqueteViewableUrl(f.url || f.dataUrl || '#', f.type || ''))}" target="_blank" rel="noopener" class="text-[12.5px] font-medium text-[#1D1D1F] dark:text-[#F5F5F7] hover:underline truncate">
         ${escapeEnqueteAttr(f.name || 'Document')}
       </a>
       ${locked ? '' : `
@@ -18585,14 +20086,17 @@ function renderEnqueteBody(person, key) {
     : ((ev && ev.mediaUrl) ? [{ name: 'Document lié', type: '', url: ev.mediaUrl }] : []);
   const activeDocIdx = Math.min(enquetePreviewIndex[dKey] || 0, Math.max(0, allDocs.length - 1));
   const activeDoc = allDocs[activeDocIdx] || null;
-  const activeDocUrl = activeDoc ? getEnqueteViewableUrl(activeDoc.url || '', activeDoc.type || '') : '';
+  const activeDocRawUrl = activeDoc ? (activeDoc.url || activeDoc.dataUrl || '') : '';
+  const activeDocUrl = activeDoc ? getEnqueteViewableUrl(activeDocRawUrl, activeDoc.type || '') : '';
   const isActiveDocImg = !!(activeDoc && (
     (activeDoc.type && activeDoc.type.startsWith('image/')) ||
-    /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(activeDoc.name || activeDoc.url || '')
+    /^data:image\//i.test(activeDocRawUrl) ||
+    /\.(png|jpe?g|webp|gif|bmp)(\?|$)/i.test(activeDoc.name || activeDocRawUrl || '')
   ));
   const isActiveDocPdf = !!(activeDoc && !isActiveDocImg && (
     activeDoc.type === 'application/pdf' ||
-    /\.pdf(\?|$)/i.test(activeDoc.name || activeDoc.url || '')
+    /^data:application\/pdf/i.test(activeDocRawUrl) ||
+    /\.pdf(\?|$)/i.test(activeDoc.name || activeDocRawUrl || '')
   ));
 
   const docPreviewHtml = activeDoc
@@ -21611,6 +23115,20 @@ function selectEnquetePlaceSuggestion(idx) {
     return;
   }
   st.inputEl.value = chosen.label;
+  if (st.actKey === 'batch') {
+    updateBatchVerifyField(st.field, chosen.label, true);
+    if (st.field === 'place' || st.field === 'exactAddress' || st.field === 'communeModern') {
+      if (chosen.postcode) updateBatchVerifyField('communePostalCode', chosen.postcode, true);
+      if (chosen.inseeCode) updateBatchVerifyField('communeInseeCode', chosen.inseeCode, true);
+      if (chosen.district) updateBatchVerifyField('communeArrondissement', chosen.district, true);
+      if (st.field === 'place' && chosen.group === 'modern' && chosen.city) {
+        updateBatchVerifyField('communeModern', chosen.label, true);
+      }
+      renderBatchVerifyPage();
+    }
+    closeEnquetePlaceAutocomplete();
+    return;
+  }
   updatePhotoIndicationsField(st.actKey, st.field, chosen.label);
   _syncRelatedPlaceCodesOnSelect(st.actKey, st.field, chosen);
   closeEnquetePlaceAutocomplete();
@@ -22282,11 +23800,16 @@ RÈGLES ABSOLUES NON NÉGOCIABLES (STRICT CONTRACT)
 11. CHAMPS INCERTAINS:
     - Ajoute dans "champsIncertains[]" la clé JSON exacte de tout champ partiellement illisible ou douteux (ou [] si tout est sûr à 100 %).
 
-12. FORMAT DE SORTIE COMPACT (ANTI-TRONCATURE OBLIGATOIRE):
-    - Réponds EXCLUSIVEMENT par UN seul bloc JSON valide respectant les noms de clés exacts du schéma ci-dessous, sans aucun texte avant ni après.
+12. FORMAT DE SORTIE COMPACT, FICHIER JSON & SURLIGNAGE VISUEL (ANTI-TRONCATURE OBLIGATOIRE):
+    - Affiche TOUJOURS le JSON complet et valide dans UN unique bloc de code \`\`\`json ... \`\`\` directement dans la boîte de dialogue afin qu'il puisse être copié rapidement en 1 clic.
+    - FICHIER TÉLÉCHARGEABLE : si ta plateforme permet de générer/exporter des fichiers, fournis EN PLUS ce même JSON en fichier téléchargeable nommé "extraction_<NOM>_<DATE>.json" (sinon affiche uniquement le bloc de code \`\`\`json, sans aucun texte explicatif avant ni après).
     - OBLIGATOIRE : OMETS TOUTES LES CLÉS VIDES (ne renvoie AUCUNE clé valant "", null, [] ou {}, ni aucun sous-objet vide) afin que la réponse reste courte et ne déborde jamais du bloc de code.
     - NE JAMAIS laisser une clé sans valeur (ex: "cle":, est strictement interdit).
-    - N'inclus PAS de champ "zonesSurlignage".
+    - SURLIGNAGE ("zonesSurlignage") — COUVERTURE 100 % & FORMAT CHAÎNE SANS CROCHETS :
+      * EXHAUSTIVITÉ OBLIGATOIRE : CHAQUE champ non vide que tu as extrait et qui est visible sur l'acte (actNumber, actDate, cote, date, eventTime, place, subjectLastName, subjectFirstName, subjectGender, filiationStatus, fatherLastName, fatherFirstName, fatherAge, fatherOccupation, fatherResidence, motherLastName, motherFirstName, motherAge, motherOccupation, motherResidence, groom*/bride*, declarant*, officiantName, godfather*/godmother*, witness1..4*, marginal*, etc. — hors transcription, gpsVerdict, supportType, documentNature, *AliveChoice et champsIncertains) DOIT posséder sa propre entrée dans "zonesSurlignage". Ne te limite PAS aux seuls noms : localise aussi les dates, heures, âges, professions, domiciles, sexe, filiation, déclarant, officier et mentions marginales !
+      * FORMAT STRICT : écris chaque boîte en CHAÎNE ENTRE GUILLEMETS "y1,x1,y2,x2" (4 entiers 0..1000 : 0 = haut/gauche, 1000 = bas/droite, y1 < y2, x1 < x2). INTERDICTION ABSOLUE d'utiliser des crochets [y1, x1, y2, x2] dans "zonesSurlignage" (les crochets numériques sont effacés par le filtre de citations). Exemple : "subjectLastName": "415,210,432,340".
+      * PRÉCISION & REPÈRES : ancre-toi sur les mots imprimés du registre (« Acte de Naissance de », « né le… », « fils/fille… de », « âgé de », « profession de », « demeurant à », « La déclaration… », « Premier témoin », « Second témoin », « Constaté suivant la loi, par moi ») afin de ne jamais décaler d'une ou deux lignes vers le bas. Centre verticalement le texte entre y1 et y2, et encadre toute la VALEUR sans le libellé de gauche.
+      * MULTI-VUES (PAGE ENTIÈRE + AGRANDISSEMENT/ZOOM) : si 2 documents sont fournis pour le même acte (une vue pleine page + un zoom de la zone cible), croise les deux vues pour une lecture paléographique maximale (sans dupliquer l'acte dans listeTousLesActes) et calcule "zonesSurlignage" sur la vue la plus nette (la vue agrandie/zoom si fournie, sinon la page entière).
     - Garde "gpsVerdict" concis (2 phrases maximum).
 
 \`\`\`json
@@ -22427,6 +23950,11 @@ ${actSpecificSchema}
             }
           ],
           "champsIncertains": [],
+          "zonesSurlignage": {
+            "subjectLastName": "415,210,432,340",
+            "subjectFirstName": "415,120,432,205",
+            "date": "440,180,456,310"
+          },
           "gpsVerdict": "Verdict GPS concis en 2 phrases max : qualification (originale/primaire/directe), cohérence et lisibilité."
         }
       }
@@ -23472,9 +25000,11 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
   if (rawBoxes) {
     const validBoxes = {};
     Object.keys(rawBoxes).forEach(k => {
-      const b = rawBoxes[k];
-      if (Array.isArray(b) && b.length === 4 && b.every(n => typeof n === 'number' && isFinite(n))) {
-        const [y1, x1, y2, x2] = b;
+      const nums = (typeof parseAiHighlightBoxValue === 'function')
+        ? parseAiHighlightBoxValue(rawBoxes[k])
+        : (Array.isArray(rawBoxes[k]) && rawBoxes[k].length === 4 ? rawBoxes[k].map(Number) : null);
+      if (nums && nums.every(n => typeof n === 'number' && isFinite(n))) {
+        const [y1, x1, y2, x2] = nums;
         if ((y2 > y1 || x2 > x1) && y1 >= 0 && x1 >= 0 && y2 <= 1000 && x2 <= 1000) {
           validBoxes[k] = [y1, x1, y2, x2];
         }
@@ -23534,6 +25064,9 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
   const photoPage = document.getElementById('search-person-photo-indications-page');
   const confirmPage = document.getElementById('search-person-ai-confirm-page');
   const contentEl = document.getElementById('enquete-photo-indications-content');
+
+  const viewSearchSection = document.getElementById('view-search');
+  if (viewSearchSection) viewSearchSection.classList.remove('hidden');
 
   const sheetBackdrop = document.getElementById('enquete-sheet-backdrop');
   const sheetMainView = document.getElementById('enquete-sheet-main-view');
@@ -23629,7 +25162,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     // Fichier photo / PDF lié UNIQUEMENT à cet acte
     const evFiles = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
     const primaryFile = evFiles[0] || null;
-    const photoPreviewUrl = (primaryFile && primaryFile.url)
+    const photoPreviewUrl = (primaryFile && (primaryFile.url || primaryFile.dataUrl))
       || (ev && ev.mediaUrl)
       || '';
     const isPdfPreview = !!photoPreviewUrl && (
@@ -23646,6 +25179,62 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const defaultTranscription = ext.transcription || '';
 
     const supportVal = ext.supportType || '';
+
+    const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
+    const renderStatusGlyph = (isDone) => isDone
+      ? `<span class="enquete-sec-status-ico is-done" aria-hidden="true" title="Renseigné"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg></span>`
+      : `<span class="enquete-sec-status-ico is-pending" aria-hidden="true" title="À faire"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg></span>`;
+
+    const renderPhotoSection = (secNum, title, bodyHtml, hasUncertain = false, isDone = false) => {
+      const secId = `${p.id}::${key}::sec${secNum}`;
+      const isOpen = !!photoPageOpenSections[secId];
+      const dotHtml = hasUncertain
+        ? '<span class="enquete-uncertain-dot" title="Cette section contient des champs incertains ou illisibles"></span>'
+        : '';
+      return `
+        <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
+          <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${secNum}')" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+            <span class="enquete-photo-sec-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
+            ${chevronSvg}
+          </button>
+          <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
+            <div class="enquete-smooth-bar-inner">
+              <div class="enquete-photo-sec-content">
+                ${bodyHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderPhotoSubSection = (subKey, title, bodyHtml, rightActionHtml = '', hasUncertain = false, isDone = false) => {
+      const secId = `${p.id}::${key}::sub-${subKey}`;
+      const domKey = `sub-${subKey}`;
+      const isOpen = !!photoPageOpenSections[secId];
+      const subChev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
+      const dotHtml = hasUncertain
+        ? '<span class="enquete-uncertain-dot" title="Cette sous-section contient des champs incertains ou illisibles"></span>'
+        : '';
+      return `
+        <div id="enquete-photo-sec-row-${domKey}" class="enquete-photo-sub-row ${isOpen ? 'is-open' : ''}">
+          <div class="enquete-photo-sub-header-wrap" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')">
+            <button type="button" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
+            </button>
+            ${rightActionHtml ? `<div class="enquete-photo-sub-action" onclick="event.stopPropagation()">${rightActionHtml}</div>` : ''}
+            <span class="enquete-photo-sub-chev-wrap" aria-hidden="true">${subChev}</span>
+          </div>
+          <div id="enquete-photo-sec-body-${domKey}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
+            <div class="enquete-smooth-bar-inner">
+              <div class="enquete-photo-sub-content">
+                ${bodyHtml}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    };
 
     // Champs principaux spécifiques selon le type d'acte (strictement issus du document)
     let mainFieldsHtml = '';
@@ -23986,62 +25575,6 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
     const hasW3 = hasVal(ext.witness3Name, ext.witness3FirstName) || isBlockOpen('witness3');
     const hasW4 = hasVal(ext.witness4Name, ext.witness4FirstName) || isBlockOpen('witness4');
 
-    const chevronSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
-    const renderStatusGlyph = (isDone) => isDone
-      ? `<span class="enquete-sec-status-ico is-done" aria-hidden="true" title="Renseigné"><svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.25 7.53-5.15 5.65a.75.75 0 0 1-1.08.03l-2.3-2.18a.75.75 0 1 1 1.03-1.09l1.76 1.67 4.63-5.08a.75.75 0 1 1 1.11 1z"/></svg></span>`
-      : `<span class="enquete-sec-status-ico is-pending" aria-hidden="true" title="À faire"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-dasharray="3.1 3.1"><circle cx="12" cy="12" r="9"/></svg></span>`;
-
-    const renderPhotoSection = (secNum, title, bodyHtml, hasUncertain = false, isDone = false) => {
-      const secId = `${p.id}::${key}::sec${secNum}`;
-      const isOpen = !!photoPageOpenSections[secId];
-      const dotHtml = hasUncertain
-        ? '<span class="enquete-uncertain-dot" title="Cette section contient des champs incertains ou illisibles"></span>'
-        : '';
-      return `
-        <div id="enquete-photo-sec-row-${secNum}" class="enquete-photo-sec-row ${isOpen ? 'is-open' : ''}">
-          <button type="button" onclick="togglePhotoPageSection(event, '${secId}', '${secNum}')" class="enquete-photo-sec-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-            <span class="enquete-photo-sec-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
-            ${chevronSvg}
-          </button>
-          <div id="enquete-photo-sec-body-${secNum}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
-            <div class="enquete-smooth-bar-inner">
-              <div class="enquete-photo-sec-content">
-                ${bodyHtml}
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    };
-
-    function renderPhotoSubSection(subKey, title, bodyHtml, rightActionHtml = '', hasUncertain = false, isDone = false) {
-      const secId = `${p.id}::${key}::sub-${subKey}`;
-      const domKey = `sub-${subKey}`;
-      const isOpen = !!photoPageOpenSections[secId];
-      const subChev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="enquete-photo-sec-chevron"><path d="m9 18 6-6-6-6"/></svg>';
-      const dotHtml = hasUncertain
-        ? '<span class="enquete-uncertain-dot" title="Cette sous-section contient des champs incertains ou illisibles"></span>'
-        : '';
-      return `
-        <div id="enquete-photo-sec-row-${domKey}" class="enquete-photo-sub-row ${isOpen ? 'is-open' : ''}">
-          <div class="enquete-photo-sub-header-wrap" onclick="togglePhotoPageSection(event, '${secId}', '${domKey}')">
-            <button type="button" class="enquete-photo-sub-header" aria-expanded="${isOpen ? 'true' : 'false'}">
-              <span class="enquete-photo-sub-title flex items-center gap-2">${renderStatusGlyph(isDone)}${dotHtml}<span>${title}</span></span>
-            </button>
-            ${rightActionHtml ? `<div class="enquete-photo-sub-action" onclick="event.stopPropagation()">${rightActionHtml}</div>` : ''}
-            <span class="enquete-photo-sub-chev-wrap" aria-hidden="true">${subChev}</span>
-          </div>
-          <div id="enquete-photo-sec-body-${domKey}" class="enquete-smooth-bar ${isOpen ? 'is-open' : ''}">
-            <div class="enquete-smooth-bar-inner">
-              <div class="enquete-photo-sub-content">
-                ${bodyHtml}
-              </div>
-            </div>
-          </div>
-        </div>
-      `;
-    }
-
     const hlBoxesMap = (ext.aiHighlightBoxes && typeof ext.aiHighlightBoxes === 'object') ? ext.aiHighlightBoxes : {};
     const hlBoxesOverlayHtml = Object.keys(hlBoxesMap).map(fieldKey => {
       const b = hlBoxesMap[fieldKey];
@@ -24054,12 +25587,31 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       return `<button type="button" data-hl-field="${escapeEnqueteAttr(fieldKey)}" onclick="focusFieldFromDocHighlight('${key}', '${escapeEnqueteAttr(fieldKey)}')" title="Localiser le champ : ${escapeEnqueteAttr(fieldKey)}" class="enquete-doc-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></button>`;
     }).join('');
 
+    const enqQlCtxId = `enquete-${key}`;
+    if (viewablePreviewUrl && typeof window.registerQuickLookContext === 'function') {
+      const enqQlDocs = (evFiles || []).map((f, fIdx) => {
+        const rawU = f.url || f.dataUrl || '';
+        const isP = f.type === 'application/pdf' || /\.pdf(\?|$)/i.test(f.name || rawU) || /^data:application\/pdf/i.test(rawU);
+        const vU = getEnqueteViewableUrl(rawU, isP ? 'application/pdf' : (f.type || ''));
+        const nm = String(f.name || `Vue ${fIdx + 1}`);
+        const lbl = /(zoom|detail|détail|agrand|crop|focus|zone)/i.test(nm) ? 'Zoom' : (/(entier|entière|full|complet|page|registre)/i.test(nm) ? 'Page entière' : `Vue ${fIdx + 1}`);
+        return { src: vU, title: nm, label: lbl, isPdf: isP };
+      }).filter(d => d.src);
+      window.registerQuickLookContext(enqQlCtxId, {
+        boxes: hlBoxesMap,
+        ext: ext,
+        isPdf: isPdfPreview,
+        openUrl: viewablePreviewUrl,
+        docs: enqQlDocs,
+        activeDocIdx: 0
+      });
+    }
     const docThumbPreviewHtml = viewablePreviewUrl ? `
       <div class="enquete-sec1-doc-col">
-        <div class="enquete-sec1-doc-frame">
+        <div class="enquete-sec1-doc-frame" data-quicklook-src="${escapeEnqueteAttr(viewablePreviewUrl)}" data-quicklook-title="Document source" data-quicklook-ctx="${escapeEnqueteAttr(enqQlCtxId)}"${isPdfPreview ? ' data-quicklook-is-pdf="1"' : ''} title="Appui prolongé pour ouvrir en Coup d'œil HD">
           ${isPdfPreview
             ? `<iframe src="${escapeEnqueteAttr(viewablePreviewUrl)}#page=1&toolbar=0&navpanes=0&scrollbar=0" title="Aperçu du document" class="enquete-sec1-doc-iframe"></iframe>`
-            : `<img src="${escapeEnqueteAttr(viewablePreviewUrl)}" alt="Miniature du document" class="enquete-sec1-doc-img" />`}
+            : `<img src="${escapeEnqueteAttr(viewablePreviewUrl)}" alt="Miniature du document" class="enquete-sec1-doc-img" draggable="false" />`}
           ${hlBoxesOverlayHtml ? `<div class="enquete-doc-hl-layer">${hlBoxesOverlayHtml}</div>` : ''}
           <a href="${escapeEnqueteAttr(viewablePreviewUrl)}" target="_blank" rel="noopener" title="Ouvrir le document en grand" class="enquete-sec1-doc-open-pill">
             <i data-lucide="maximize-2" class="w-3 h-3 stroke-[2.2]"></i>
@@ -24080,7 +25632,7 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
       ${evFiles.length > 0 ? `
       <div class="flex items-center gap-2 flex-wrap">
         ${evFiles.map((f, idx) => {
-          const fUrl = getEnqueteViewableUrl(f.url || '', f.type || '');
+          const fUrl = getEnqueteViewableUrl(f.url || f.dataUrl || '', f.type || '');
           const docSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4 text-[#007AFF] dark:text-[#0A84FF] shrink-0"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
           return `
             <div class="enquete-file-chip">
@@ -34253,4 +35805,1521 @@ window.triggerPaletteWaterDrop = triggerPaletteWaterDrop;
   scrollEl.addEventListener('scroll', () => {
     sheetEl.classList.toggle('is-scrolled', scrollEl.scrollTop > 8);
   }, { passive: true });
+})();
+
+function parseAiHighlightBoxValue(val) {
+  if (Array.isArray(val) && val.length === 4) {
+    const nums = val.map(Number);
+    return nums.every(Number.isFinite) ? nums : null;
+  }
+  if (typeof val === 'string') {
+    const parts = val.trim().match(/-?\d+(?:\.\d+)?/g);
+    if (parts && parts.length === 4) {
+      const nums = parts.map(Number);
+      return nums.every(Number.isFinite) ? nums : null;
+    }
+  }
+  if (val && typeof val === 'object' && val.y1 != null && val.x1 != null && val.y2 != null && val.x2 != null) {
+    const nums = [Number(val.y1), Number(val.x1), Number(val.y2), Number(val.x2)];
+    return nums.every(Number.isFinite) ? nums : null;
+  }
+  return null;
+}
+window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
+
+/* ==========================================================================
+   APPLE HIG iOS 27 / macOS 27 — MODE « COUP D'ŒIL » (QUICK LOOK) HD RETINA & PDF.JS
+   - Rendu Canvas HD Retina pleine résolution pour Images ET PDF multi-pages (0 flou 1× → 6×)
+   - Précision chirurgicale du surlignage monochrome Apple Blue :
+       1) Couche texte vectorielle PDF.js (0.0 px d'erreur sur PDF avec texte)
+       2) Affinage local par projection d'encre sur images & PDF scannés (corrige les décalages IA)
+   - Bouton fermeture X aligné au pixel près sur le bouton de validation de la page d'extraction
+   ========================================================================== */
+(function initAppleDocumentQuickLook() {
+  const _ctxRegistry = new Map();
+  const _pdfDocCache = new Map();
+  const _pdfPageCache = new Map();
+  let _overlay = null;
+  let _topControls = null;
+  let _canvasWrap = null;
+  let _canvas = null;
+  let _ctx2d = null;
+  let _pdfWrap = null;
+  let _pdfFrame = null;
+  let _hlBtn = null;
+  let _pdfOpenBtn = null;
+  let _closeBtn = null;
+  let _fieldPill = null;
+  let _pageNav = null;
+  let _pagePrevBtn = null;
+  let _pageNextBtn = null;
+  let _pageLbl = null;
+  let _closeTimer = null;
+  let _animRaf = null;
+  let _renderRaf = null;
+
+  function _ensurePdfWorker() {
+    if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.js?v=3.11.174';
+      }
+      return true;
+    }
+    return false;
+  }
+
+  function _dataUrlToUint8Array(dataUrl) {
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx < 0) return null;
+    const b64 = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  }
+
+  async function _loadPdfDocument(src) {
+    if (!_ensurePdfWorker() || !src) return null;
+    const key = src.length > 256 ? `${src.length}::${src.slice(0, 96)}::${src.slice(-48)}` : src;
+    if (_pdfDocCache.has(key)) return _pdfDocCache.get(key);
+    const loadPromise = (async () => {
+      try {
+        if (src.startsWith('data:')) {
+          const bytes = _dataUrlToUint8Array(src);
+          if (!bytes) return null;
+          return await window.pdfjsLib.getDocument({ data: bytes }).promise;
+        }
+        try {
+          const res = await fetch(src);
+          if (res.ok) {
+            const buf = await res.arrayBuffer();
+            return await window.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+          }
+        } catch (_) {}
+        return await window.pdfjsLib.getDocument({ url: src }).promise;
+      } catch (err) {
+        _pdfDocCache.delete(key);
+        return null;
+      }
+    })();
+    _pdfDocCache.set(key, loadPromise);
+    return loadPromise;
+  }
+
+  function _normMatchText(s) {
+    return String(s || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[\u2019'`]/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function _fieldValueVariants(fieldKey, rawVal) {
+    const clean = String(rawVal || '').trim();
+    if (!clean) return [];
+    const out = [];
+    const add = (v) => {
+      const n = _normMatchText(v);
+      if (n && !out.includes(n)) out.push(n);
+    };
+    add(clean);
+    if (fieldKey === 'subjectGender') {
+      if (clean === 'M') add('Masculin');
+      else if (clean === 'F') add('Féminin');
+    }
+    const mIso = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (mIso) add(`${mIso[3]}/${mIso[2]}/${mIso[1]}`);
+    const mFr = clean.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (mFr) add(`${mFr[3]}-${mFr[2]}-${mFr[1]}`);
+    return out;
+  }
+
+  // Extraction vectorielle exacte (0.0 px) des boîtes depuis la couche texte native d'une page PDF
+  async function _extractPdfTextBoxes(page, ext, aiBoxMap) {
+    if (!page || !ext || typeof ext !== 'object') return null;
+    try {
+      const tc = await page.getTextContent();
+      const items = (tc && Array.isArray(tc.items)) ? tc.items : [];
+      if (!items.length) return null;
+      const vp = page.getViewport({ scale: 1 });
+      const pw = vp.width || 1;
+      const ph = vp.height || 1;
+
+      const runs = [];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const str = String(it.str || '');
+        if (!str.trim()) continue;
+        const tr = it.transform || [1, 0, 0, 1, 0, 0];
+        const tx = tr[4];
+        const ty = tr[5];
+        const fontH = Math.max(4, Math.hypot(tr[2], tr[3]) || Math.abs(it.height) || 10);
+        const itemW = Math.max(2, Math.abs(it.width) || (str.length * fontH * 0.52));
+        const x1 = Math.max(0, Math.min(1000, (tx / pw) * 1000));
+        const x2 = Math.max(x1 + 1, Math.min(1000, ((tx + itemW) / pw) * 1000));
+        const y1 = Math.max(0, Math.min(1000, ((ph - (ty + fontH * 0.94)) / ph) * 1000));
+        const y2 = Math.max(y1 + 2, Math.min(1000, ((ph - (ty - fontH * 0.24)) / ph) * 1000));
+        runs.push({ str, norm: _normMatchText(str), x1, x2, y1, y2, yc: (y1 + y2) / 2, h: y2 - y1 });
+      }
+      if (!runs.length) return null;
+
+      // Regrouper les segments de la même ligne horizontale
+      runs.sort((a, b) => (Math.abs(a.yc - b.yc) > Math.max(a.h, b.h) * 0.55) ? (a.yc - b.yc) : (a.x1 - b.x1));
+      const lines = [];
+      for (let i = 0; i < runs.length; i++) {
+        const r = runs[i];
+        const last = lines[lines.length - 1];
+        if (last && Math.abs(last.yc - r.yc) <= Math.max(last.h, r.h) * 0.58) {
+          last.parts.push(r);
+          last.yc = (last.yc * (last.parts.length - 1) + r.yc) / last.parts.length;
+          last.h = Math.max(last.h, r.h);
+        } else {
+          lines.push({ parts: [r], yc: r.yc, h: r.h });
+        }
+      }
+      lines.forEach((ln) => {
+        ln.parts.sort((a, b) => a.x1 - b.x1);
+        let full = '';
+        const spans = [];
+        ln.parts.forEach((p, idx) => {
+          if (idx > 0 && full.length > 0 && !full.endsWith(' ')) {
+            const gap = p.x1 - ln.parts[idx - 1].x2;
+            if (gap > Math.max(1.2, p.h * 0.16)) full += ' ';
+          }
+          const start = full.length;
+          full += p.norm;
+          spans.push({ start, end: full.length, x1: p.x1, x2: p.x2, y1: p.y1, y2: p.y2 });
+        });
+        ln.text = full;
+        ln.spans = spans;
+      });
+
+      const skipKeys = new Set([
+        'transcription', 'gpsVerdict', 'aiHighlightBoxes', 'aiActInventory', 'aiUncertainFields',
+        'autresPersonnesFAN', 'actContinuation', 'fatherAliveChoice', 'motherAliveChoice',
+        'brideFatherAliveChoice', 'brideMotherAliveChoice'
+      ]);
+      const isBoundaryChar = (ch) => !ch || /[\s()[\]{},.;:/\-–—'"°]/.test(ch);
+      const matched = {};
+
+      const candidateKeys = new Set([...Object.keys(ext), ...Object.keys(aiBoxMap || {})]);
+      candidateKeys.forEach((k) => {
+        if (skipKeys.has(k)) return;
+        const raw = ext[k];
+        if (raw == null || typeof raw === 'object') return;
+        const variants = _fieldValueVariants(k, raw);
+        if (!variants.length) return;
+        const aiBox = (aiBoxMap && Array.isArray(aiBoxMap[k]) && aiBoxMap[k].length === 4) ? aiBoxMap[k].map(Number) : null;
+        const isShortAmbiguous = variants[0].length <= 2 && k !== 'actNumber' && !aiBox;
+        if (isShortAmbiguous) return;
+
+        const hits = [];
+        for (let vIdx = 0; vIdx < variants.length; vIdx++) {
+          const needle = variants[vIdx];
+          if (!needle) continue;
+          for (let li = 0; li < lines.length; li++) {
+            const ln = lines[li];
+            let pos = ln.text.indexOf(needle);
+            while (pos !== -1) {
+              const endPos = pos + needle.length;
+              const leftOk = isBoundaryChar(ln.text[pos - 1]);
+              const rightOk = isBoundaryChar(ln.text[endPos]);
+              if (leftOk && rightOk) {
+                let bx1 = 1000, bx2 = 0, by1 = 1000, by2 = 0;
+                for (let si = 0; si < ln.spans.length; si++) {
+                  const sp = ln.spans[si];
+                  if (sp.end <= pos || sp.start >= endPos) continue;
+                  const len = Math.max(1, sp.end - sp.start);
+                  const f0 = Math.max(0, (pos - sp.start) / len);
+                  const f1 = Math.min(1, (endPos - sp.start) / len);
+                  const sx1 = sp.x1 + (sp.x2 - sp.x1) * f0;
+                  const sx2 = sp.x1 + (sp.x2 - sp.x1) * f1;
+                  bx1 = Math.min(bx1, sx1);
+                  bx2 = Math.max(bx2, sx2);
+                  by1 = Math.min(by1, sp.y1);
+                  by2 = Math.max(by2, sp.y2);
+                }
+                if (bx2 > bx1 + 1 && by2 > by1 + 1) {
+                  let dist = 0;
+                  if (aiBox) {
+                    const acx = (aiBox[1] + aiBox[3]) / 2;
+                    const acy = (aiBox[0] + aiBox[2]) / 2;
+                    const bcx = (bx1 + bx2) / 2;
+                    const bcy = (by1 + by2) / 2;
+                    dist = Math.hypot(bcx - acx, (bcy - acy) * 1.4);
+                  }
+                  hits.push({ box: [Math.max(0, by1 - 1.5), Math.max(0, bx1 - 2), Math.min(1000, by2 + 1.5), Math.min(1000, bx2 + 2)], dist, lineY: by1 });
+                }
+              }
+              pos = ln.text.indexOf(needle, pos + 1);
+            }
+          }
+          if (hits.length > 0) break;
+        }
+        if (hits.length > 0) {
+          hits.sort((a, b) => aiBox ? (a.dist - b.dist) : (a.lineY - b.lineY));
+          // Si une boîte IA existe déjà dans le scan et que le texte PDF est un pied de page éloigné (> 190), garder la boîte IA
+          if (!aiBox || hits[0].dist <= 190 || k === 'cote') {
+            matched[k] = hits[0].box;
+          }
+        }
+      });
+
+      return Object.keys(matched).length > 0 ? matched : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Affinage local par projection d'encre sur images et PDF scannés propres (corrige décalages verticaux & fins coupées)
+  function _refineBoxesToInk(sourceEl, boxes) {
+    if (!sourceEl || !Array.isArray(boxes) || !boxes.length) return boxes;
+    const natW = sourceEl.naturalWidth || sourceEl.width || 0;
+    const natH = sourceEl.naturalHeight || sourceEl.height || 0;
+    if (natW < 80 || natH < 80) return boxes;
+
+    try {
+      const workMax = 1400;
+      const ratio = Math.min(1, workMax / Math.max(natW, natH));
+      const w = Math.max(1, Math.round(natW * ratio));
+      const h = Math.max(1, Math.round(natH * ratio));
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const ctx = off.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return boxes;
+      ctx.drawImage(sourceEl, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h).data;
+
+      const lumAt = (px, py) => {
+        const idx = (py * w + px) * 4;
+        return 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
+      };
+
+      return boxes.map((b) => {
+        const bx1 = Math.max(0, Math.min(w - 1, Math.round((b.x1 / 1000) * w)));
+        const bx2 = Math.max(bx1 + 2, Math.min(w - 1, Math.round((b.x2 / 1000) * w)));
+        const by1 = Math.max(0, Math.min(h - 1, Math.round((b.y1 / 1000) * h)));
+        const by2 = Math.max(by1 + 2, Math.min(h - 1, Math.round((b.y2 / 1000) * h)));
+        const bh = by2 - by1;
+        const bw = bx2 - bx1;
+        if (bh < 5 || bw < 4 || bh > h * 0.12) return b;
+
+        // Zone d'analyse élargie (un peu plus bas car Gemini décale souvent légèrement vers le haut)
+        const sy1 = Math.max(0, by1 - Math.max(6, Math.round(bh * 0.65)));
+        const sy2 = Math.min(h - 1, by2 + Math.max(10, Math.round(bh * 1.15)));
+        const sx1 = Math.max(0, bx1 - Math.max(4, Math.round(bh * 0.45)));
+        const sx2 = Math.min(w - 1, bx2 + Math.max(12, Math.round(bh * 2.2)));
+
+        // Estimer la luminance du papier local (85e percentile)
+        const samples = [];
+        for (let y = sy1; y <= sy2; y += 2) {
+          for (let x = sx1; x <= sx2; x += 3) samples.push(lumAt(x, y));
+        }
+        if (samples.length < 16) return b;
+        samples.sort((a, c) => a - c);
+        const paperLum = samples[Math.floor(samples.length * 0.85)];
+        // Garde-fou : ne pas modifier les parchemins sombres / bruités
+        if (paperLum < 168) return b;
+        const inkThresh = paperLum - 40;
+
+        // 1. Profil vertical d'encre sur la largeur initiale [bx1..bx2] (ignorer les filets horizontaux pleine largeur)
+        const rowInk = new Int32Array(sy2 - sy1 + 1);
+        const checkX1 = Math.max(0, bx1);
+        const checkX2 = Math.min(w - 1, bx2);
+        const spanW = Math.max(1, checkX2 - checkX1 + 1);
+        for (let y = sy1; y <= sy2; y++) {
+          let cnt = 0;
+          for (let x = checkX1; x <= checkX2; x++) {
+            if (lumAt(x, y) < inkThresh) cnt++;
+          }
+          // Ignorer les lignes de tableau (bordure horizontale continue > 92% de la largeur)
+          if (spanW > 14 && cnt > spanW * 0.92) cnt = 0;
+          rowInk[y - sy1] = cnt;
+        }
+
+        // Trouver les bandes verticales continues d'encre
+        const bands = [];
+        let curStart = -1;
+        let gapCnt = 0;
+        for (let i = 0; i < rowInk.length; i++) {
+          if (rowInk[i] > 0) {
+            if (curStart < 0) curStart = i;
+            gapCnt = 0;
+          } else if (curStart >= 0) {
+            gapCnt++;
+            if (gapCnt > 2) {
+              const bEnd = i - gapCnt;
+              if (bEnd - curStart + 1 >= 4) bands.push([sy1 + curStart, sy1 + bEnd]);
+              curStart = -1;
+              gapCnt = 0;
+            }
+          }
+        }
+        if (curStart >= 0) {
+          const bEnd = rowInk.length - 1 - gapCnt;
+          if (bEnd - curStart + 1 >= 4) bands.push([sy1 + curStart, sy1 + bEnd]);
+        }
+        if (!bands.length) return b;
+
+        const aiCenterY = (by1 + by2) / 2;
+        let bestBand = null;
+        let bestScore = Infinity;
+        for (let i = 0; i < bands.length; i++) {
+          const [ty1, ty2] = bands[i];
+          const tH = ty2 - ty1 + 1;
+          // Anti-gonflement strict (registres manuscrits où les boucles cursives relient 2 lignes)
+          if (tH > bh * 1.24 || tH < Math.max(4, bh * 0.42)) continue;
+          const overlap = Math.max(0, Math.min(by2 + 3, ty2) - Math.max(by1 - 2, ty1));
+          const dist = Math.abs((ty1 + ty2) / 2 - aiCenterY);
+          const score = dist - overlap * 0.45;
+          if (score < bestScore && dist <= Math.max(10, bh * 0.72)) {
+            bestScore = score;
+            bestBand = [ty1, ty2];
+          }
+        }
+        if (!bestBand) return b;
+
+        const ny1Px = Math.max(0, bestBand[0] - 2);
+        const ny2Px = Math.min(h - 1, bestBand[1] + 2);
+        if ((ny2Px - ny1Px) > bh * 1.28) return b;
+        const lineH = Math.max(6, bestBand[1] - bestBand[0] + 1);
+
+        // 2. Affinage horizontal borné (prolonge une fin de mot coupée sans avaler la colonne voisine)
+        const colHasInk = (x) => {
+          for (let y = bestBand[0]; y <= bestBand[1]; y++) {
+            if (lumAt(x, y) < inkThresh) return true;
+          }
+          return false;
+        };
+
+        let nx1Px = bx1;
+        let nx2Px = bx2;
+        const maxLeftExpand = Math.max(6, Math.round(bw * 0.14));
+        const maxRightExpand = Math.max(12, Math.round(bw * 0.28));
+        const limLeft = Math.max(sx1, bx1 - maxLeftExpand);
+        const limRight = Math.min(sx2, bx2 + maxRightExpand);
+
+        let trimL = bx1;
+        while (trimL < bx2 - 2 && !colHasInk(trimL)) trimL++;
+        if (trimL < bx2 - 2) nx1Px = trimL;
+        const maxLeftGap = Math.max(2, Math.round(lineH * 0.24));
+        if (colHasInk(Math.max(0, nx1Px - 1))) {
+          let gap = 0;
+          for (let x = nx1Px - 1; x >= limLeft; x--) {
+            if (colHasInk(x)) { nx1Px = x; gap = 0; }
+            else { gap++; if (gap > maxLeftGap) break; }
+          }
+        }
+
+        let trimR = bx2;
+        while (trimR > nx1Px + 2 && !colHasInk(trimR)) trimR--;
+        const maxWordGap = Math.max(2, Math.round(lineH * 0.32));
+        if (trimR >= bx2 - maxWordGap) {
+          let gap = 0;
+          let extR = Math.max(trimR, bx2);
+          for (let x = bx2 + 1; x <= limRight; x++) {
+            if (colHasInk(x)) {
+              extR = x;
+              gap = 0;
+            } else {
+              gap++;
+              if (gap > maxWordGap) break;
+            }
+          }
+          nx2Px = extR;
+        } else if (trimR > nx1Px + 2) {
+          nx2Px = trimR;
+        }
+
+        const padX = 2.5;
+        return {
+          key: b.key,
+          y1: Math.max(0, (ny1Px / h) * 1000),
+          x1: Math.max(0, ((nx1Px - padX) / w) * 1000),
+          y2: Math.min(1000, (ny2Px / h) * 1000),
+          x2: Math.min(1000, ((nx2Px + padX) / w) * 1000)
+        };
+      });
+    } catch (_) {
+      return boxes;
+    }
+  }
+
+  // Hydratation HD des aperçus PDF (page 1 via PDF.js + boîtes de surlignage vectorielles)
+  async function hydrateDocumentPreviews(rootEl) {
+    const scope = rootEl || document;
+    const canvases = scope.querySelectorAll('canvas[data-pdf-preview-src]');
+    if (!canvases.length) return;
+    if (!_ensurePdfWorker()) {
+      // Fallback propre iframe si pdfjsLib n'est pas encore chargé
+      canvases.forEach((cv) => {
+        const src = cv.getAttribute('data-pdf-preview-src');
+        const stage = cv.closest('[data-pdf-preview-stage]');
+        if (stage && src) {
+          stage.innerHTML = `<iframe src="${src}#page=1&toolbar=0&navpanes=0&scrollbar=0&view=FitH" class="batch-verify-pdf-iframe" title="Aperçu PDF"></iframe>`;
+        }
+      });
+      return;
+    }
+    for (let i = 0; i < canvases.length; i++) {
+      const cv = canvases[i];
+      const src = cv.getAttribute('data-pdf-preview-src');
+      const ctxId = cv.getAttribute('data-pdf-preview-ctx') || '';
+      if (!src) continue;
+      const pdfDoc = await _loadPdfDocument(src);
+      if (!pdfDoc || !document.body.contains(cv)) continue;
+      try {
+        const page = await pdfDoc.getPage(1);
+        const vp1 = page.getViewport({ scale: 1 });
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const targetH = 224 * dpr;
+        const scale = Math.max(1.2, Math.min(2.6, targetH / Math.max(1, vp1.height)));
+        const vp = page.getViewport({ scale });
+        cv.width = Math.max(1, Math.round(vp.width));
+        cv.height = Math.max(1, Math.round(vp.height));
+        const c2d = cv.getContext('2d', { alpha: false });
+        c2d.fillStyle = '#FFFFFF';
+        c2d.fillRect(0, 0, cv.width, cv.height);
+        await page.render({ canvasContext: c2d, viewport: vp }).promise;
+
+        // Si le PDF contient une couche texte, affiner instantanément les boîtes de l'aperçu (0.0 px)
+        const ctxPayload = ctxId && _ctxRegistry.has(ctxId) ? _ctxRegistry.get(ctxId) : null;
+        if (ctxPayload && ctxPayload.ext) {
+          const textBoxes = await _extractPdfTextBoxes(page, ctxPayload.ext, ctxPayload.boxes || {});
+          if (textBoxes && Object.keys(textBoxes).length > 0) {
+            const merged = Object.assign({}, ctxPayload.boxes || {}, textBoxes);
+            ctxPayload.boxes = merged;
+            const stage = cv.closest('[data-pdf-preview-stage]');
+            const layer = stage ? stage.querySelector('.batch-verify-hl-layer') : null;
+            if (layer) {
+              layer.innerHTML = Object.keys(merged).map((fk) => {
+                const b = merged[fk];
+                if (!Array.isArray(b) || b.length !== 4) return '';
+                const top = Math.max(0, Math.min(100, b[0] / 10));
+                const left = Math.max(0, Math.min(100, b[1] / 10));
+                const height = Math.max(1.2, Math.min(100 - top, (b[2] - b[0]) / 10));
+                const width = Math.max(1.5, Math.min(100 - left, (b[3] - b[1]) / 10));
+                return `<span class="batch-verify-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+              }).join('');
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  const FIELD_LABELS = {
+    supportType: 'Support',
+    cote: 'Cote',
+    actDate: "Date de l'acte",
+    actDateRepublican: 'Date républicaine',
+    folioOrView: 'Folio / Vue',
+    actNumber: "N° d'acte",
+    subjectLastName: 'Nom',
+    subjectFirstName: 'Prénoms',
+    subjectGender: 'Sexe',
+    date: 'Date',
+    eventTime: 'Heure',
+    place: 'Commune',
+    communeModern: 'Commune actuelle',
+    communePostalCode: 'Code postal',
+    communeInseeCode: 'Code INSEE',
+    communeArrondissement: 'Département',
+    exactAddress: 'Adresse',
+    deceasedAge: 'Âge au décès',
+    deceasedBirthDate: 'Date naissance',
+    deceasedBirthPlace: 'Lieu naissance',
+    deceasedOccupation: 'Profession',
+    deceasedResidence: 'Domicile',
+    deceasedMaritalStatus: 'État matrimonial',
+    deceasedSpouseName: 'Conjoint',
+    groomLastName: 'Époux — Nom',
+    groomFirstName: 'Époux — Prénoms',
+    groomBirthDate: 'Époux — Naissance',
+    groomAge: 'Époux — Âge',
+    groomBirthPlace: 'Époux — Lieu naiss.',
+    groomOccupation: 'Époux — Profession',
+    groomResidence: 'Époux — Domicile',
+    brideLastName: 'Épouse — Nom',
+    brideFirstName: 'Épouse — Prénoms',
+    brideBirthDate: 'Épouse — Naissance',
+    brideAge: 'Épouse — Âge',
+    brideBirthPlace: 'Épouse — Lieu naiss.',
+    brideOccupation: 'Épouse — Profession',
+    brideResidence: 'Épouse — Domicile',
+    fatherLastName: 'Père — Nom',
+    fatherFirstName: 'Père — Prénoms',
+    fatherAge: 'Père — Âge',
+    fatherBirthDate: 'Père — Naissance',
+    fatherOccupation: 'Père — Profession',
+    fatherResidence: 'Père — Domicile',
+    motherLastName: 'Mère — Nom',
+    motherFirstName: 'Mère — Prénoms',
+    motherAge: 'Mère — Âge',
+    motherBirthDate: 'Mère — Naissance',
+    motherOccupation: 'Mère — Profession',
+    motherResidence: 'Mère — Domicile',
+    brideFatherLastName: 'Père épouse — Nom',
+    brideFatherFirstName: 'Père épouse — Prénoms',
+    brideMotherLastName: 'Mère épouse — Nom',
+    brideMotherFirstName: 'Mère épouse — Prénoms',
+    declarantLastName: 'Déclarant — Nom',
+    declarantFirstName: 'Déclarant — Prénoms',
+    declarantAge: 'Déclarant — Âge',
+    declarantOccupation: 'Déclarant — Profession',
+    declarantResidence: 'Déclarant — Domicile',
+    declarantRelation: 'Déclarant — Lien',
+    officiantName: 'Officier / Curé',
+    godfatherLastName: 'Parrain — Nom',
+    godfatherFirstName: 'Parrain — Prénoms',
+    godmotherLastName: 'Marraine — Nom',
+    godmotherFirstName: 'Marraine — Prénoms',
+    witness1Name: 'Témoin 1 — Nom',
+    witness1FirstName: 'Témoin 1 — Prénoms',
+    witness2Name: 'Témoin 2 — Nom',
+    witness2FirstName: 'Témoin 2 — Prénoms',
+    witness3Name: 'Témoin 3 — Nom',
+    witness3FirstName: 'Témoin 3 — Prénoms',
+    witness4Name: 'Témoin 4 — Nom',
+    witness4FirstName: 'Témoin 4 — Prénoms',
+    marginalMarriageDate: 'Mention mariage — Date',
+    marginalMarriagePlace: 'Mention mariage — Lieu',
+    marginalMarriageSpouse: 'Mention mariage — Conjoint',
+    marginalDeathDate: 'Mention décès — Date',
+    marginalDeathPlace: 'Mention décès — Lieu',
+    marginalPacsDate: 'Mention PACS — Date',
+    marginalDivorceDate: 'Mention divorce — Date',
+    marginalOther: 'Mention marginale'
+  };
+
+  function _getFieldLabel(key) {
+    if (FIELD_LABELS[key]) return FIELD_LABELS[key];
+    return String(key || '').replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).trim();
+  }
+
+  function registerQuickLookContext(ctxId, payload) {
+    if (!ctxId) return;
+    _ctxRegistry.set(String(ctxId), payload || {});
+  }
+
+  const ql = {
+    open: false,
+    docs: [],
+    activeDocIdx: 0,
+    isPdfIframeFallback: false,
+    isPdfDoc: false,
+    pdfSrc: '',
+    pdfDoc: null,
+    pdfPageNum: 1,
+    pdfPageCount: 1,
+    rawBoxMap: {},
+    openedAt: 0,
+    sourceEl: null,
+    sourceReady: false,
+    boxes: [],
+    ext: null,
+    showHighlights: true,
+    activeField: null,
+    vw: 0,
+    vh: 0,
+    dpr: 1,
+    baseW: 1,
+    baseH: 1,
+    drawX: 0,
+    drawY: 0,
+    drawW: 1,
+    drawH: 1,
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    minScale: 1,
+    maxScale: 6,
+    isPanning: false,
+    isPinching: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    startTx: 0,
+    startTy: 0,
+    pinchStartDist: 0,
+    pinchStartScale: 1,
+    pinchAnchorX: 0,
+    pinchAnchorY: 0,
+    pinchStartTx: 0,
+    pinchStartTy: 0,
+    lastTapAt: 0,
+    lastTapX: 0,
+    lastTapY: 0
+  };
+
+  function _stopAnim() {
+    if (_animRaf) { cancelAnimationFrame(_animRaf); _animRaf = null; }
+  }
+
+  // Aligne au pixel près le bouton X de Coup d'œil sur le bouton de validation de la page d'extraction
+  function _alignControlsToAnchor() {
+    if (!_topControls) return;
+    const candidates = [
+      document.getElementById('batch-import-commit-btn'),
+      document.getElementById('batch-header-close-btn'),
+      document.querySelector('#batch-import-modal-overlay .batch-header-right-slot'),
+      document.getElementById('enquete-save-toolbar-btn')
+    ];
+    let anchorRect = null;
+    for (let i = 0; i < candidates.length; i++) {
+      const el = candidates[i];
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width >= 28 && r.height >= 28 && r.top >= -4 && r.right > 0 && r.left < window.innerWidth) {
+        anchorRect = r;
+        break;
+      }
+    }
+    if (anchorRect) {
+      const rightOffset = Math.max(8, Math.round(window.innerWidth - anchorRect.right));
+      const topOffset = Math.max(4, Math.round(anchorRect.top));
+      const btnSize = Math.round(Math.max(36, Math.min(48, anchorRect.height)));
+      _topControls.style.top = `${topOffset}px`;
+      _topControls.style.right = `${rightOffset}px`;
+      [_closeBtn, _hlBtn, _pdfOpenBtn].forEach((b) => {
+        if (!b) return;
+        b.style.width = `${btnSize}px`;
+        b.style.height = `${btnSize}px`;
+      });
+    } else {
+      _topControls.style.top = '';
+      _topControls.style.right = '';
+      [_closeBtn, _hlBtn, _pdfOpenBtn].forEach((b) => {
+        if (!b) return;
+        b.style.width = '';
+        b.style.height = '';
+      });
+    }
+  }
+
+  function _syncCanvasSize() {
+    if (!_canvas) return;
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    ql.vw = vw;
+    ql.vh = vh;
+    ql.dpr = dpr;
+    const targetW = Math.max(1, Math.round(vw * dpr));
+    const targetH = Math.max(1, Math.round(vh * dpr));
+    if (_canvas.width !== targetW || _canvas.height !== targetH) {
+      _canvas.width = targetW;
+      _canvas.height = targetH;
+    }
+    const natW = ql.sourceEl ? (ql.sourceEl.naturalWidth || ql.sourceEl.width || 0) : 0;
+    const natH = ql.sourceEl ? (ql.sourceEl.naturalHeight || ql.sourceEl.height || 0) : 0;
+    if (ql.sourceReady && natW > 0 && natH > 0) {
+      const isDesktop = document.documentElement.classList.contains('platform-desktop');
+      const padX = isDesktop ? 32 : 12;
+      const padY = isDesktop ? 32 : 24;
+      const availW = Math.max(120, vw - padX * 2);
+      const availH = Math.max(120, vh - padY * 2);
+      const fit = Math.min(availW / natW, availH / natH);
+      ql.baseW = natW * fit;
+      ql.baseH = natH * fit;
+    }
+  }
+
+  function _clampTranslate(tx, ty, scale) {
+    if (scale <= 1.001) return { tx: 0, ty: 0 };
+    const w = ql.baseW * scale;
+    const h = ql.baseH * scale;
+    const maxX = Math.max(0, (w - ql.vw + 48) / 2);
+    const maxY = Math.max(0, (h - ql.vh + 48) / 2);
+    return {
+      tx: Math.max(-maxX, Math.min(maxX, tx)),
+      ty: Math.max(-maxY, Math.min(maxY, ty))
+    };
+  }
+
+  function _roundRectPath(ctx, x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  function _renderCanvasNow() {
+    _renderRaf = null;
+    if (!_ctx2d || !_canvas || ql.isPdfIframeFallback) return;
+    _syncCanvasSize();
+    const ctx = _ctx2d;
+    ctx.setTransform(ql.dpr, 0, 0, ql.dpr, 0, 0);
+    ctx.clearRect(0, 0, ql.vw, ql.vh);
+    if (!ql.sourceReady || !ql.sourceEl) return;
+
+    const drawW = ql.baseW * ql.scale;
+    const drawH = ql.baseH * ql.scale;
+    const drawX = (ql.vw - drawW) / 2 + ql.tx;
+    const drawY = (ql.vh - drawH) / 2 + ql.ty;
+    ql.drawX = drawX;
+    ql.drawY = drawY;
+    ql.drawW = drawW;
+    ql.drawH = drawH;
+
+    const rad = ql.scale > 1.15 ? Math.max(6, 22 - (ql.scale - 1) * 16) : 22;
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
+    ctx.shadowBlur = 42;
+    ctx.shadowOffsetY = 14;
+    _roundRectPath(ctx, drawX, drawY, drawW, drawH, rad);
+    ctx.fillStyle = ql.isPdfDoc ? '#FFFFFF' : 'rgba(255, 255, 255, 0.04)';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    _roundRectPath(ctx, drawX, drawY, drawW, drawH, rad);
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(ql.sourceEl, drawX, drawY, drawW, drawH);
+
+    // Calque de surlignage vectoriel monochrome Apple Blue (#0088FF / #0091FF)
+    if (ql.showHighlights && ql.boxes.length > 0) {
+      const isDark = document.documentElement.classList.contains('dark');
+      const rgb = isDark ? '0, 145, 255' : '0, 136, 255';
+      for (let i = 0; i < ql.boxes.length; i++) {
+        const b = ql.boxes[i];
+        const bx = drawX + (b.x1 / 1000) * drawW;
+        const by = drawY + (b.y1 / 1000) * drawH;
+        const bw = ((b.x2 - b.x1) / 1000) * drawW;
+        const bh = ((b.y2 - b.y1) / 1000) * drawH;
+        const isActive = ql.activeField === b.key;
+        const br = Math.min(5, Math.max(2.5, bh * 0.22));
+        _roundRectPath(ctx, bx, by, bw, bh, br);
+        ctx.fillStyle = isActive ? `rgba(${rgb}, 0.30)` : `rgba(${rgb}, 0.16)`;
+        ctx.fill();
+        ctx.lineWidth = isActive ? 2.2 : 1.35;
+        ctx.strokeStyle = isActive ? `rgba(${rgb}, 0.96)` : `rgba(${rgb}, 0.80)`;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    if (_overlay) _overlay.classList.toggle('is-zoomed', ql.scale > 1.03);
+  }
+
+  function _scheduleRender() {
+    if (_renderRaf) return;
+    _renderRaf = requestAnimationFrame(_renderCanvasNow);
+  }
+
+  function _animateTo(targetScale, targetTx, targetTy, duration = 260) {
+    _stopAnim();
+    const s0 = ql.scale, x0 = ql.tx, y0 = ql.ty;
+    const tStart = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - tStart) / duration);
+      const ease = 1 - Math.pow(1 - p, 3);
+      ql.scale = s0 + (targetScale - s0) * ease;
+      ql.tx = x0 + (targetTx - x0) * ease;
+      ql.ty = y0 + (targetTy - y0) * ease;
+      _renderCanvasNow();
+      if (p < 1 && ql.open) {
+        _animRaf = requestAnimationFrame(step);
+      } else {
+        _animRaf = null;
+      }
+    };
+    _animRaf = requestAnimationFrame(step);
+  }
+
+  function _zoomAtPoint(newScale, clientX, clientY, animate = false) {
+    const clampedScale = Math.max(ql.minScale, Math.min(ql.maxScale, newScale));
+    if (clampedScale <= 1.02) {
+      if (animate) _animateTo(1, 0, 0);
+      else { ql.scale = 1; ql.tx = 0; ql.ty = 0; _scheduleRender(); }
+      return;
+    }
+    const dx = clientX - ql.vw / 2;
+    const dy = clientY - ql.vh / 2;
+    const ratio = clampedScale / ql.scale;
+    const nextTx = dx - (dx - ql.tx) * ratio;
+    const nextTy = dy - (dy - ql.ty) * ratio;
+    const clamped = _clampTranslate(nextTx, nextTy, clampedScale);
+    if (animate) {
+      _animateTo(clampedScale, clamped.tx, clamped.ty);
+    } else {
+      ql.scale = clampedScale;
+      ql.tx = clamped.tx;
+      ql.ty = clamped.ty;
+      _scheduleRender();
+    }
+  }
+
+  function _isOutsideDocument(clientX, clientY) {
+    if (ql.isPdfIframeFallback) {
+      if (!_pdfWrap) return true;
+      const r = _pdfWrap.getBoundingClientRect();
+      return clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom;
+    }
+    if (!ql.sourceReady) return true;
+    const pad = 2;
+    return clientX < ql.drawX - pad || clientX > ql.drawX + ql.drawW + pad || clientY < ql.drawY - pad || clientY > ql.drawY + ql.drawH + pad;
+  }
+
+  function _hitTestHighlight(clientX, clientY) {
+    if (!ql.showHighlights || !ql.boxes.length || !ql.sourceReady) return null;
+    const nx = ((clientX - ql.drawX) / ql.drawW) * 1000;
+    const ny = ((clientY - ql.drawY) / ql.drawH) * 1000;
+    let best = null;
+    let bestArea = Infinity;
+    for (let i = 0; i < ql.boxes.length; i++) {
+      const b = ql.boxes[i];
+      if (nx >= b.x1 - 8 && nx <= b.x2 + 8 && ny >= b.y1 - 8 && ny <= b.y2 + 8) {
+        const area = (b.x2 - b.x1) * (b.y2 - b.y1);
+        if (area < bestArea) {
+          bestArea = area;
+          best = b;
+        }
+      }
+    }
+    return best;
+  }
+
+  function _updateFieldPill() {
+    if (!_fieldPill) return;
+    if (!ql.activeField || !ql.showHighlights) {
+      _fieldPill.classList.remove('is-visible');
+      return;
+    }
+    const label = _getFieldLabel(ql.activeField);
+    const rawVal = ql.ext && ql.ext[ql.activeField] != null ? String(ql.ext[ql.activeField]).trim() : '';
+    const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+    _fieldPill.innerHTML = `
+      <span class="apple-ql-field-pill-dot"></span>
+      <span class="apple-ql-field-pill-lbl">${esc(label)}</span>
+      ${rawVal ? `<span class="apple-ql-field-pill-val">${esc(rawVal)}</span>` : ''}
+    `;
+    _fieldPill.classList.add('is-visible');
+  }
+
+  function _syncControls() {
+    if (_hlBtn) {
+      const hasBoxes = !ql.isPdfIframeFallback && ql.boxes.length > 0;
+      _hlBtn.classList.toggle('hidden', !hasBoxes);
+      _hlBtn.classList.toggle('is-active', hasBoxes && ql.showHighlights);
+      _hlBtn.setAttribute('aria-pressed', ql.showHighlights ? 'true' : 'false');
+    }
+    if (_pdfOpenBtn) {
+      _pdfOpenBtn.classList.toggle('hidden', !ql.isPdfIframeFallback);
+    }
+    const hasMultiPages = ql.isPdfDoc && !ql.isPdfIframeFallback && ql.pdfPageCount > 1;
+    const hasMultiDocs = Array.isArray(ql.docs) && ql.docs.length > 1;
+    const showNav = hasMultiPages || hasMultiDocs;
+    if (_pageNav) {
+      _pageNav.classList.toggle('hidden', !showNav);
+      const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+      const docsHtml = hasMultiDocs ? ql.docs.map((d, di) => `
+        <button type="button" data-ql-doc-idx="${di}" class="apple-ql-doc-tab ${di === ql.activeDocIdx ? 'is-active' : ''}" title="${esc(d.title || d.label)}">${esc(d.label || `Vue ${di + 1}`)}</button>
+      `).join('') : '';
+      const pagesHtml = hasMultiPages ? `
+        <button type="button" id="apple-ql-page-prev" class="apple-ql-page-btn" ${ql.pdfPageNum <= 1 ? 'disabled' : ''} aria-label="Page précédente">
+          <i data-lucide="chevron-left"></i>
+        </button>
+        <span id="apple-ql-page-lbl" class="apple-ql-page-lbl">${ql.pdfPageNum} / ${ql.pdfPageCount}</span>
+        <button type="button" id="apple-ql-page-next" class="apple-ql-page-btn" ${ql.pdfPageNum >= ql.pdfPageCount ? 'disabled' : ''} aria-label="Page suivante">
+          <i data-lucide="chevron-right"></i>
+        </button>
+      ` : '';
+      _pageNav.innerHTML = `${docsHtml}${hasMultiDocs && hasMultiPages ? '<span class="apple-ql-nav-sep" aria-hidden="true"></span>' : ''}${pagesHtml}`;
+      if (hasMultiPages && window.lucide) { try { lucide.createIcons({ root: _pageNav }); } catch (_) {} }
+      const pPrev = _pageNav.querySelector('#apple-ql-page-prev');
+      const pNext = _pageNav.querySelector('#apple-ql-page-next');
+      if (pPrev) pPrev.addEventListener('click', (e) => { e.stopPropagation(); if (ql.pdfPageNum > 1) _renderPdfPageToQuickLook(ql.pdfPageNum - 1); });
+      if (pNext) pNext.addEventListener('click', (e) => { e.stopPropagation(); if (ql.pdfPageNum < ql.pdfPageCount) _renderPdfPageToQuickLook(ql.pdfPageNum + 1); });
+      _pageNav.querySelectorAll('[data-ql-doc-idx]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const nextIdx = Number(btn.getAttribute('data-ql-doc-idx'));
+          if (Number.isFinite(nextIdx) && nextIdx !== ql.activeDocIdx) {
+            _switchQuickLookDoc(nextIdx);
+          }
+        });
+      });
+    }
+    if (_overlay) _overlay.classList.toggle('has-page-nav', showNav);
+  }
+
+  function _switchQuickLookDoc(docIdx) {
+    if (!ql.open || !Array.isArray(ql.docs) || !ql.docs[docIdx]) return;
+    const d = ql.docs[docIdx];
+    ql.activeDocIdx = docIdx;
+    ql.isPdfDoc = !!d.isPdf;
+    ql.isPdfIframeFallback = false;
+    ql.pdfSrc = d.src;
+    ql.pdfDoc = null;
+    ql.pdfPageNum = 1;
+    ql.pdfPageCount = 1;
+    ql.scale = 1;
+    ql.tx = 0;
+    ql.ty = 0;
+    ql.activeField = null;
+    ql.sourceReady = false;
+    ql.sourceEl = null;
+    ql.boxes = _rawMapToBoxes(ql.rawBoxMap);
+    _updateFieldPill();
+    _syncControls();
+    _loadCurrentQuickLookSource(d.src, !!d.isPdf);
+  }
+
+  function _loadCurrentQuickLookSource(src, isPdf) {
+    _pdfWrap.classList.add('hidden');
+    _pdfFrame.removeAttribute('src');
+    _canvasWrap.classList.remove('hidden');
+
+    if (isPdf) {
+      if (_ensurePdfWorker()) {
+        _loadPdfDocument(src).then((doc) => {
+          if (!ql.open || ql.pdfSrc !== src) return;
+          if (!doc) {
+            ql.isPdfIframeFallback = true;
+            _canvasWrap.classList.add('hidden');
+            _pdfWrap.classList.remove('hidden');
+            _pdfFrame.src = `${src}#view=FitH`;
+            if (_pdfOpenBtn) _pdfOpenBtn.href = src;
+            _syncControls();
+            return;
+          }
+          ql.pdfDoc = doc;
+          ql.pdfPageCount = doc.numPages || 1;
+          _renderPdfPageToQuickLook(1);
+        });
+      } else {
+        ql.isPdfIframeFallback = true;
+        _canvasWrap.classList.add('hidden');
+        _pdfWrap.classList.remove('hidden');
+        _pdfFrame.src = `${src}#view=FitH`;
+        if (_pdfOpenBtn) _pdfOpenBtn.href = src;
+        _syncControls();
+      }
+    } else {
+      const img = new Image();
+      img.decoding = 'async';
+      const finishImg = () => {
+        if (!ql.open || ql.sourceEl !== img) return;
+        ql.sourceReady = true;
+        if (ql.boxes.length > 0) {
+          ql.boxes = _refineBoxesToInk(img, ql.boxes);
+        }
+        _syncControls();
+        _syncCanvasSize();
+        _renderCanvasNow();
+      };
+      ql.sourceEl = img;
+      img.onload = finishImg;
+      img.src = src;
+      if (img.complete && img.naturalWidth > 0) finishImg();
+    }
+  }
+
+  function _rawMapToBoxes(rawMap) {
+    const out = [];
+    if (!rawMap || typeof rawMap !== 'object') return out;
+    Object.keys(rawMap).forEach((k) => {
+      const nums = parseAiHighlightBoxValue(rawMap[k]);
+      if (!nums) return;
+      const [y1, x1, y2, x2] = nums;
+      if (y2 > y1 + 1 && x2 > x1 + 1) out.push({ key: k, y1, x1, y2, x2 });
+    });
+    return out;
+  }
+
+  async function _renderPdfPageToQuickLook(pageNum) {
+    if (!ql.pdfDoc || !ql.open) return;
+    const pNum = Math.max(1, Math.min(ql.pdfPageCount, pageNum));
+    ql.pdfPageNum = pNum;
+    ql.activeField = null;
+    ql.scale = 1;
+    ql.tx = 0;
+    ql.ty = 0;
+    _updateFieldPill();
+    _syncControls();
+
+    const cacheKey = `${ql.pdfSrc.slice(0, 64)}::${ql.pdfSrc.length}::p${pNum}`;
+    try {
+      const page = await ql.pdfDoc.getPage(pNum);
+      if (!ql.open || ql.pdfPageNum !== pNum) return;
+
+      let offCanvas = _pdfPageCache.get(cacheKey);
+      if (!offCanvas) {
+        const vp1 = page.getViewport({ scale: 1 });
+        // Très haute résolution vectorielle (~2800px) pour zoom 6× rasoir
+        const scale = Math.max(2.4, Math.min(3.8, 2800 / Math.max(1, Math.max(vp1.width, vp1.height))));
+        const vp = page.getViewport({ scale });
+        offCanvas = document.createElement('canvas');
+        offCanvas.width = Math.max(1, Math.round(vp.width));
+        offCanvas.height = Math.max(1, Math.round(vp.height));
+        const offCtx = offCanvas.getContext('2d', { alpha: false });
+        offCtx.fillStyle = '#FFFFFF';
+        offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+        await page.render({ canvasContext: offCtx, viewport: vp }).promise;
+        if (!ql.open || ql.pdfPageNum !== pNum) return;
+        if (_pdfPageCache.size >= 6) {
+          const oldestKey = _pdfPageCache.keys().next().value;
+          _pdfPageCache.delete(oldestKey);
+        }
+        _pdfPageCache.set(cacheKey, offCanvas);
+      }
+
+      ql.sourceEl = offCanvas;
+      ql.sourceReady = true;
+
+      // Surlignage chirurgical : couche texte vectorielle PDF (0.0 px) + affinage d'encre sur boîtes IA restantes
+      const aiBoxes = pNum === 1 ? _rawMapToBoxes(ql.rawBoxMap) : [];
+      const textMap = ql.ext ? await _extractPdfTextBoxes(page, ql.ext, pNum === 1 ? ql.rawBoxMap : {}) : null;
+      if (!ql.open || ql.pdfPageNum !== pNum) return;
+
+      if (textMap && Object.keys(textMap).length > 0) {
+        const textKeys = new Set(Object.keys(textMap));
+        const remainingAi = aiBoxes.filter(b => !textKeys.has(b.key));
+        const refinedAi = remainingAi.length ? _refineBoxesToInk(offCanvas, remainingAi) : [];
+        ql.boxes = [..._rawMapToBoxes(textMap), ...refinedAi];
+      } else {
+        ql.boxes = aiBoxes.length ? _refineBoxesToInk(offCanvas, aiBoxes) : [];
+      }
+
+      _syncControls();
+      _syncCanvasSize();
+      _renderCanvasNow();
+    } catch (_) {
+      // Fallback iframe si rendu PDF.js indisponible
+      ql.isPdfIframeFallback = true;
+      _canvasWrap.classList.add('hidden');
+      _pdfWrap.classList.remove('hidden');
+      _pdfFrame.src = `${ql.pdfSrc}#view=FitH`;
+      if (_pdfOpenBtn) _pdfOpenBtn.href = ql.pdfSrc;
+      _syncControls();
+    }
+  }
+
+  function _ensureOverlay() {
+    if (_overlay && document.body.contains(_overlay)) return _overlay;
+    _overlay = document.createElement('div');
+    _overlay.id = 'apple-quicklook-overlay';
+    _overlay.className = 'apple-ql-overlay hidden';
+    _overlay.setAttribute('role', 'dialog');
+    _overlay.setAttribute('aria-modal', 'true');
+    _overlay.setAttribute('aria-label', "Coup d'œil du document");
+    _overlay.innerHTML = `
+      <div id="apple-ql-top-controls" class="apple-ql-top-controls">
+        <button type="button" id="apple-ql-hl-btn" class="apple-ql-tool-btn hidden" title="Afficher / masquer le surlignage" aria-label="Surlignage des champs" aria-pressed="true">
+          <i data-lucide="highlighter"></i>
+        </button>
+        <a id="apple-ql-pdf-open" href="#" target="_blank" rel="noopener" class="apple-ql-tool-btn hidden" title="Ouvrir le PDF en plein écran" aria-label="Ouvrir le PDF">
+          <i data-lucide="external-link"></i>
+        </a>
+        <button type="button" id="apple-ql-close-btn" class="apple-ql-close-btn" aria-label="Fermer Coup d'œil">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="apple-ql-canvas-wrap" class="apple-ql-canvas-wrap">
+        <canvas id="apple-ql-canvas" class="apple-ql-canvas"></canvas>
+      </div>
+      <div id="apple-ql-pdf-wrap" class="apple-ql-pdf-wrap hidden">
+        <iframe id="apple-ql-pdf-iframe" class="apple-ql-pdf-iframe" title="Aperçu PDF Coup d'œil"></iframe>
+      </div>
+      <div id="apple-ql-page-nav" class="apple-ql-page-nav hidden" aria-label="Pages du PDF">
+        <button type="button" id="apple-ql-page-prev" class="apple-ql-page-btn" aria-label="Page précédente">
+          <i data-lucide="chevron-left"></i>
+        </button>
+        <span id="apple-ql-page-lbl" class="apple-ql-page-lbl">1 / 1</span>
+        <button type="button" id="apple-ql-page-next" class="apple-ql-page-btn" aria-label="Page suivante">
+          <i data-lucide="chevron-right"></i>
+        </button>
+      </div>
+      <div id="apple-ql-field-pill" class="apple-ql-field-pill" aria-live="polite"></div>
+    `;
+    document.body.appendChild(_overlay);
+    if (window.lucide) { try { lucide.createIcons({ root: _overlay }); } catch (_) {} }
+
+    _topControls = _overlay.querySelector('#apple-ql-top-controls');
+    _canvasWrap = _overlay.querySelector('#apple-ql-canvas-wrap');
+    _canvas = _overlay.querySelector('#apple-ql-canvas');
+    _ctx2d = _canvas ? _canvas.getContext('2d', { alpha: true }) : null;
+    _pdfWrap = _overlay.querySelector('#apple-ql-pdf-wrap');
+    _pdfFrame = _overlay.querySelector('#apple-ql-pdf-iframe');
+    _hlBtn = _overlay.querySelector('#apple-ql-hl-btn');
+    _pdfOpenBtn = _overlay.querySelector('#apple-ql-pdf-open');
+    _closeBtn = _overlay.querySelector('#apple-ql-close-btn');
+    _fieldPill = _overlay.querySelector('#apple-ql-field-pill');
+    _pageNav = _overlay.querySelector('#apple-ql-page-nav');
+    _pagePrevBtn = _overlay.querySelector('#apple-ql-page-prev');
+    _pageNextBtn = _overlay.querySelector('#apple-ql-page-next');
+    _pageLbl = _overlay.querySelector('#apple-ql-page-lbl');
+
+    _closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeDocumentQuickLook();
+    });
+
+    _hlBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      ql.showHighlights = !ql.showHighlights;
+      if (!ql.showHighlights) ql.activeField = null;
+      _syncControls();
+      _updateFieldPill();
+      _scheduleRender();
+    });
+
+    _pagePrevBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ql.pdfPageNum > 1) _renderPdfPageToQuickLook(ql.pdfPageNum - 1);
+    });
+    _pageNextBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (ql.pdfPageNum < ql.pdfPageCount) _renderPdfPageToQuickLook(ql.pdfPageNum + 1);
+    });
+
+    const isUiControl = (target) => !!(target && target.closest && target.closest('.apple-ql-top-controls, .apple-ql-page-nav'));
+
+    // Zoom molette / trackpad Desktop
+    _overlay.addEventListener('wheel', (e) => {
+      if (!ql.open || ql.isPdfIframeFallback) return;
+      e.preventDefault();
+      _stopAnim();
+      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      _zoomAtPoint(ql.scale * factor, e.clientX, e.clientY, false);
+    }, { passive: false });
+
+    // Gestes tactiles iOS / Mobile
+    _overlay.addEventListener('touchstart', (e) => {
+      if (!ql.open || isUiControl(e.target)) return;
+      if (ql.isPdfIframeFallback) return;
+      _stopAnim();
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        ql.isPinching = true;
+        ql.isPanning = false;
+        ql.moved = true;
+        const t0 = e.touches[0], t1 = e.touches[1];
+        ql.pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        ql.pinchStartScale = ql.scale;
+        ql.pinchAnchorX = (t0.clientX + t1.clientX) / 2;
+        ql.pinchAnchorY = (t0.clientY + t1.clientY) / 2;
+        ql.pinchStartTx = ql.tx;
+        ql.pinchStartTy = ql.ty;
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        ql.isPanning = true;
+        ql.isPinching = false;
+        ql.moved = false;
+        ql.startX = t.clientX;
+        ql.startY = t.clientY;
+        ql.startTx = ql.tx;
+        ql.startTy = ql.ty;
+      }
+    }, { passive: false });
+
+    _overlay.addEventListener('touchmove', (e) => {
+      if (!ql.open || ql.isPdfIframeFallback) return;
+      if (ql.isPinching && e.touches.length === 2) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const nextScale = Math.max(0.88, Math.min(ql.maxScale, ql.pinchStartScale * (dist / ql.pinchStartDist)));
+        const ax = ql.pinchAnchorX - ql.vw / 2;
+        const ay = ql.pinchAnchorY - ql.vh / 2;
+        const ratio = nextScale / ql.pinchStartScale;
+        const rawTx = (midX - ql.vw / 2) - (ax - ql.pinchStartTx) * ratio;
+        const rawTy = (midY - ql.vh / 2) - (ay - ql.pinchStartTy) * ratio;
+        const clamped = nextScale > 1 ? _clampTranslate(rawTx, rawTy, nextScale) : { tx: 0, ty: 0 };
+        ql.scale = nextScale;
+        ql.tx = clamped.tx;
+        ql.ty = clamped.ty;
+        _scheduleRender();
+      } else if (ql.isPanning && e.touches.length === 1) {
+        const t = e.touches[0];
+        const dx = t.clientX - ql.startX;
+        const dy = t.clientY - ql.startY;
+        if (Math.hypot(dx, dy) > 6) ql.moved = true;
+        if (ql.scale > 1.02) {
+          e.preventDefault();
+          const clamped = _clampTranslate(ql.startTx + dx, ql.startTy + dy, ql.scale);
+          ql.tx = clamped.tx;
+          ql.ty = clamped.ty;
+          _scheduleRender();
+        }
+      }
+    }, { passive: false });
+
+    _overlay.addEventListener('touchend', (e) => {
+      if (!ql.open || isUiControl(e.target)) return;
+      if (ql.isPdfIframeFallback) {
+        const t = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
+        if (t && performance.now() - ql.openedAt >= 340 && _isOutsideDocument(t.clientX, t.clientY)) {
+          e.preventDefault();
+          closeDocumentQuickLook();
+        }
+        return;
+      }
+      if (ql.isPinching) {
+        if (e.touches.length < 2) {
+          ql.isPinching = false;
+          if (ql.scale < 1.04) {
+            _animateTo(1, 0, 0, 220);
+          } else {
+            const clamped = _clampTranslate(ql.tx, ql.ty, ql.scale);
+            _animateTo(ql.scale, clamped.tx, clamped.ty, 180);
+          }
+        }
+        return;
+      }
+      if (ql.isPanning && e.touches.length === 0) {
+        ql.isPanning = false;
+        const t = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
+        if (!t || ql.moved) return;
+        if (performance.now() - ql.openedAt < 340) return;
+
+        if (_isOutsideDocument(t.clientX, t.clientY)) {
+          e.preventDefault();
+          closeDocumentQuickLook();
+          return;
+        }
+        const now = performance.now();
+        if (now - ql.lastTapAt < 310 && Math.hypot(t.clientX - ql.lastTapX, t.clientY - ql.lastTapY) < 34) {
+          e.preventDefault();
+          ql.lastTapAt = 0;
+          _zoomAtPoint(ql.scale > 1.25 ? 1 : 2.6, t.clientX, t.clientY, true);
+        } else {
+          ql.lastTapAt = now;
+          ql.lastTapX = t.clientX;
+          ql.lastTapY = t.clientY;
+          const hit = _hitTestHighlight(t.clientX, t.clientY);
+          ql.activeField = hit ? hit.key : null;
+          _updateFieldPill();
+          _scheduleRender();
+        }
+      }
+    }, { passive: false });
+
+    // Souris Desktop
+    let mouseDown = false;
+    _overlay.addEventListener('mousedown', (e) => {
+      if (!ql.open || e.button !== 0 || isUiControl(e.target)) return;
+      if (ql.isPdfIframeFallback) {
+        if (performance.now() - ql.openedAt >= 340 && _isOutsideDocument(e.clientX, e.clientY)) {
+          closeDocumentQuickLook();
+        }
+        return;
+      }
+      _stopAnim();
+      mouseDown = true;
+      ql.moved = false;
+      ql.startX = e.clientX;
+      ql.startY = e.clientY;
+      ql.startTx = ql.tx;
+      ql.startTy = ql.ty;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!mouseDown || !ql.open || ql.isPdfIframeFallback) return;
+      const dx = e.clientX - ql.startX;
+      const dy = e.clientY - ql.startY;
+      if (Math.hypot(dx, dy) > 5) ql.moved = true;
+      if (ql.scale > 1.02) {
+        const clamped = _clampTranslate(ql.startTx + dx, ql.startTy + dy, ql.scale);
+        ql.tx = clamped.tx;
+        ql.ty = clamped.ty;
+        _scheduleRender();
+      }
+    });
+    window.addEventListener('mouseup', (e) => {
+      if (!mouseDown) return;
+      mouseDown = false;
+      if (!ql.open || ql.isPdfIframeFallback || ql.moved) return;
+      if (performance.now() - ql.openedAt < 340) return;
+      if (isUiControl(e.target)) return;
+      if (_isOutsideDocument(e.clientX, e.clientY)) {
+        closeDocumentQuickLook();
+        return;
+      }
+      const hit = _hitTestHighlight(e.clientX, e.clientY);
+      ql.activeField = hit ? hit.key : null;
+      _updateFieldPill();
+      _scheduleRender();
+    });
+    _canvas.addEventListener('dblclick', (e) => {
+      if (!ql.open || ql.isPdfIframeFallback) return;
+      e.preventDefault();
+      e.stopPropagation();
+      _zoomAtPoint(ql.scale > 1.25 ? 1 : 2.6, e.clientX, e.clientY, true);
+    });
+
+    window.addEventListener('resize', () => {
+      if (ql.open) {
+        _alignControlsToAnchor();
+        if (!ql.isPdfIframeFallback) _scheduleRender();
+      }
+    }, { passive: true });
+
+    return _overlay;
+  }
+
+  function openDocumentQuickLook(src, title = 'Document', opts = null) {
+    if (!src) return;
+    const ov = _ensureOverlay();
+    if (_closeTimer) { clearTimeout(_closeTimer); _closeTimer = null; }
+    _stopAnim();
+
+    const ctxObj = (opts && typeof opts === 'object') ? opts : {};
+    const isPdf = !!(ctxObj.isPdf || /^data:application\/pdf/i.test(String(src)) || /\.pdf(\?|$)/i.test(String(src)));
+
+    ql.open = true;
+    ql.docs = (Array.isArray(ctxObj.docs) && ctxObj.docs.length > 0)
+      ? ctxObj.docs
+      : [{ src: ctxObj.openUrl || src, title: title || 'Document', label: 'Vue 1', isPdf }];
+    ql.activeDocIdx = Math.max(0, Math.min(ql.docs.length - 1, Number(ctxObj.activeDocIdx) || 0));
+    const initDoc = ql.docs[ql.activeDocIdx] || { src: ctxObj.openUrl || src, isPdf };
+    ql.isPdfDoc = !!initDoc.isPdf;
+    ql.isPdfIframeFallback = false;
+    ql.pdfSrc = initDoc.src;
+    ql.pdfDoc = null;
+    ql.pdfPageNum = 1;
+    ql.pdfPageCount = 1;
+    ql.rawBoxMap = (ctxObj.boxes && typeof ctxObj.boxes === 'object') ? ctxObj.boxes : {};
+    ql.openedAt = performance.now();
+    ql.scale = 1;
+    ql.tx = 0;
+    ql.ty = 0;
+    ql.isPanning = false;
+    ql.isPinching = false;
+    ql.moved = false;
+    ql.lastTapAt = 0;
+    ql.activeField = null;
+    ql.showHighlights = true;
+    ql.ext = ctxObj.ext || null;
+    ql.boxes = _rawMapToBoxes(ql.rawBoxMap);
+    ql.sourceReady = false;
+    ql.sourceEl = null;
+
+    _alignControlsToAnchor();
+    _updateFieldPill();
+    _syncControls();
+    _loadCurrentQuickLookSource(initDoc.src, !!initDoc.isPdf);
+
+    ov.classList.remove('hidden', 'is-open', 'is-zoomed');
+    void ov.offsetWidth;
+    requestAnimationFrame(() => {
+      _alignControlsToAnchor();
+      ov.classList.add('is-open');
+    });
+  }
+
+  function closeDocumentQuickLook() {
+    if (!_overlay || !ql.open) return;
+    ql.open = false;
+    _stopAnim();
+    ql.activeField = null;
+    _updateFieldPill();
+    _overlay.classList.remove('is-open', 'is-zoomed', 'has-page-nav');
+    if (_closeTimer) clearTimeout(_closeTimer);
+    _closeTimer = setTimeout(() => {
+      if (!ql.open && _overlay) {
+        _overlay.classList.add('hidden');
+        ql.scale = 1;
+        ql.tx = 0;
+        ql.ty = 0;
+        ql.sourceReady = false;
+        ql.sourceEl = null;
+        ql.pdfDoc = null;
+        if (_ctx2d && _canvas) _ctx2d.clearRect(0, 0, _canvas.width, _canvas.height);
+        if (_pdfFrame) _pdfFrame.removeAttribute('src');
+      }
+    }, 240);
+  }
+
+  function _openFromHost(host) {
+    if (!host) return;
+    const src = host.getAttribute('data-quicklook-src');
+    if (!src) return;
+    const title = host.getAttribute('data-quicklook-title') || 'Document';
+    const ctxId = host.getAttribute('data-quicklook-ctx') || '';
+    const ctxPayload = ctxId && _ctxRegistry.has(ctxId) ? Object.assign({}, _ctxRegistry.get(ctxId)) : {};
+    if (host.getAttribute('data-quicklook-is-pdf') === '1') ctxPayload.isPdf = true;
+    openDocumentQuickLook(src, title, ctxPayload);
+  }
+
+  // Détection universelle d'appui prolongé (360ms) sur toute visionneuse [data-quicklook-src]
+  let _lpTimer = null;
+  let _lpEl = null;
+  let _lpStartX = 0;
+  let _lpStartY = 0;
+  let _lpPointerId = null;
+
+  function _cancelLongPress() {
+    if (_lpTimer) { clearTimeout(_lpTimer); _lpTimer = null; }
+    if (_lpEl) { _lpEl.classList.remove('is-ql-pressing'); _lpEl = null; }
+    _lpPointerId = null;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    if (ql.open) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const host = e.target && e.target.closest ? e.target.closest('[data-quicklook-src]') : null;
+    if (!host) return;
+    if (e.target.closest('a, button:not(.enquete-doc-hl-box)')) return;
+    if (!host.getAttribute('data-quicklook-src')) return;
+
+    _cancelLongPress();
+    _lpEl = host;
+    _lpStartX = e.clientX;
+    _lpStartY = e.clientY;
+    _lpPointerId = e.pointerId;
+    host.classList.add('is-ql-pressing');
+
+    _lpTimer = setTimeout(() => {
+      const targetHost = host;
+      _cancelLongPress();
+      if (navigator && typeof navigator.vibrate === 'function') {
+        try { navigator.vibrate(10); } catch (_) {}
+      }
+      _openFromHost(targetHost);
+    }, 360);
+  }, { passive: true });
+
+  document.addEventListener('pointermove', (e) => {
+    if (!_lpTimer || e.pointerId !== _lpPointerId) return;
+    if (Math.hypot(e.clientX - _lpStartX, e.clientY - _lpStartY) > 10) {
+      _cancelLongPress();
+    }
+  }, { passive: true });
+
+  document.addEventListener('pointerup', _cancelLongPress, { passive: true });
+  document.addEventListener('pointercancel', _cancelLongPress, { passive: true });
+  window.addEventListener('scroll', _cancelLongPress, { passive: true, capture: true });
+
+  document.addEventListener('contextmenu', (e) => {
+    const host = e.target && e.target.closest ? e.target.closest('[data-quicklook-src]') : null;
+    if (host && !e.target.closest('a')) {
+      e.preventDefault();
+    }
+  });
+
+  document.addEventListener('dblclick', (e) => {
+    if (ql.open) return;
+    const host = e.target && e.target.closest ? e.target.closest('[data-quicklook-src]') : null;
+    if (!host || e.target.closest('a, button:not(.enquete-doc-hl-box)')) return;
+    e.preventDefault();
+    _openFromHost(host);
+  });
+
+  window.registerQuickLookContext = registerQuickLookContext;
+  window.hydrateDocumentPreviews = hydrateDocumentPreviews;
+  window.openDocumentQuickLook = openDocumentQuickLook;
+  window.closeDocumentQuickLook = closeDocumentQuickLook;
 })();
