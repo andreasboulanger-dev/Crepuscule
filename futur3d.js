@@ -27,12 +27,15 @@
   const SPRITE_PAD = 26;
   const SPRITE_SCALE = 2;
 
-  // Espacements garantis anti-chevauchement sur un même plan
-  const PLANE1_MIN_GAP_X = 224; // > CARD_W (128) + 96px de marge
-  const PLANE1_ROW_H = 264;     // > CARD_H (172) + 92px de marge
-  const PLANE2_Z = -440;
-  const PLANE2_CELL_W = 224;
-  const PLANE2_CELL_H = 260;
+  // Espacements garantis anti-chevauchement sur chacun des 3 plans de profondeur
+  const PLANE1_MIN_GAP_X = 216; // Plan 1 (Z = 0) : Arbre familial connecté (ascendance symétrique)
+  const PLANE1_ROW_H = 264;
+  const PLANE2_Z = -300;        // Plan 2 : Fiches familiales/personnelles non encore reliées (plus petit)
+  const PLANE2_CELL_W = 196;
+  const PLANE2_CELL_H = 232;
+  const PLANE3_Z = -600;        // Plan 3 : Cercle FAN seul (non relié en famille au Plan 1, encore plus petit)
+  const PLANE3_CELL_W = 186;
+  const PLANE3_CELL_H = 216;
 
   const state = {
     active: false,
@@ -77,6 +80,11 @@
     sheetMode: 'mini',
     searchQuery: '',
     legendOpen: false,
+    filterOpen: false,
+    filterTransitionToken: 0,
+    scopeFilter: 'all', // 'all' | 'tree' | 'village' | 'fan'
+    scopeCounts: { all: 0, tree: 0, village: 0, fan: 0 },
+    showFanLinks: true,
 
     // Animations d'import (lentes et soyeuses 120fps)
     incomingAnims: new Map(),
@@ -463,6 +471,7 @@
           date: ext.actDate || verEv.date || '',
           place: verEv.place || ext.communeModern || '',
           source: verEv.sources || ext.cote || '',
+          docId: verEv.docId || '',
           fileName: (files[0] && files[0].name) || '',
           thumbSrc,
           extractedName: _extractDocNameHint(ext, invEntry),
@@ -489,6 +498,7 @@
             date: ext.actDate || draft.date || '',
             place: draft.place || ext.communeModern || '',
             source: draft.sources || ext.cote || '',
+            docId: draft.docId || '',
             fileName: (files[0] && files[0].name) || '',
             thumbSrc,
             extractedName: _extractDocNameHint(ext, invEntry),
@@ -522,6 +532,7 @@
           date: ev.date || '',
           place: ev.place || '',
           source: ev.sources || ev.source || '',
+          docId: ev.docId || '',
           fileName: (files[0] && files[0].name) || '',
           thumbSrc,
           extractedName: '',
@@ -530,6 +541,42 @@
           order: ACT_ORDER[actKey] ?? 3
         });
         seenKeys.add(actKey);
+      });
+    }
+
+    // Apparitions liées (Père, Mère, Conjoint, Témoin, Parrain/Marraine, Déclarant, Maire/Officier)
+    const primaryDocIds = new Set(docs.map(d => d.docId).filter(Boolean));
+    if (Array.isArray(person.linkedAppearances)) {
+      person.linkedAppearances.forEach((app, aIdx) => {
+        if (!app) return;
+        if (app.docId && primaryDocIds.has(app.docId)) return;
+        const files = Array.isArray(app.sourceFiles) ? app.sourceFiles : [];
+        const thumbSrc = _pickDocThumbSource(files, '');
+        const shortRole = String(app.roleLabel || 'Mention').split('·')[0].trim();
+        const yrOrder = Number(app.year) ? (Number(app.year) / 10000) : (0.5 + aIdx * 0.001);
+        docs.push({
+          uid: `${person.id}::app::${app.docId || aIdx}::${app.roleKey || aIdx}`,
+          isAppearance: true,
+          appDocId: app.docId || '',
+          appRoleKey: app.roleKey || '',
+          appCategory: app.category || 'fan',
+          subjectPersonId: app.subjectPersonId || '',
+          subjectName: app.subjectName || '',
+          actKey: app.actKey || 'other',
+          actLabel: shortRole,
+          docNature: `${app.actLabel || 'Acte'}${app.subjectName ? ` · ${app.subjectName}` : ''}`,
+          date: app.date || '',
+          place: app.place || '',
+          source: app.cote || '',
+          docId: app.docId || '',
+          fileName: (files[0] && files[0].name) || '',
+          sourceFiles: files,
+          thumbSrc,
+          extractedName: '',
+          verified: !!app.verified,
+          stateLabel: app.roleLabel || 'Mention liée',
+          order: 10 + yrOrder
+        });
       });
     }
 
@@ -579,6 +626,12 @@
   }
 
   function buildSceneGraph() {
+    if (typeof window.rehydrateMissingLinkedAppearances === 'function') {
+      try { window.rehydrateMissingLinkedAppearances(); } catch (_) {}
+    }
+    if (typeof window.purgeSourcelessOrphanTempPeople === 'function') {
+      try { window.purgeSourcelessOrphanTempPeople(); } catch (_) {}
+    }
     const allPeople = (typeof db !== 'undefined' && db && Array.isArray(db.people)) ? db.people : [];
     const people = (typeof isBatchAppNativePerson === 'function')
       ? allPeople.filter(isBatchAppNativePerson)
@@ -616,13 +669,14 @@
     const seenLinks = new Set();
     const childrenOf = new Map();
     const parentsOf = new Map();
+    const spousesOf = new Map();
 
     const pushLink = (childNode, parentNode, status, isFather) => {
       if (!childNode || !parentNode || childNode.id === parentNode.id) return;
-      const lkKey = `${childNode.id}->${parentNode.id}`;
+      const lkKey = `fil:${childNode.id}->${parentNode.id}`;
       if (seenLinks.has(lkKey)) return;
       seenLinks.add(lkKey);
-      links.push({ fromId: childNode.id, toId: parentNode.id, status, isFather });
+      links.push({ fromId: childNode.id, toId: parentNode.id, status, isFather, kind: 'filiation' });
       childNode.connected = true;
       parentNode.connected = true;
       if (!childrenOf.has(parentNode.id)) childrenOf.set(parentNode.id, []);
@@ -631,14 +685,47 @@
       parentsOf.get(childNode.id).push({ parentId: parentNode.id, isFather });
     };
 
+    const pushCoupleLink = (nodeA, nodeB) => {
+      if (!nodeA || !nodeB || nodeA.id === nodeB.id) return;
+      const pairKey = nodeA.id < nodeB.id ? `cpl:${nodeA.id}<->${nodeB.id}` : `cpl:${nodeB.id}<->${nodeA.id}`;
+      if (seenLinks.has(pairKey)) return;
+      seenLinks.add(pairKey);
+      links.push({ fromId: nodeA.id, toId: nodeB.id, status: 'couple', kind: 'couple' });
+      nodeA.connected = true;
+      nodeB.connected = true;
+      if (!spousesOf.has(nodeA.id)) spousesOf.set(nodeA.id, []);
+      if (!spousesOf.get(nodeA.id).includes(nodeB.id)) spousesOf.get(nodeA.id).push(nodeB.id);
+      if (!spousesOf.has(nodeB.id)) spousesOf.set(nodeB.id, []);
+      if (!spousesOf.get(nodeB.id).includes(nodeA.id)) spousesOf.get(nodeB.id).push(nodeA.id);
+    };
+
+    const pushFanLink = (subjectNode, fanNode, roleLabel) => {
+      if (!subjectNode || !fanNode || subjectNode.id === fanNode.id) return;
+      // Ne pas dupliquer un lien FAN si les deux personnes sont déjà reliées par filiation ou couple
+      if (seenLinks.has(`fil:${subjectNode.id}->${fanNode.id}`) || seenLinks.has(`fil:${fanNode.id}->${subjectNode.id}`)) return;
+      const cplKey = subjectNode.id < fanNode.id ? `cpl:${subjectNode.id}<->${fanNode.id}` : `cpl:${fanNode.id}<->${subjectNode.id}`;
+      if (seenLinks.has(cplKey)) return;
+      const pairKey = subjectNode.id < fanNode.id ? `fan:${subjectNode.id}<->${fanNode.id}` : `fan:${fanNode.id}<->${subjectNode.id}`;
+      if (seenLinks.has(pairKey)) return;
+      seenLinks.add(pairKey);
+      links.push({ fromId: subjectNode.id, toId: fanNode.id, status: 'fan', kind: 'fan', roleLabel: roleLabel || 'FAN' });
+    };
+
     // VASE CLOS STRICT : on ne connecte JAMAIS deux documents sur une simple piste GEDCOM.
-    // Seuls les liens prouvés GPS (verified), corroborés par un brouillon extrait (draft) ou en conflit (broken) sont tracés.
+    // 1. Liens de FILIATION (Parent <-> Enfant)
     rawNodes.forEach((childNode) => {
       const ch = childNode.person;
       const tryLinkedParent = (pid, isFather) => {
         if (!pid || !nodeById.has(pid) || pid === ch.id) return;
         const parentNode = nodeById.get(pid);
-        const status = _evaluateLinkStatus(parentNode.person, ch, isFather);
+        let status = _evaluateLinkStatus(parentNode.person, ch, isFather);
+        // Si le parent a une linkedAppearance de type père/mère pointant sur cet enfant, le lien est natif !
+        if (status === 'gedcom' && Array.isArray(parentNode.person.linkedAppearances)) {
+          const hasParentApp = parentNode.person.linkedAppearances.some(a =>
+            a && a.subjectPersonId === ch.id && (a.roleKey === (isFather ? 'father' : 'mother') || a.roleKey === (isFather ? 'groomFather' : 'groomMother') || a.roleKey === (isFather ? 'brideFather' : 'brideMother'))
+          );
+          if (hasParentApp) status = 'draft';
+        }
         if (status === 'gedcom') return;
         pushLink(childNode, parentNode, status, isFather);
       };
@@ -647,6 +734,7 @@
 
       // Liaison autonome par les actes extraits eux-mêmes (noms de père/mère cités dans l'acte -> autre carte présente dans FUTUR)
       childNode.docs.forEach((doc) => {
+        if (doc.isAppearance) return;
         const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(ch.id, doc.actKey) : `${ch.id}::${doc.actKey}`;
         const draft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKey] : null;
         const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
@@ -656,10 +744,29 @@
         const ext = ev && ev.extraction;
         if (!ext || typeof _auditCompareNames !== 'function') return;
 
-        [
-          { isFather: true,  ln: ext.fatherLastName || '', fn: ext.fatherFirstName || '' },
-          { isFather: false, ln: ext.motherLastName || '', fn: ext.motherFirstName || '' }
-        ].forEach((pr) => {
+        let parentPairs;
+        if (doc.actKey === 'marriage') {
+          const isBrideInAct = ch.gender === 'F' || (
+            (ext.brideLastName || ext.brideFirstName) &&
+            (_auditCompareNames(ch.lastName, ch.firstName, ext.brideLastName, ext.brideFirstName).level === 'exact' ||
+             _auditCompareNames(ch.lastName, ch.firstName, ext.brideLastName, ext.brideFirstName).level === 'tolerated')
+          );
+          parentPairs = isBrideInAct
+            ? [
+                { isFather: true,  ln: ext.brideFatherLastName || '', fn: ext.brideFatherFirstName || '' },
+                { isFather: false, ln: ext.brideMotherLastName || '', fn: ext.brideMotherFirstName || '' }
+              ]
+            : [
+                { isFather: true,  ln: ext.groomFatherLastName || ext.fatherLastName || '', fn: ext.groomFatherFirstName || ext.fatherFirstName || '' },
+                { isFather: false, ln: ext.groomMotherLastName || ext.motherLastName || '', fn: ext.groomMotherFirstName || ext.motherFirstName || '' }
+              ];
+        } else {
+          parentPairs = [
+            { isFather: true,  ln: ext.fatherLastName || '', fn: ext.fatherFirstName || '' },
+            { isFather: false, ln: ext.motherLastName || '', fn: ext.motherFirstName || '' }
+          ];
+        }
+        parentPairs.forEach((pr) => {
           if (!pr.ln || !pr.fn) return;
           rawNodes.forEach((candNode) => {
             if (candNode.id === childNode.id) return;
@@ -673,104 +780,436 @@
       });
     });
 
-    const connectedNodes = rawNodes.filter(n => n.connected);
-    const backPlaneNodes = rawNodes.filter(n => !n.connected);
+    // 2. Liens d'UNION / COUPLE (Époux <-> Épouse natifs dans l'app)
+    rawNodes.forEach((nd) => {
+      const p = nd.person;
+      if (Array.isArray(p.spouseIds)) {
+        p.spouseIds.forEach((sid) => {
+          if (!sid || !nodeById.has(sid) || sid === nd.id) return;
+          const spNode = nodeById.get(sid);
+          // Vérifier qu'au moins un acte de mariage, une apparition conjoint/parent commun ou un lien natif app confirme ce couple (jamais GEDCOM seul)
+          const hasNativeCoupleProof =
+            nd.docs.some(d => d.actKey === 'marriage') ||
+            spNode.docs.some(d => d.actKey === 'marriage') ||
+            (Array.isArray(p.linkedAppearances) && p.linkedAppearances.some(a => a && a.subjectPersonId === sid)) ||
+            (Array.isArray(spNode.person.linkedAppearances) && spNode.person.linkedAppearances.some(a => a && a.subjectPersonId === nd.id)) ||
+            rawNodes.some(ch => ch.person.fatherId === nd.id && ch.person.motherId === sid) ||
+            rawNodes.some(ch => ch.person.motherId === nd.id && ch.person.fatherId === sid);
+          if (hasNativeCoupleProof) {
+            pushCoupleLink(nd, spNode);
+          }
+        });
+      }
+    });
 
-    // PLAN 1 (Z = 0 strictement plat) : entités reliées, espacement anti-chevauchement garanti
+    // 3. Liens du CERCLE FAN (Témoins, Parrains/Marraines, Déclarants, Maire/Officier -> Sujet de l'acte)
+    rawNodes.forEach((fanNode) => {
+      const apps = Array.isArray(fanNode.person.linkedAppearances) ? fanNode.person.linkedAppearances : [];
+      apps.forEach((app) => {
+        if (!app || !app.subjectPersonId) return;
+        const subjNode = nodeById.get(app.subjectPersonId);
+        if (!subjNode || subjNode.id === fanNode.id) return;
+        pushFanLink(subjNode, fanNode, app.roleLabel || 'FAN');
+      });
+    });
+
+    // 4. Classification « Mon arbre » vs « Étude villageoise (hors arbre) » + « Cercle FAN »
+    // Calcul des composantes familiales connexes (filiation + couple uniquement)
+    const famAdj = new Map();
+    rawNodes.forEach(n => famAdj.set(n.id, new Set()));
+    links.forEach(lk => {
+      if (lk.kind === 'fan') return;
+      if (famAdj.has(lk.fromId) && famAdj.has(lk.toId)) {
+        famAdj.get(lk.fromId).add(lk.toId);
+        famAdj.get(lk.toId).add(lk.fromId);
+      }
+    });
+    const compVisited = new Set();
+    const components = [];
+    rawNodes.forEach(n => {
+      if (compVisited.has(n.id)) return;
+      const comp = [];
+      const q = [n.id];
+      compVisited.add(n.id);
+      while (q.length) {
+        const cur = q.shift();
+        comp.push(cur);
+        (famAdj.get(cur) || []).forEach(nb => {
+          if (!compVisited.has(nb)) {
+            compVisited.add(nb);
+            q.push(nb);
+          }
+        });
+      }
+      components.push(comp);
+    });
+
+    const rootPid = (typeof db !== 'undefined' && db && db.rootPersonId) ? db.rootPersonId : null;
+    const myTreeIds = new Set();
+    let anchoredBySosa = false;
+    components.forEach(comp => {
+      const hasSosaOrRoot = comp.some(id => {
+        const nd = nodeById.get(id);
+        return nd && nd.person && (nd.person.sosa > 0 || (rootPid && nd.person.id === rootPid) || nd.person.isVillageStudy === false);
+      });
+      if (hasSosaOrRoot) {
+        anchoredBySosa = true;
+        comp.forEach(id => myTreeIds.add(id));
+      }
+    });
+    if (!anchoredBySosa) {
+      // Choisir la plus grande composante familiale non marquée Étude villageoise comme « Mon arbre »
+      const connectedComps = components
+        .filter(c => c.length >= 2 && !c.every(id => nodeById.get(id)?.person?.isVillageStudy === true))
+        .sort((a, b) => b.length - a.length);
+      if (connectedComps.length > 0) {
+        connectedComps[0].forEach(id => myTreeIds.add(id));
+      } else if (components.length > 0) {
+        const firstMain = components.find(c => !c.every(id => nodeById.get(id)?.person?.isVillageStudy === true));
+        if (firstMain) firstMain.forEach(id => myTreeIds.add(id));
+      }
+    }
+
+    rawNodes.forEach(n => {
+      n.isFanOnly = !n.connected && n.docs.every(d => d.isAppearance);
+      if (n.person && n.person.isVillageStudy === true) {
+        n.isVillageStudy = true;
+      } else if (n.person && n.person.isVillageStudy === false) {
+        n.isVillageStudy = false;
+      } else if (n.isFanOnly) {
+        const apps = Array.isArray(n.person && n.person.linkedAppearances) ? n.person.linkedAppearances : [];
+        const linkedToMyTree = apps.some(a => a && a.subjectPersonId && myTreeIds.has(a.subjectPersonId));
+        n.isVillageStudy = !linkedToMyTree;
+      } else {
+        n.isVillageStudy = !myTreeIds.has(n.id);
+      }
+    });
+
+    state.scopeCounts = {
+      all: rawNodes.length,
+      tree: rawNodes.filter(n => !n.isVillageStudy).length,
+      village: rawNodes.filter(n => n.isVillageStudy).length,
+      fan: rawNodes.filter(n => n.isFanOnly).length
+    };
+    _syncFilterPopoverUI();
+
+    const activeScope = state.scopeFilter || 'all';
+    const filteredNodes = activeScope === 'tree'
+      ? rawNodes.filter(n => !n.isVillageStudy)
+      : (activeScope === 'village'
+        ? rawNodes.filter(n => n.isVillageStudy)
+        : (activeScope === 'fan'
+          ? rawNodes.filter(n => n.isFanOnly)
+          : rawNodes));
+    const filteredIds = new Set(filteredNodes.map(n => n.id));
+    const filteredLinks = links.filter(lk => filteredIds.has(lk.fromId) && filteredIds.has(lk.toId));
+
+    // Recalculer la connectivité sur le sous-graphe filtré
+    filteredNodes.forEach(n => { n.connected = false; });
+    const fChildrenOf = new Map();
+    const fParentsOf = new Map();
+    const fSpousesOf = new Map();
+    filteredLinks.forEach(lk => {
+      if (lk.kind === 'filiation') {
+        const chN = nodeById.get(lk.fromId);
+        const paN = nodeById.get(lk.toId);
+        if (chN) chN.connected = true;
+        if (paN) paN.connected = true;
+        if (!fChildrenOf.has(lk.toId)) fChildrenOf.set(lk.toId, []);
+        fChildrenOf.get(lk.toId).push(lk.fromId);
+        if (!fParentsOf.has(lk.fromId)) fParentsOf.set(lk.fromId, []);
+        fParentsOf.get(lk.fromId).push({ parentId: lk.toId, isFather: lk.isFather });
+      } else if (lk.kind === 'couple') {
+        const nA = nodeById.get(lk.fromId);
+        const nB = nodeById.get(lk.toId);
+        if (nA) nA.connected = true;
+        if (nB) nB.connected = true;
+        if (!fSpousesOf.has(lk.fromId)) fSpousesOf.set(lk.fromId, []);
+        if (!fSpousesOf.get(lk.fromId).includes(lk.toId)) fSpousesOf.get(lk.fromId).push(lk.toId);
+        if (!fSpousesOf.has(lk.toId)) fSpousesOf.set(lk.toId, []);
+        if (!fSpousesOf.get(lk.toId).includes(lk.fromId)) fSpousesOf.get(lk.toId).push(lk.fromId);
+      }
+    });
+
+    const connectedNodes = filteredNodes.filter(n => n.connected);
+    const unconnectedNodes = filteredNodes.filter(n => !n.connected);
+    // Séparation stricte en 3 plans :
+    // - Plan 1 (Z = 0)        : Arbre familial connecté (filiation / union)
+    // - Plan 2 (Z = PLANE2_Z) : Personnes isolées avec au moins un acte principal (non FAN pur)
+    // - Plan 3 (Z = PLANE3_Z) : Personnes issues UNIQUEMENT du Cercle FAN non reliées en famille au Plan 1
+    const plane2Nodes = unconnectedNodes.filter(n => n.docs.some(d => !d.isAppearance));
+    const plane3FanNodes = unconnectedNodes.filter(n => n.docs.every(d => d.isAppearance));
+
+    // ========================================================================
+    // PLAN 1 (Z = 0 strictement plat) : ASCENDANCE SYMÉTRIQUE SANS CROISEMENT
+    // Chaque parent est centré symétriquement AU-DESSUS de son propre enfant
+    // (Père à gauche, Mère à droite), couples côte à côte, zéro chevauchement !
+    // ========================================================================
     if (connectedNodes.length > 0) {
-      const roots = connectedNodes.filter(n => !childrenOf.has(n.id));
-      const startRoots = roots.length > 0 ? roots : [connectedNodes[0]];
-      const visited = new Set();
-      const genBuckets = new Map();
-
-      const assignGen = (rootNode) => {
-        const queue = [{ id: rootNode.id, gen: 0, branchBias: 0 }];
-        while (queue.length) {
-          const { id, gen, branchBias } = queue.shift();
-          if (visited.has(id)) continue;
-          visited.add(id);
-          const nd = nodeById.get(id);
-          if (!nd) continue;
-          nd.gen = gen;
-          nd._bias = branchBias;
-          nd.rowKey = `p1-g${gen}`;
-          if (!genBuckets.has(gen)) genBuckets.set(gen, []);
-          genBuckets.get(gen).push(nd);
-
-          const pars = parentsOf.get(id) || [];
-          pars.forEach((pr) => {
-            if (!visited.has(pr.parentId)) {
-              const step = pr.isFather ? -1 : 1;
-              queue.push({ id: pr.parentId, gen: gen + 1, branchBias: branchBias * 2 + step });
-            }
-          });
-        }
+      const getOrderedParents = (nodeId) => {
+        const list = fParentsOf.get(nodeId) || [];
+        const father = list.find(p => p.isFather);
+        const mother = list.find(p => !p.isFather);
+        const out = [];
+        if (father && filteredIds.has(father.parentId)) out.push(father.parentId);
+        if (mother && filteredIds.has(mother.parentId)) out.push(mother.parentId);
+        list.forEach(p => {
+          if (filteredIds.has(p.parentId) && !out.includes(p.parentId)) out.push(p.parentId);
+        });
+        return out;
       };
 
-      startRoots.forEach(r => assignGen(r));
-      connectedNodes.forEach(n => { if (!visited.has(n.id)) assignGen(n); });
+      // Construire les unités racines (individus sans enfant dans FUTUR, groupés en couples [Époux, Épouse])
+      const childlessRoots = connectedNodes.filter(n => !fChildrenOf.has(n.id));
+      const rootPool = childlessRoots.length > 0 ? childlessRoots : [connectedNodes[0]];
+      const usedInRootUnits = new Set();
+      const rootUnits = [];
 
-      const maxGen = Math.max(0, ...Array.from(genBuckets.keys()));
-      genBuckets.forEach((arr, g) => {
-        arr.sort((a, b) => (a._bias || 0) - (b._bias || 0));
-        const count = arr.length;
-        const totalW = (count - 1) * PLANE1_MIN_GAP_X;
-        arr.forEach((nd, i) => {
-          nd.baseX = -totalW / 2 + i * PLANE1_MIN_GAP_X;
-          nd.baseY = ((maxGen / 2) - g) * PLANE1_ROW_H;
-          // Z = 0 strict pour TOUTES les cartes du Plan 1 (zéro parallaxe interne -> zéro chevauchement au zoom)
-          nd.baseZ = 0;
-          nd.x = nd.baseX;
-          nd.y = nd.baseY;
-          nd.z = nd.baseZ;
+      rootPool.forEach((nd) => {
+        if (usedInRootUnits.has(nd.id)) return;
+        const sps = (fSpousesOf.get(nd.id) || []).filter(sid => !usedInRootUnits.has(sid) && !fChildrenOf.has(sid) && filteredIds.has(sid));
+        if (sps.length > 0) {
+          const spNode = nodeById.get(sps[0]);
+          usedInRootUnits.add(nd.id);
+          usedInRootUnits.add(spNode.id);
+          // Ordonner le couple de manière déterministe : Homme à gauche, Femme à droite
+          const leftN = (nd.person.gender === 'F' && spNode.person.gender !== 'F') ? spNode : nd;
+          const rightN = leftN === nd ? spNode : nd;
+          rootUnits.push([leftN, rightN]);
+        } else {
+          usedInRootUnits.add(nd.id);
+          rootUnits.push([nd]);
+        }
+      });
+
+      const placed = new Set();
+      const widthMemo = new Map();
+      const measureTreeUnits = (nodeId, stack = new Set()) => {
+        if (widthMemo.has(nodeId)) return widthMemo.get(nodeId);
+        if (stack.has(nodeId)) return 1;
+        stack.add(nodeId);
+        const pars = getOrderedParents(nodeId).filter(pid => !placed.has(pid) && !stack.has(pid));
+        if (!pars.length) {
+          stack.delete(nodeId);
+          widthMemo.set(nodeId, 1);
+          return 1;
+        }
+        let sum = 0;
+        pars.forEach(pid => { sum += measureTreeUnits(pid, stack); });
+        stack.delete(nodeId);
+        const res = Math.max(1, sum);
+        widthMemo.set(nodeId, res);
+        return res;
+      };
+
+      let maxGenPlaced = 0;
+      const placeAscendanceTree = (nodeId, gen, leftSlot) => {
+        if (placed.has(nodeId)) return leftSlot;
+        placed.add(nodeId);
+        const nd = nodeById.get(nodeId);
+        if (!nd) return leftSlot;
+        if (gen > maxGenPlaced) maxGenPlaced = gen;
+        nd.gen = gen;
+        nd.plane = 1;
+        nd.rowKey = `p1-g${gen}`;
+
+        const pars = getOrderedParents(nodeId).filter(pid => !placed.has(pid));
+        if (!pars.length) {
+          nd.baseX = (leftSlot + 0.5) * PLANE1_MIN_GAP_X;
+          return leftSlot + 1;
+        }
+
+        let curSlot = leftSlot;
+        const parentXs = [];
+        pars.forEach((pid) => {
+          const w = measureTreeUnits(pid);
+          placeAscendanceTree(pid, gen + 1, curSlot);
+          const pNode = nodeById.get(pid);
+          if (pNode) parentXs.push(pNode.baseX);
+          curSlot += w;
         });
+
+        // Centrer l'enfant SYMÉTRIQUEMENT sous le milieu exact de ses parents !
+        if (parentXs.length >= 2) {
+          nd.baseX = (parentXs[0] + parentXs[parentXs.length - 1]) * 0.5;
+        } else if (parentXs.length === 1) {
+          nd.baseX = parentXs[0];
+        } else {
+          nd.baseX = (leftSlot + (curSlot - leftSlot) * 0.5) * PLANE1_MIN_GAP_X;
+        }
+        return Math.max(curSlot, leftSlot + 1);
+      };
+
+      let cursorSlot = 0;
+      rootUnits.forEach((unit, uIdx) => {
+        if (uIdx > 0) cursorSlot += 0.45; // Espace propre entre deux familles distinctes
+        if (unit.length === 2) {
+          const [leftPartner, rightPartner] = unit;
+          widthMemo.clear();
+          const wL = measureTreeUnits(leftPartner.id);
+          const afterL = placeAscendanceTree(leftPartner.id, 0, cursorSlot);
+          const gapBetweenPartners = 0.22; // Garde les deux branches parentales bien séparées sans aucun croisement
+          widthMemo.clear();
+          const afterR = placeAscendanceTree(rightPartner.id, 0, Math.max(afterL, cursorSlot + wL) + gapBetweenPartners);
+          cursorSlot = afterR;
+        } else {
+          widthMemo.clear();
+          cursorSlot = placeAscendanceTree(unit[0].id, 0, cursorSlot);
+        }
+      });
+
+      // Placer les éventuels nœuds connectés restants (ex. cycles ou branches détachées)
+      connectedNodes.forEach((nd) => {
+        if (!placed.has(nd.id)) {
+          widthMemo.clear();
+          cursorSlot = placeAscendanceTree(nd.id, 0, cursorSlot + 0.35);
+        }
+      });
+
+      // Centrer l'ensemble du Plan 1 horizontalement et verticalement (enfants en bas, parents au-dessus)
+      let minX1 = Infinity, maxX1 = -Infinity;
+      connectedNodes.forEach((nd) => {
+        if (nd.baseX < minX1) minX1 = nd.baseX;
+        if (nd.baseX > maxX1) maxX1 = nd.baseX;
+      });
+      const cx1 = Number.isFinite(minX1) && Number.isFinite(maxX1) ? (minX1 + maxX1) * 0.5 : 0;
+      connectedNodes.forEach((nd) => {
+        nd.baseX -= cx1;
+        nd.baseY = ((maxGenPlaced / 2) - nd.gen) * PLANE1_ROW_H;
+        nd.baseZ = 0;
+        nd.x = nd.baseX;
+        nd.y = nd.baseY;
+        nd.z = nd.baseZ;
       });
     }
 
-    // PLAN 2 (Z = PLANE2_Z strictement plat en retrait) : actes non reliés, visibles sur ailes gauche/droite
-    if (backPlaneNodes.length > 0) {
-      const hasFrontPlane = connectedNodes.length > 0;
-      if (hasFrontPlane) {
-        let frontMinX = 0;
-        let frontMaxX = 0;
-        connectedNodes.forEach((cn) => {
-          if (cn.baseX < frontMinX) frontMinX = cn.baseX;
-          if (cn.baseX > frontMaxX) frontMaxX = cn.baseX;
+    // Calcul des bornes visuelles indépendantes (gauche / droite) du Plan 1 pour dégager proprement les Plans 2 & 3
+    let leftOuterProj = 0;
+    let rightOuterProj = 0;
+    connectedNodes.forEach((cn) => {
+      const leftEdge = Math.max(0, -cn.baseX + CARD_W * 0.5);
+      const rightEdge = Math.max(0, cn.baseX + CARD_W * 0.5);
+      if (leftEdge > leftOuterProj) leftOuterProj = leftEdge;
+      if (rightEdge > rightOuterProj) rightOuterProj = rightEdge;
+    });
+    const refCam = 1040;
+    const persp2 = (refCam - PLANE2_Z) / refCam; // ~1.29 -> plus petit que le Plan 1
+    const persp3 = (refCam - PLANE3_Z) / refCam; // ~1.58 -> encore plus petit que le Plan 2
+
+    // ========================================================================
+    // PLAN 2 (Z = PLANE2_Z, plus petit) : PERSONNES ISOLÉES (NON FAN)
+    // ========================================================================
+    if (plane2Nodes.length > 0) {
+      const hasFront = connectedNodes.length > 0;
+      if (hasFront) {
+        const leftP2 = [];
+        const rightP2 = [];
+        plane2Nodes.forEach((nd, i) => {
+          if (i % 2 === 0) leftP2.push(nd);
+          else rightP2.push(nd);
         });
-        // Compenser la perspective pour dégager proprement les ailes gauche/droite même en dézoomant
-        const perspFactor = (920 - PLANE2_Z) / 920; // ~1.48
-
-        backPlaneNodes.forEach((nd, i) => {
-          const side = (i % 2 === 0) ? -1 : 1;
-          const wingIdx = Math.floor(i / 2);
-          const colInWing = Math.floor(wingIdx / 3);
-          const rowInWing = wingIdx % 3;
-          const frontEdge = side < 0 ? Math.abs(frontMinX) : Math.abs(frontMaxX);
-          const minClearX = (frontEdge + 205) * perspFactor;
-
-          nd.baseX = side * (minClearX + colInWing * PLANE2_CELL_W);
-          nd.baseY = (rowInWing - 1) * PLANE2_CELL_H;
-          nd.baseZ = PLANE2_Z; // Même Z exact sur tout le Plan 2 -> aucun chevauchement au zoom
-          nd.rowKey = `p2-r${rowInWing}-s${side}`;
+        const placeP2Wing = (list, side, startOuterProj) => {
+          if (!list.length) return startOuterProj;
+          const maxRows = 3;
+          const cardHalfProj = (CARD_W * 0.5) / persp2;
+          const baseCenterX = (startOuterProj + 46 + cardHalfProj) * persp2;
+          let maxOuter = startOuterProj;
+          const numCols = Math.ceil(list.length / maxRows);
+          list.forEach((nd, idx) => {
+            const col = Math.floor(idx / maxRows);
+            const row = idx % maxRows;
+            const colCount = Math.min(maxRows, list.length - col * maxRows);
+            nd.plane = 2;
+            nd.baseX = side * (baseCenterX + col * PLANE2_CELL_W);
+            nd.baseY = (row - (colCount - 1) * 0.5) * PLANE2_CELL_H;
+            nd.baseZ = PLANE2_Z;
+            nd.rowKey = `p2-r${row}-s${side}-c${col}`;
+            nd.x = nd.baseX;
+            nd.y = nd.baseY;
+            nd.z = nd.baseZ;
+            const edgeProj = (Math.abs(nd.baseX) + CARD_W * 0.5) / persp2;
+            if (edgeProj > maxOuter) maxOuter = edgeProj;
+          });
+          return maxOuter;
+        };
+        leftOuterProj = placeP2Wing(leftP2, -1, leftOuterProj);
+        rightOuterProj = placeP2Wing(rightP2, 1, rightOuterProj);
+      } else {
+        const cols = Math.max(2, Math.min(5, Math.ceil(Math.sqrt(plane2Nodes.length * 1.3))));
+        const rows = Math.ceil(plane2Nodes.length / cols);
+        plane2Nodes.forEach((nd, i) => {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const rowCount = Math.min(cols, plane2Nodes.length - row * cols);
+          const totalRowW = (rowCount - 1) * PLANE2_CELL_W;
+          const totalH = (rows - 1) * PLANE2_CELL_H;
+          nd.plane = 2;
+          nd.baseX = -totalRowW / 2 + col * PLANE2_CELL_W;
+          nd.baseY = -totalH / 2 + row * PLANE2_CELL_H;
+          nd.baseZ = PLANE2_Z;
+          nd.rowKey = `p2-r${row}`;
           nd.x = nd.baseX;
           nd.y = nd.baseY;
           nd.z = nd.baseZ;
+          const leftEdge = Math.max(0, (-nd.baseX + CARD_W * 0.5) / persp2);
+          const rightEdge = Math.max(0, (nd.baseX + CARD_W * 0.5) / persp2);
+          if (leftEdge > leftOuterProj) leftOuterProj = leftEdge;
+          if (rightEdge > rightOuterProj) rightOuterProj = rightEdge;
         });
-      } else {
-        const backZ = -320;
-        const cols = Math.max(2, Math.min(5, Math.ceil(Math.sqrt(backPlaneNodes.length * 1.3))));
-        const rows = Math.ceil(backPlaneNodes.length / cols);
+      }
+    }
 
-        backPlaneNodes.forEach((nd, i) => {
+    // ========================================================================
+    // PLAN 3 (Z = PLANE3_Z, encore plus petit) : CERCLE FAN UNIQUEMENT
+    // Personnes issues du Cercle FAN non reliées en famille au Plan 1
+    // ========================================================================
+    if (plane3FanNodes.length > 0) {
+      const hasAnyFront = connectedNodes.length > 0 || plane2Nodes.length > 0;
+      if (hasAnyFront) {
+        const leftP3 = [];
+        const rightP3 = [];
+        // Commencer par le côté le moins large (ex. droite si Plan 2 n'est qu'à gauche) pour un cadre équilibré
+        const firstRight = leftOuterProj >= rightOuterProj;
+        plane3FanNodes.forEach((nd, i) => {
+          const goRight = firstRight ? (i % 2 === 0) : (i % 2 === 1);
+          if (goRight) rightP3.push(nd);
+          else leftP3.push(nd);
+        });
+        const placeP3Wing = (list, side, startOuterProj) => {
+          if (!list.length) return;
+          const maxRows = 4;
+          const cardHalfProj = (CARD_W * 0.5) / persp3;
+          const baseCenterX = (startOuterProj + 42 + cardHalfProj) * persp3;
+          list.forEach((nd, idx) => {
+            const col = Math.floor(idx / maxRows);
+            const row = idx % maxRows;
+            const colCount = Math.min(maxRows, list.length - col * maxRows);
+            nd.plane = 3;
+            nd.baseX = side * (baseCenterX + col * PLANE3_CELL_W);
+            nd.baseY = (row - (colCount - 1) * 0.5) * PLANE3_CELL_H;
+            nd.baseZ = PLANE3_Z;
+            nd.rowKey = `p3-r${row}-s${side}-c${col}`;
+            nd.x = nd.baseX;
+            nd.y = nd.baseY;
+            nd.z = nd.baseZ;
+          });
+        };
+        placeP3Wing(rightP3, 1, rightOuterProj);
+        placeP3Wing(leftP3, -1, leftOuterProj);
+      } else {
+        const cols = Math.max(2, Math.min(6, Math.ceil(Math.sqrt(plane3FanNodes.length * 1.4))));
+        const rows = Math.ceil(plane3FanNodes.length / cols);
+        plane3FanNodes.forEach((nd, i) => {
           const col = i % cols;
           const row = Math.floor(i / cols);
-          const rowCount = Math.min(cols, backPlaneNodes.length - row * cols);
-          const totalRowW = (rowCount - 1) * PLANE2_CELL_W;
-          const totalH = (rows - 1) * PLANE2_CELL_H;
-          nd.baseX = -totalRowW / 2 + col * PLANE2_CELL_W;
-          nd.baseY = -totalH / 2 + row * PLANE2_CELL_H;
-          nd.baseZ = backZ;
-          nd.rowKey = `p2-r${row}`;
+          const rowCount = Math.min(cols, plane3FanNodes.length - row * cols);
+          const totalRowW = (rowCount - 1) * PLANE3_CELL_W;
+          const totalH = (rows - 1) * PLANE3_CELL_H;
+          nd.plane = 3;
+          nd.baseX = -totalRowW / 2 + col * PLANE3_CELL_W;
+          nd.baseY = -totalH / 2 + row * PLANE3_CELL_H;
+          nd.baseZ = PLANE3_Z;
+          nd.rowKey = `p3-r${row}`;
           nd.x = nd.baseX;
           nd.y = nd.baseY;
           nd.z = nd.baseZ;
@@ -778,10 +1217,14 @@
       }
     }
 
-    state.nodes = rawNodes;
-    state.links = links;
+    state.nodes = filteredNodes;
+    state.links = filteredLinks;
 
-    if (state.selectedNodeId && !nodeById.has(state.selectedNodeId)) {
+    if (typeof window.updateFuturCompareBadge === 'function') {
+      try { window.updateFuturCompareBadge(); } catch (_) {}
+    }
+
+    if (state.selectedNodeId && !filteredIds.has(state.selectedNodeId)) {
       state.selectedNodeId = null;
       if (state.sheetMode === 'small') setSheetMode('mini');
     }
@@ -798,37 +1241,109 @@
   }
 
   function projectPoint(wx, wy, wz) {
+    // Vue strictement de face (zéro orbite, zéro inclinaison) : pan X/Y + zoom in/out uniquement
     const tx = wx - state.panX;
     const ty = wy - state.panY;
     const tz = wz - state.panZ;
-
-    const effYaw = state.yaw + state.dragTiltYaw + state.hoverTiltYaw;
-    const effPitch = state.pitch + state.dragTiltPitch + state.hoverTiltPitch;
-
-    const cy = Math.cos(effYaw);
-    const sy = Math.sin(effYaw);
-    const rx = tx * cy - tz * sy;
-    const rz1 = tx * sy + tz * cy;
-
-    const cp = Math.cos(effPitch);
-    const sp = Math.sin(effPitch);
-    const ry = ty * cp - rz1 * sp;
-    const rz = ty * sp + rz1 * cp;
-
     const focal = 860;
-    const depth = state.camDist - rz;
+    const depth = state.camDist - tz;
     if (depth < 80) return null;
     const scale = focal / depth;
     return {
-      sx: state.width * 0.5 + rx * scale,
-      sy: state.height * 0.5 + ry * scale,
+      sx: state.width * 0.5 + tx * scale,
+      sy: state.height * 0.5 + ty * scale,
       scale,
       depth
     };
   }
 
+  function _drawChainLinkGlyph(ctx, cx, cy, size, color) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-Math.PI / 4);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1.25, size * 0.145);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const w = size * 0.56;
+    const h = size * 0.34;
+    const r = h * 0.5;
+    const shift = size * 0.21;
+    // Maillon gauche
+    _drawRoundedRect(ctx, -shift - w * 0.5, -h * 0.5, w, h, r);
+    ctx.stroke();
+    // Maillon droit entrelacé
+    _drawRoundedRect(ctx, shift - w * 0.5, -h * 0.5, w, h, r);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function _drawSameEntityConnectors(ctx, drawList, isDark) {
+    // Regrouper les cartes déployées par personne (n.docs.length > 1 & fanT > 0.12)
+    const byNode = new Map();
+    drawList.forEach((it) => {
+      if (!it || !it.node || it.node.docs.length < 2 || it.node.fanT < 0.12) return;
+      if (!byNode.has(it.node.id)) byNode.set(it.node.id, []);
+      byNode.get(it.node.id).push(it);
+    });
+    if (byNode.size === 0) return;
+
+    const blueColor = isDark ? '#0091FF' : '#0088FF';
+    const pillBg = isDark ? '#1C1C1E' : '#FFFFFF';
+    const pillBorder = isDark ? 'rgba(0, 145, 255, 0.52)' : 'rgba(0, 136, 255, 0.42)';
+
+    byNode.forEach((items) => {
+      items.sort((a, b) => a.docIdx - b.docIdx);
+      const fanAlpha = Math.max(0, Math.min(1, (items[0].node.fanT - 0.12) / 0.55));
+      if (fanAlpha <= 0.01) return;
+
+      for (let i = 0; i < items.length - 1; i++) {
+        const leftIt = items[i];
+        const rightIt = items[i + 1];
+        const scL = leftIt.proj.scale * (leftIt.extraScale || 1);
+        const scR = rightIt.proj.scale * (rightIt.extraScale || 1);
+        const sc = Math.min(scL, scR);
+        const x1 = leftIt.proj.sx + (CARD_W * scL) * 0.5;
+        const y1 = leftIt.proj.sy;
+        const x2 = rightIt.proj.sx - (CARD_W * scR) * 0.5;
+        const y2 = rightIt.proj.sy;
+        const gap = x2 - x1;
+        if (gap < 8) continue;
+
+        const mx = (x1 + x2) * 0.5;
+        const my = (y1 + y2) * 0.5;
+        const badgeR = Math.max(7.5, Math.min(12, Math.min(gap * 0.34, 11.5 * sc)));
+
+        ctx.save();
+        ctx.globalAlpha = fanAlpha;
+
+        // Trait court Apple Blue reliant les deux fiches de la même entité
+        ctx.beginPath();
+        ctx.moveTo(x1 + 1, y1);
+        ctx.lineTo(x2 - 1, y2);
+        ctx.strokeStyle = blueColor;
+        ctx.lineWidth = Math.max(1.5, 2.0 * sc);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        // Pastille ronde centrale portant le petit chaînon 🔗
+        ctx.beginPath();
+        ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
+        ctx.fillStyle = pillBg;
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.0, 1.35 * sc);
+        ctx.strokeStyle = pillBorder;
+        ctx.stroke();
+
+        _drawChainLinkGlyph(ctx, mx, my, badgeR * 1.28, blueColor);
+        ctx.restore();
+      }
+    });
+  }
+
   function _drawLinks3D(ctx, nodePosMap, isDark) {
     state.links.forEach((lk, idx) => {
+      if (lk.kind === 'fan' && !state.showFanLinks) return;
       const from = nodePosMap.get(lk.fromId);
       const to = nodePosMap.get(lk.toId);
       if (!from || !to) return;
@@ -847,60 +1362,172 @@
         }
       }
 
-      const p1 = projectPoint(from.x, from.y - 84, from.z);
-      const p2 = projectPoint(to.x, to.y + 84, to.z);
-      const midX = (from.x + to.x) * 0.5;
-      const midY = (from.y + to.y) * 0.5;
-      const midZ = (from.z + to.z) * 0.5;
-      const pm = projectPoint(midX, midY, midZ);
+      let p1, p2, pm;
+      if (lk.kind === 'couple') {
+        const fromLeft = from.x <= to.x;
+        p1 = projectPoint(from.x + (fromLeft ? 68 : -68), from.y, from.z);
+        p2 = projectPoint(to.x + (fromLeft ? -68 : 68), to.y, to.z);
+        pm = projectPoint((from.x + to.x) * 0.5, (from.y + to.y) * 0.5 - 10, (from.z + to.z) * 0.5);
+      } else if (lk.kind === 'fan') {
+        p1 = projectPoint(from.x, from.y, from.z);
+        p2 = projectPoint(to.x, to.y, to.z);
+        pm = projectPoint((from.x + to.x) * 0.5, (from.y + to.y) * 0.5 - 38, (from.z + to.z) * 0.5);
+      } else {
+        p1 = projectPoint(from.x, from.y - 84, from.z);
+        p2 = projectPoint(to.x, to.y + 84, to.z);
+        pm = projectPoint((from.x + to.x) * 0.5, (from.y + to.y) * 0.5, (from.z + to.z) * 0.5);
+      }
       if (!p1 || !p2 || !pm) return;
 
+      // Palette Apple HIG 27 à séparation chromatique maximale + motifs géométriques uniques lisibles en Noir & Blanc
       const colorMap = {
-        verified: isDark ? '#30D158' : '#34C759',
-        draft:    isDark ? '#FF9230' : '#FF8D28',
-        broken:   isDark ? '#FF4245' : '#FF383C',
+        verified: isDark ? '#30D158' : '#34C759', // Vert — trait plein épais
+        draft:    isDark ? '#FF9230' : '#FF8D28', // Orange — tirets longs + anneaux creux
+        broken:   isDark ? '#FF4245' : '#FF383C', // Rouge — tiret-point + pastille × centrale
+        couple:   isDark ? '#DB34F2' : '#CB30E0', // Violet — double trait parallèle (=)
+        fan:      isDark ? '#98989F' : '#8E8E93', // Gris neutre — pointillés ronds fins
         gedcom:   isDark ? '#0091FF' : '#0088FF'
       };
       const strokeColor = colorMap[lk.status] || colorMap.gedcom;
       const isHighlighted = state.selectedNodeId === lk.fromId || state.selectedNodeId === lk.toId;
+      const sc = Math.min(p1.scale, p2.scale);
+
+      const traceCurve = (ox, oy) => {
+        ctx.beginPath();
+        if (drawFrac >= 0.999) {
+          ctx.moveTo(p1.sx + ox, p1.sy + oy);
+          ctx.quadraticCurveTo(pm.sx + ox, pm.sy + oy, p2.sx + ox, p2.sy + oy);
+        } else {
+          const steps = 22;
+          ctx.moveTo(p1.sx + ox, p1.sy + oy);
+          for (let s = 1; s <= steps; s++) {
+            const t = (s / steps) * drawFrac;
+            const inv = 1 - t;
+            const bx = inv * inv * (p1.sx + ox) + 2 * inv * t * (pm.sx + ox) + t * t * (p2.sx + ox);
+            const by = inv * inv * (p1.sy + oy) + 2 * inv * t * (pm.sy + oy) + t * t * (p2.sy + oy);
+            ctx.lineTo(bx, by);
+          }
+        }
+      };
 
       ctx.save();
-      ctx.beginPath();
-      if (drawFrac >= 0.999) {
-        ctx.moveTo(p1.sx, p1.sy);
-        ctx.quadraticCurveTo(pm.sx, pm.sy, p2.sx, p2.sy);
-      } else {
-        const steps = 22;
-        ctx.moveTo(p1.sx, p1.sy);
-        for (let s = 1; s <= steps; s++) {
-          const t = (s / steps) * drawFrac;
-          const inv = 1 - t;
-          const bx = inv * inv * p1.sx + 2 * inv * t * pm.sx + t * t * p2.sx;
-          const by = inv * inv * p1.sy + 2 * inv * t * pm.sy + t * t * p2.sy;
-          ctx.lineTo(bx, by);
-        }
-      }
-      ctx.lineWidth = Math.max(1.2, (isHighlighted ? 2.6 : 1.9) * Math.min(p1.scale, p2.scale));
       ctx.strokeStyle = strokeColor;
-      ctx.globalAlpha = lk.status === 'gedcom' ? 0.55 : 0.92;
-      if (lk.status === 'gedcom') ctx.setLineDash([6, 6]);
-      ctx.stroke();
+      ctx.lineCap = 'round';
 
-      ctx.setLineDash([]);
-      const rDot = Math.max(2.2, 3.6 * Math.min(p1.scale, p2.scale));
-      ctx.fillStyle = strokeColor;
-      ctx.beginPath(); ctx.arc(p1.sx, p1.sy, rDot, 0, Math.PI * 2); ctx.fill();
-      if (drawFrac >= 0.98) {
-        ctx.beginPath(); ctx.arc(p2.sx, p2.sy, rDot, 0, Math.PI * 2); ctx.fill();
+      if (lk.kind === 'couple') {
+        // UNION / COUPLE : Double trait parallèle (=) — immédiatement identifiable même en N&B
+        const dx = p2.sx - p1.sx;
+        const dy = p2.sy - p1.sy;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * Math.max(1.8, 2.5 * sc);
+        const ny = (dx / len) * Math.max(1.8, 2.5 * sc);
+        ctx.lineWidth = Math.max(1.15, (isHighlighted ? 1.85 : 1.45) * sc);
+        ctx.globalAlpha = isHighlighted ? 1.0 : 0.92;
+        ctx.setLineDash([]);
+        traceCurve(nx, ny);
+        ctx.stroke();
+        traceCurve(-nx, -ny);
+        ctx.stroke();
+      } else if (lk.kind === 'fan') {
+        // CERCLE FAN : Pointillés ronds fins (• • • •)
+        ctx.lineWidth = Math.max(1.3, (isHighlighted ? 2.4 : 1.9) * sc);
+        ctx.globalAlpha = isHighlighted ? 0.92 : 0.62;
+        ctx.setLineDash([0.8, Math.max(4.5, 6.2 * sc)]);
+        traceCurve(0, 0);
+        ctx.stroke();
+      } else if (lk.status === 'verified') {
+        // PROUVÉ GPS : Trait plein épais et massif
+        ctx.lineWidth = Math.max(2.2, (isHighlighted ? 3.8 : 3.1) * sc);
+        ctx.globalAlpha = isHighlighted ? 1.0 : 0.94;
+        ctx.setLineDash([]);
+        traceCurve(0, 0);
+        ctx.stroke();
+      } else if (lk.status === 'draft') {
+        // QUARANTAINE : Tirets longs réguliers
+        ctx.lineWidth = Math.max(1.6, (isHighlighted ? 2.7 : 2.2) * sc);
+        ctx.globalAlpha = isHighlighted ? 1.0 : 0.92;
+        ctx.setLineDash([Math.max(7, 10.5 * sc), Math.max(4, 5.8 * sc)]);
+        traceCurve(0, 0);
+        ctx.stroke();
+      } else if (lk.status === 'broken') {
+        // CONFLIT / HOMONYME : Tiret-point-tiret + pastille × centrale
+        ctx.lineWidth = Math.max(1.8, (isHighlighted ? 3.0 : 2.4) * sc);
+        ctx.globalAlpha = 0.96;
+        ctx.setLineDash([Math.max(5.5, 7.5 * sc), Math.max(3, 3.8 * sc), Math.max(1.4, 2.0 * sc), Math.max(3, 3.8 * sc)]);
+        traceCurve(0, 0);
+        ctx.stroke();
+      } else {
+        ctx.lineWidth = Math.max(1.4, 2.0 * sc);
+        ctx.globalAlpha = 0.72;
+        ctx.setLineDash([6, 6]);
+        traceCurve(0, 0);
+        ctx.stroke();
       }
 
+      // Extrémités géométriques distinctives (points pleins GPS, anneaux creux Quarantaine, etc.)
+      ctx.setLineDash([]);
+      const rDot = Math.max(2.0, (lk.kind === 'fan' ? 2.2 : (lk.status === 'verified' ? 4.2 : 3.5)) * sc);
+      const drawEndMarker = (ex, ey) => {
+        if (lk.status === 'draft') {
+          ctx.beginPath();
+          ctx.arc(ex, ey, rDot, 0, Math.PI * 2);
+          ctx.fillStyle = state.bgColor;
+          ctx.fill();
+          ctx.lineWidth = Math.max(1.4, 1.8 * sc);
+          ctx.strokeStyle = strokeColor;
+          ctx.stroke();
+        } else if (lk.kind === 'couple') {
+          // Petit losange sur les extrémités du double trait d'union
+          const d = rDot * 1.15;
+          ctx.beginPath();
+          ctx.moveTo(ex, ey - d);
+          ctx.lineTo(ex + d, ey);
+          ctx.lineTo(ex, ey + d);
+          ctx.lineTo(ex - d, ey);
+          ctx.closePath();
+          ctx.fillStyle = strokeColor;
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(ex, ey, rDot, 0, Math.PI * 2);
+          ctx.fillStyle = strokeColor;
+          ctx.fill();
+        }
+      };
+
+      drawEndMarker(p1.sx, p1.sy);
+      if (drawFrac >= 0.98) {
+        drawEndMarker(p2.sx, p2.sy);
+      }
+
+      // Pastille × centrale pour les liens en Conflit (100 % lisible en Noir & Blanc)
+      if (lk.status === 'broken' && drawFrac >= 0.65) {
+        const midX = 0.25 * p1.sx + 0.5 * pm.sx + 0.25 * p2.sx;
+        const midY = 0.25 * p1.sy + 0.5 * pm.sy + 0.25 * p2.sy;
+        const br = Math.max(6.5, 8.2 * sc);
+        ctx.beginPath();
+        ctx.arc(midX, midY, br, 0, Math.PI * 2);
+        ctx.fillStyle = strokeColor;
+        ctx.fill();
+        const cr = br * 0.44;
+        ctx.beginPath();
+        ctx.moveTo(midX - cr, midY - cr);
+        ctx.lineTo(midX + cr, midY + cr);
+        ctx.moveTo(midX + cr, midY - cr);
+        ctx.lineTo(midX - cr, midY + cr);
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = Math.max(1.4, 1.8 * sc);
+        ctx.stroke();
+      }
+
+      // Pulse discret sur les liens Prouvé GPS
       if (!state.reducedMotion && drawFrac >= 1 && lk.status === 'verified') {
         const t = ((state.elapsed * 0.30 + idx * 0.23) % 1);
         const inv = 1 - t;
         const bx = inv * inv * p1.sx + 2 * inv * t * pm.sx + t * t * p2.sx;
         const by = inv * inv * p1.sy + 2 * inv * t * pm.sy + t * t * p2.sy;
         ctx.beginPath();
-        ctx.arc(bx, by, Math.max(2.3, 4 * pm.scale), 0, Math.PI * 2);
+        ctx.arc(bx, by, Math.max(2.6, 4.3 * pm.scale), 0, Math.PI * 2);
         ctx.fillStyle = strokeColor;
         ctx.globalAlpha = 0.95;
         ctx.fill();
@@ -944,7 +1571,7 @@
     const nodePosMap = new Map();
     const bobAmp = state.reducedMotion ? 0 : 3.8;
     const fanEase = 1 - Math.exp(-9.0 * dt);
-    const spreadSpacing = 154;
+    const spreadSpacing = 168;
 
     // Calculer l'écartement anti-chevauchement des voisins sur la même rangée quand une pile se déploie gauche -> droite
     const selNode = state.selectedNodeId ? state.nodes.find(n => n.id === state.selectedNodeId) : null;
@@ -1079,6 +1706,7 @@
     backItems.forEach(drawSpriteItem);
     _drawLinks3D(ctx, nodePosMap, isDark);
     frontItems.forEach(drawSpriteItem);
+    _drawSameEntityConnectors(ctx, drawList, isDark);
   }
 
   function _hitTest(clientX, clientY, isTouch = false) {
@@ -1097,10 +1725,11 @@
   }
 
   // ==========================================================================
-  // LÉGENDE DES LIENS (BOUTON i HAUT DROITE + POPOVER LIQUID GLASS)
+  // LÉGENDE DES LIENS & FILTRE ÉTUDE VILLAGEOISE (RAIL DROIT APPLE HIG 27)
   // ==========================================================================
   function toggleLegend(forceState) {
     state.legendOpen = typeof forceState === 'boolean' ? forceState : !state.legendOpen;
+    if (state.legendOpen && state.filterOpen) closeFilter();
     const pop = document.getElementById('futur-legend-popover');
     const btn = document.getElementById('futur-legend-btn');
     if (btn) {
@@ -1120,6 +1749,101 @@
 
   function closeLegend() {
     if (state.legendOpen) toggleLegend(false);
+  }
+
+  function _syncFilterPopoverUI() {
+    const counts = state.scopeCounts || { all: 0, tree: 0, village: 0, fan: 0 };
+    ['all', 'tree', 'village', 'fan'].forEach(key => {
+      const cEl = document.getElementById(`futur-filter-count-${key}`);
+      if (cEl) cEl.textContent = String(counts[key] || 0);
+      const optBtn = document.querySelector(`.futur-filter-option[data-scope="${key}"]`);
+      if (optBtn) {
+        const active = (state.scopeFilter || 'all') === key;
+        optBtn.classList.toggle('is-selected', active);
+        optBtn.setAttribute('aria-checked', active ? 'true' : 'false');
+      }
+    });
+    const btn = document.getElementById('futur-filter-btn');
+    if (btn) {
+      const isFiltered = (state.scopeFilter || 'all') !== 'all';
+      btn.classList.toggle('is-filtered', isFiltered);
+      btn.classList.toggle('is-active', state.filterOpen || isFiltered);
+    }
+  }
+
+  function toggleFilter(forceState) {
+    state.filterOpen = typeof forceState === 'boolean' ? forceState : !state.filterOpen;
+    if (state.filterOpen && state.legendOpen) closeLegend();
+    const pop = document.getElementById('futur-filter-popover');
+    const btn = document.getElementById('futur-filter-btn');
+    _syncFilterPopoverUI();
+    if (btn) btn.setAttribute('aria-expanded', state.filterOpen ? 'true' : 'false');
+    if (!pop) return;
+    if (state.filterOpen) {
+      pop.classList.remove('hidden');
+      void pop.offsetWidth;
+      pop.classList.add('is-open');
+    } else {
+      pop.classList.remove('is-open');
+      setTimeout(() => { if (!state.filterOpen && pop) pop.classList.add('hidden'); }, 220);
+    }
+  }
+
+  function closeFilter() {
+    if (state.filterOpen) toggleFilter(false);
+  }
+
+  function setScopeFilter(scope) {
+    const valid = ['all', 'tree', 'village', 'fan'].includes(scope) ? scope : 'all';
+    closeFilter();
+    if (valid === state.scopeFilter) return;
+
+    const canvas = state.canvas || document.getElementById('futur-3d-canvas');
+    const tok = ++state.filterTransitionToken;
+
+    const applyNewScope = () => {
+      if (tok !== state.filterTransitionToken) return;
+      state.scopeFilter = valid;
+      buildSceneGraph();
+      resetCamera(true);
+      if (state.sheetMode === 'large') renderSearchResults();
+    };
+
+    if (!canvas || state.reducedMotion) {
+      applyNewScope();
+      return;
+    }
+
+    // Phase 1 : disparition douce en flou + fondu
+    canvas.classList.add('is-filter-blur-out');
+
+    setTimeout(() => {
+      if (tok !== state.filterTransitionToken) return;
+      applyNewScope();
+      // Laisser 2 frames de rendu GPU du nouveau graphe avant de réapparaître en fondu + défloutage
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (tok !== state.filterTransitionToken) return;
+          canvas.classList.remove('is-filter-blur-out');
+        });
+      });
+    }, 220);
+  }
+
+  function togglePersonVillageStudy(personId) {
+    if (!personId || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+    const p = db.people.find(x => x.id === personId);
+    if (!p) return;
+    const nd = state.nodes.find(n => n.id === personId);
+    const curVillage = nd ? !!nd.isVillageStudy : (p.isVillageStudy === true);
+    p.isVillageStudy = !curVillage;
+    if (typeof window.savePersonMetaSidecar === 'function') window.savePersonMetaSidecar();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    buildSceneGraph();
+    if (state.sheetMode === 'small') renderPersonSheet();
+    if (typeof showToast === 'function') {
+      showToast(p.isVillageStudy ? 'Classé dans Étude villageoise' : 'Rattaché à Mon arbre');
+    }
   }
 
   // ==========================================================================
@@ -1223,9 +1947,11 @@
 
     if (state.sheetMode === 'large') {
       closeLegend();
+      closeFilter();
       renderSearchResults();
     } else if (state.sheetMode === 'small') {
       closeLegend();
+      closeFilter();
       renderPersonSheet();
     }
   }
@@ -1436,9 +2162,11 @@
     }
 
     const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
-    const activeDoc = nd.docs[nd.activeDocIdx || 0] || nd.docs[0];
+    const activeIdx = nd.activeDocIdx || 0;
+    const activeDoc = nd.docs[activeIdx] || nd.docs[0];
     const safeId = esc(nd.id);
     const safeAct = esc(activeDoc ? activeDoc.actKey : 'birth');
+    const targetOpenId = esc((activeDoc && activeDoc.isAppearance && activeDoc.subjectPersonId) ? activeDoc.subjectPersonId : nd.id);
     const { birth, death } = _formatPersonFullBirthDeath(nd.person);
 
     const datesParts = [];
@@ -1446,12 +2174,27 @@
     if (death) datesParts.push(death === 'Vivant' ? 'Vivant' : `Décédé(e) ${death}`);
     const datesLine = datesParts.length > 0 ? datesParts.join(' · ') : 'Dates non renseignées';
 
+    const coh = (typeof window.evaluatePersonCardCoherence === 'function')
+      ? window.evaluatePersonCardCoherence(nd.person)
+      : { isPure100: true, docCount: nd.docs.length, conflicts: [] };
+    const cohPillHtml = nd.docs.length > 0
+      ? (coh.isPure100
+          ? `<span class="fiche-coherence-pill is-pure" title="Tous les documents de cette carte sont cohérents à 100 %">✓ 100 % · ${nd.docs.length} doc${nd.docs.length > 1 ? 's' : ''}</span>`
+          : `<span class="fiche-coherence-pill is-conflict" title="${esc(coh.conflicts.join(' · '))}">⚠ Conflit (${coh.conflicts.length})</span>`)
+      : '';
+    const scopeToggleHtml = `
+      <button type="button" onclick="event.stopPropagation(); Futur3DEngine.togglePersonVillageStudy('${safeId}')" class="futur-scope-tag-btn ${nd.isVillageStudy ? 'is-village' : 'is-tree'}" title="${nd.isVillageStudy ? 'Basculer dans Mon arbre' : 'Classer en Étude villageoise (hors arbre)'}">
+        <i data-lucide="map-pin"></i>
+        <span>${nd.isVillageStudy ? 'Étude villageoise' : 'Mon arbre'}</span>
+      </button>
+    `;
+
     const docChipsHtml = nd.docs.length > 0 ? `
       <div class="futur-3d-doc-chips">
         ${nd.docs.map((d, idx) => {
-          const isAct = idx === (nd.activeDocIdx || 0);
+          const isAct = idx === activeIdx;
           return `
-            <button type="button" onclick="event.stopPropagation(); Futur3DEngine.selectDocInRow(${idx})" class="futur-3d-doc-chip ${isAct ? 'is-active' : ''}" aria-pressed="${isAct ? 'true' : 'false'}">
+            <button type="button" onclick="event.stopPropagation(); Futur3DEngine.selectDocInRow(${idx})" class="futur-3d-doc-chip ${isAct ? 'is-active' : ''}" aria-pressed="${isAct ? 'true' : 'false'}" title="${esc(d.docNature || d.actLabel)}">
               <span>${esc(d.actLabel)}</span>
             </button>
           `;
@@ -1467,14 +2210,15 @@
         <div class="futur-sheet-small-titlewrap min-w-0">
           <div class="futur-3d-inspector-name truncate">${esc(nd.fullName)}</div>
           <div class="futur-3d-inspector-sub truncate">${esc(datesLine)}</div>
+          <div class="futur-sheet-meta-pills">${cohPillHtml}${scopeToggleHtml}</div>
         </div>
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.editExtraction('${safeId}', '${safeAct}')" class="futur-sheet-close-btn futur-sheet-edit-btn" title="Modifier l'extraction" aria-label="Modifier l'extraction">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.editExtraction('${targetOpenId}', '${safeAct}')" class="futur-sheet-close-btn futur-sheet-edit-btn" title="Modifier l'extraction" aria-label="Modifier l'extraction">
           <i data-lucide="square-pen"></i>
         </button>
       </div>
       ${docChipsHtml}
       <div class="futur-sheet-actions">
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openAct('${safeId}', '${safeAct}')" class="futur-3d-btn-secondary flex-1 justify-center">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.openAct('${targetOpenId}', '${safeAct}')" class="futur-3d-btn-secondary flex-1 justify-center">
           <i data-lucide="file-text"></i>
           <span>Ouvrir l'acte</span>
         </button>
@@ -1482,7 +2226,7 @@
           <i data-lucide="user"></i>
           <span>Voir la fiche</span>
         </button>
-        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.deleteCard('${safeId}', '${safeAct}')" class="futur-3d-btn-destructive" title="Supprimer cette carte et ses liens" aria-label="Supprimer cette carte">
+        <button type="button" onclick="event.stopPropagation(); Futur3DEngine.deleteCard('${safeId}', '${safeAct}', ${activeIdx})" class="futur-3d-btn-destructive" title="Supprimer cette carte et ses liens" aria-label="Supprimer cette carte">
           <i data-lucide="trash-2"></i>
         </button>
       </div>
@@ -1560,7 +2304,10 @@
     window.visualViewport.addEventListener('scroll', syncVv);
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !state.active) return;
-      if (state.legendOpen) {
+      if (state.filterOpen) {
+        e.stopPropagation();
+        closeFilter();
+      } else if (state.legendOpen) {
         e.stopPropagation();
         closeLegend();
       } else if (state.sheetMode !== 'mini') {
@@ -1692,15 +2439,12 @@
         state.pinchStartCam = state.targetCamDist;
         state.pinchMidX = (pts[0].x + pts[1].x) * 0.5;
         state.pinchMidY = (pts[0].y + pts[1].y) * 0.5;
-        state.pinchStartYaw = state.targetYaw;
-        state.pinchStartPitch = state.targetPitch;
         state.dragging = false;
         return;
       }
 
       state.dragging = true;
-      const isTouch = e.pointerType === 'touch' || _isTouchPrimary();
-      state.dragMode = (!isTouch && (e.button === 2 || e.shiftKey)) ? 'orbit' : 'pan';
+      state.dragMode = 'pan';
       state.lastX = e.clientX;
       state.lastY = e.clientY;
     });
@@ -1716,15 +2460,19 @@
         const midX = (pts[0].x + pts[1].x) * 0.5;
         const midY = (pts[0].y + pts[1].y) * 0.5;
 
+        // Pincement à 2 doigts : zoom in/out + glissement gauche/droite/haut/bas uniquement (zéro orbite)
         if (state.pinchStartDist > 10) {
           const factor = state.pinchStartDist / Math.max(10, dist);
-          state.targetCamDist = Math.max(260, Math.min(2400, state.pinchStartCam * factor));
+          state.targetCamDist = Math.max(260, Math.min(2800, state.pinchStartCam * factor));
           if (state.targetCamDist > 1100) state.targetPanZ += (0 - state.targetPanZ) * 0.14;
         }
         const dMidX = midX - state.pinchMidX;
         const dMidY = midY - state.pinchMidY;
-        state.targetYaw = Math.max(-1.15, Math.min(1.15, state.pinchStartYaw + dMidX * 0.0055));
-        state.targetPitch = Math.max(-0.85, Math.min(0.85, state.pinchStartPitch + dMidY * 0.0055));
+        const panScale = state.camDist / 860;
+        state.targetPanX -= dMidX * panScale;
+        state.targetPanY -= dMidY * panScale;
+        state.pinchMidX = midX;
+        state.pinchMidY = midY;
         state.dragMoved = true;
         return;
       }
@@ -1736,27 +2484,10 @@
         state.lastX = e.clientX;
         state.lastY = e.clientY;
 
-        if (state.dragMode === 'orbit') {
-          state.targetYaw = Math.max(-1.15, Math.min(1.15, state.targetYaw + dx * 0.006));
-          state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.006));
-        } else {
-          const panScale = state.camDist / 860;
-          state.targetPanX -= dx * panScale;
-          state.targetPanY -= dy * panScale;
-          // Parallaxe inertielle 3D fluide entre le Plan 1 et le Plan 2 lors du glissement
-          if (!state.reducedMotion) {
-            state.dragTiltYaw = Math.max(-0.22, Math.min(0.22, state.dragTiltYaw + dx * 0.0014));
-            state.dragTiltPitch = Math.max(-0.15, Math.min(0.15, state.dragTiltPitch + dy * 0.0011));
-          }
-        }
+        const panScale = state.camDist / 860;
+        state.targetPanX -= dx * panScale;
+        state.targetPanY -= dy * panScale;
       } else if (e.pointerType !== 'touch') {
-        if (!state.reducedMotion && state.width > 0 && state.height > 0) {
-          const rect = canvas.getBoundingClientRect();
-          const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-          const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-          state.targetHoverYaw = nx * 0.065;
-          state.targetHoverPitch = -ny * 0.045;
-        }
         const hit = _hitTest(e.clientX, e.clientY, false);
         const newHover = hit ? hit.nodeId : null;
         if (newHover !== state.hoveredNodeId) {
@@ -1775,6 +2506,7 @@
 
       if (wasDragging && !moved && e.button !== 2) {
         if (state.legendOpen) closeLegend();
+        if (state.filterOpen) closeFilter();
         const hit = _hitTest(e.clientX, e.clientY, isTouch);
         if (hit) {
           if (state.selectedNodeId === hit.nodeId) {
@@ -1820,35 +2552,26 @@
       const dx = e.deltaX * mult;
 
       if (e.shiftKey) {
-        // Shift + molette : rotation orbitale 3D libre autour des 2 plans
-        state.targetYaw = Math.max(-1.15, Math.min(1.15, state.targetYaw + (dx || dy) * 0.0032));
-        state.targetPitch = Math.max(-0.85, Math.min(0.85, state.targetPitch + dy * 0.0022));
+        // Shift + molette : déplacement horizontal gauche/droite (jamais d'orbite)
+        const panScale = state.camDist / 860;
+        state.targetPanX += (dx || dy) * panScale * 0.65;
         return;
       }
 
-      // Zoom/dézoom fluide traversant la profondeur 3D entre Plan 1 (Z=0) et Plan 2 (Z=-440)
+      // Zoom/dézoom frontal pur (zéro orbite, zéro inclinaison)
       const nextDist = state.targetCamDist * (1 + dy * 0.0013);
       if (dy < 0 && state.targetCamDist <= 420 && state.nodes.some(n => !n.connected)) {
-        // Continuer à zoomer plonge en profondeur vers le Plan 2
-        state.targetPanZ = Math.max(PLANE2_Z, state.targetPanZ + dy * 0.9);
+        const deepestZ = state.nodes.some(n => n.plane === 3) ? PLANE3_Z : PLANE2_Z;
+        state.targetPanZ = Math.max(deepestZ, state.targetPanZ + dy * 0.9);
       } else if (dy > 0 && state.targetPanZ < 0) {
-        // Dézoomer remonte d'abord du Plan 2 vers le Plan 1
         state.targetPanZ = Math.min(0, state.targetPanZ + dy * 1.1);
       }
-      state.targetCamDist = Math.max(260, Math.min(2400, nextDist));
+      state.targetCamDist = Math.max(260, Math.min(2800, nextDist));
 
-      // Défilement horizontal trackpad -> légère orbite/parallaxe 3D
+      // Défilement horizontal trackpad -> pan gauche/droite pur
       if (Math.abs(dx) > 1.5) {
         const panScale = state.camDist / 860;
         state.targetPanX += dx * panScale * 0.65;
-        if (!state.reducedMotion) {
-          state.dragTiltYaw = Math.max(-0.20, Math.min(0.20, state.dragTiltYaw - dx * 0.0012));
-        }
-      } else if (!state.reducedMotion && state.width > 0) {
-        // Subtil angle 3D cinétique au zoom/dézoom pour sentir immédiatement le relief entre les 2 plans
-        const rect = canvas.getBoundingClientRect();
-        const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
-        state.dragTiltYaw = Math.max(-0.18, Math.min(0.18, state.dragTiltYaw + nx * Math.sign(dy) * -0.018));
       }
     }, { passive: false });
 
@@ -1857,7 +2580,7 @@
     });
   }
 
-  function resetCamera() {
+  function resetCamera(immediate = false) {
     state.targetYaw = 0;
     state.targetPitch = 0;
     state.targetPanX = 0;
@@ -1865,9 +2588,36 @@
     state.targetPanZ = 0;
     state.targetHoverYaw = 0;
     state.targetHoverPitch = 0;
-    const hasFront = state.nodes.some(n => n.connected);
-    const hasBack = state.nodes.some(n => !n.connected);
-    state.targetCamDist = (hasFront && hasBack) ? 1060 : (state.nodes.length > 10 ? 1120 : 920);
+
+    // Cadrage automatique adaptatif sur les 3 plans (Plan 1 + Plan 2 + Plan 3 FAN) pour qu'aucune carte ne sorte de l'écran
+    const focal = 860;
+    const isMob = state.width > 0 && state.width < 680;
+    const padX = isMob ? 24 : 52;
+    const padTop = 82;
+    const padBottom = 112;
+    const availHalfW = Math.max(140, (state.width || 1100) * 0.5 - padX);
+    const availHalfH = Math.max(140, ((state.height || 700) - padTop - padBottom) * 0.5);
+
+    let fitDist = 920;
+    if (state.nodes.length > 0) {
+      let maxNeed = 900;
+      state.nodes.forEach((nd) => {
+        const needX = nd.baseZ + ((Math.abs(nd.baseX) + CARD_W * 0.62) * focal) / availHalfW;
+        const needY = nd.baseZ + ((Math.abs(nd.baseY) + CARD_H * 0.62) * focal) / availHalfH;
+        if (needX > maxNeed) maxNeed = needX;
+        if (needY > maxNeed) maxNeed = needY;
+      });
+      fitDist = Math.max(880, Math.min(2200, Math.ceil(maxNeed)));
+    }
+    state.targetCamDist = fitDist;
+    if (immediate) {
+      state.yaw = 0;
+      state.pitch = 0;
+      state.panX = 0;
+      state.panY = 0;
+      state.panZ = 0;
+      state.camDist = fitDist;
+    }
   }
 
   function animateIncomingDocuments(entries) {
@@ -1928,8 +2678,9 @@
     _bindSheetSwipe();
     resizeCanvas();
     buildSceneGraph();
-    resetCamera();
+    resetCamera(true);
     closeLegend();
+    closeFilter();
 
     // Animation d'entrée fluide de la sheet à l'ouverture de FUTUR
     const sheet = document.getElementById('futur-sheet');
@@ -1952,6 +2703,7 @@
   function unmount() {
     state.active = false;
     closeLegend();
+    closeFilter();
     const stage = document.getElementById('view-futur');
     if (stage) stage.classList.remove('has-large-sheet');
     if (document.documentElement) document.documentElement.classList.remove('futur-sheet-is-large');
@@ -1965,7 +2717,11 @@
     _refreshThemeCache();
     if (!state.active) return;
     resizeCanvas();
+    const prevCount = state.nodes.length;
     buildSceneGraph();
+    if (!state.selectedNodeId && state.nodes.length !== prevCount) {
+      resetCamera(false);
+    }
     if (state.sheetMode === 'small') renderPersonSheet();
     else if (state.sheetMode === 'large') renderSearchResults();
   }
@@ -2007,15 +2763,17 @@
     }
   }
 
-  async function deleteCard(personId, actKey) {
+  async function deleteCard(personId, actKey, docIndex = null) {
     if (!personId || typeof db === 'undefined' || !Array.isArray(db.people)) return;
     const p = db.people.find(x => x.id === personId);
     if (!p) return;
 
     const key = actKey || 'birth';
     const nd = state.nodes.find(n => n.id === personId);
+    const targetDoc = (nd && typeof docIndex === 'number' && nd.docs[docIndex]) ? nd.docs[docIndex] : (nd && nd.docs[nd.activeDocIdx || 0]);
+    const isAppearanceDoc = !!(targetDoc && targetDoc.isAppearance);
     const fullName = (nd && nd.fullName) || `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}`.trim() || 'cette personne';
-    const actLabel = (ACT_META[key] || ACT_META.other).label;
+    const actLabel = (targetDoc && targetDoc.actLabel) || (ACT_META[key] || ACT_META.other).label;
     const isLastCard = !nd || nd.docs.length <= 1;
 
     const msg = isLastCard
@@ -2031,37 +2789,41 @@
       if (!ok) return;
     }
 
-    // 1. Supprimer le brouillon d'enquête de cet acte
-    const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(personId, key) : `${personId}::${key}`;
-    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && enqueteDrafts[dKey]) {
-      delete enqueteDrafts[dKey];
-    }
+    if (isAppearanceDoc && Array.isArray(p.linkedAppearances)) {
+      p.linkedAppearances = p.linkedAppearances.filter(a => !(a && a.docId === targetDoc.appDocId && a.roleKey === targetDoc.appRoleKey));
+    } else {
+      // 1. Supprimer le brouillon d'enquête de cet acte
+      const dKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(personId, key) : `${personId}::${key}`;
+      if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && enqueteDrafts[dKey]) {
+        delete enqueteDrafts[dKey];
+      }
 
-    // 2. Supprimer tout événement correspondant à cet acte sur la personne (y compris fichiers joints et extraction)
-    if (Array.isArray(p.events)) {
-      const matchKey = (ev) => {
-        if (!ev) return false;
-        const t = String(ev.type || '').toLowerCase();
-        const evKey = (t.includes('naiss') || t.includes('bapt')) ? 'birth'
-          : (t.includes('mari') || t.includes('union')) ? 'marriage'
-          : (t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul')) ? 'death'
-          : 'other';
-        return evKey === key;
-      };
-      p.events = p.events.filter(ev => !matchKey(ev));
-    }
+      // 2. Supprimer tout événement correspondant à cet acte sur la personne (y compris fichiers joints et extraction)
+      if (Array.isArray(p.events)) {
+        const matchKey = (ev) => {
+          if (!ev) return false;
+          const t = String(ev.type || '').toLowerCase();
+          const evKey = (t.includes('naiss') || t.includes('bapt')) ? 'birth'
+            : (t.includes('mari') || t.includes('union')) ? 'marriage'
+            : (t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul')) ? 'death'
+            : 'other';
+          return evKey === key;
+        };
+        p.events = p.events.filter(ev => !matchKey(ev));
+      }
 
-    // 3. Nettoyer les liens associés à cet acte
-    if (key === 'birth') {
-      p.fatherId = null;
-      p.motherId = null;
-    } else if (key === 'marriage') {
-      p.spouseIds = [];
-      db.people.forEach((other) => {
-        if (Array.isArray(other.spouseIds)) {
-          other.spouseIds = other.spouseIds.filter(id => id !== personId);
-        }
-      });
+      // 3. Nettoyer les liens associés à cet acte
+      if (key === 'birth') {
+        p.fatherId = null;
+        p.motherId = null;
+      } else if (key === 'marriage') {
+        p.spouseIds = [];
+        db.people.forEach((other) => {
+          if (Array.isArray(other.spouseIds)) {
+            other.spouseIds = other.spouseIds.filter(id => id !== personId);
+          }
+        });
+      }
     }
 
     // 4. Si aucune autre carte ne reste pour cette personne, couper TOUS les liens dans les deux sens et retirer la fiche temporaire
@@ -2070,11 +2832,15 @@
       p.fatherId = null;
       p.motherId = null;
       p.spouseIds = [];
+      p.linkedAppearances = [];
       db.people.forEach((other) => {
         if (other.fatherId === personId) other.fatherId = null;
         if (other.motherId === personId) other.motherId = null;
         if (Array.isArray(other.spouseIds)) {
           other.spouseIds = other.spouseIds.filter(id => id !== personId);
+        }
+        if (Array.isArray(other.linkedAppearances)) {
+          other.linkedAppearances = other.linkedAppearances.filter(a => a && a.subjectPersonId !== personId);
         }
       });
 
@@ -2114,6 +2880,10 @@
     if (typeof showToast === 'function') showToast('Carte et liens supprimés');
   }
 
+  function setShowFanLinks(enabled) {
+    state.showFanLinks = !!enabled;
+  }
+
   window.Futur3DEngine = {
     mount,
     unmount,
@@ -2123,7 +2893,12 @@
     selectDocInRow,
     animateIncomingDocuments,
     toggleLegend,
+    setShowFanLinks,
     closeLegend,
+    toggleFilter,
+    closeFilter,
+    setScopeFilter,
+    togglePersonVillageStudy,
     openLargeSearch,
     openSearchSheet: openLargeSearch,
     closeToMini,

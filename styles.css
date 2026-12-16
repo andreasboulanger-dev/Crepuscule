@@ -10155,25 +10155,33 @@ html.dark .enquete-hl-word.is-active {
 }
 
 /* Menu déroulant Liquid Glass des propositions d'adresse (Apple HIG macOS 27 / iOS 27) */
-#enquete-place-ac-menu.enquete-place-ac-menu {
+#enquete-place-ac-menu.enquete-place-ac-menu,
+.enquete-place-ac-menu.enquete-prof-ac-menu {
   position: fixed;
-  z-index: var(--z-popover, 115);
-  min-width: 280px;
+  z-index: 260;
+  min-width: 240px;
   max-width: min(460px, calc(100vw - 24px));
   max-height: 272px;
   overflow-y: auto;
   padding: 6px;
   border-radius: 18px;
   corner-shape: squircle;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.94);
   -webkit-backdrop-filter: blur(var(--liquid-blur, 32px)) saturate(var(--liquid-saturate, 200%));
   backdrop-filter: blur(var(--liquid-blur, 32px)) saturate(var(--liquid-saturate, 200%));
   border: 0.5px solid var(--border-hairline);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16);
 }
-html.dark #enquete-place-ac-menu.enquete-place-ac-menu {
-  background: rgba(34, 34, 38, 0.88);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.48);
+html.dark #enquete-place-ac-menu.enquete-place-ac-menu,
+html.dark .enquete-place-ac-menu.enquete-prof-ac-menu {
+  background: #2C2C2E;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.batch-verify-row-input.is-surname-input {
+  text-transform: uppercase;
+  font-weight: 600;
 }
 .enquete-place-ac-item {
   display: flex;
@@ -13240,6 +13248,50 @@ html.platform-mobile .batch-header-import-btn {
   padding: 0 8px;
   line-height: 1.35;
 }
+.batch-imported-file-line.is-multi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: min(100%, 340px);
+  margin: 2px auto;
+}
+.batch-imported-file-name {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.batch-scan-role-pill {
+  flex-shrink: 0;
+  padding: 2px 9px;
+  border-radius: 9999px;
+  border: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.14s ease;
+}
+.batch-scan-role-pill:active {
+  transform: scale(0.95);
+}
+.batch-scan-role-pill.is-highlight {
+  background: color-mix(in srgb, var(--apple-blue) 16%, transparent);
+  color: var(--apple-blue);
+}
+.batch-scan-role-pill.is-archive {
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+}
+html.dark.dark.dark .batch-scan-role-pill.is-archive {
+  background: #2C2C2E !important;
+  color: var(--apple-label-2) !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .batch-scan-role-pill.is-highlight {
+  background: rgba(0, 145, 255, 0.22) !important;
+  color: var(--apple-blue) !important;
+  box-shadow: none !important;
+}
 
 .batch-imported-files-label.is-hidden {
   opacity: 0;
@@ -13811,6 +13863,25 @@ html body main > section#view-futur.futur-3d-stage,
   height: 100%;
   cursor: grab;
   touch-action: none;
+  will-change: opacity, filter, transform;
+  transition:
+    opacity 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+    filter 0.24s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.28s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.futur-3d-canvas.is-filter-blur-out {
+  opacity: 0;
+  filter: blur(16px);
+  transform: scale(0.982);
+}
+@media (prefers-reduced-motion: reduce) {
+  .futur-3d-canvas {
+    transition: none;
+  }
+  .futur-3d-canvas.is-filter-blur-out {
+    filter: none;
+    transform: none;
+  }
 }
 .futur-3d-canvas:active {
   cursor: grabbing;
@@ -13842,12 +13913,38 @@ html.dark.platform-mobile .futur-top-header-fade {
   background: linear-gradient(180deg, #000000 0%, rgba(0, 0, 0, 0.92) 38%, rgba(0, 0, 0, 0.45) 74%, rgba(0, 0, 0, 0) 100%);
 }
 
-/* Bouton Légende (i) rond Apple HIG iOS 27 / macOS 27 Liquid Glass — cercle parfait, passe DERRIÈRE la Sheet (z:42) */
-.futur-legend-btn,
-.futur-legend-btn.liquid-glass {
+/* Rail vertical droit Apple HIG iOS 27 / macOS 27 — axe optique unique partagé avec Recherche header (40px desktop / 42px mobile) et FAB */
+html.platform-desktop.is-futur-view .liquid-toolbar {
+  padding-right: 22px !important;
+}
+
+.futur-trailing-rail {
   position: absolute;
-  top: 70px;
-  right: 20px;
+  top: 66px;
+  right: 22px;
+  width: 36px;
+  z-index: 42;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+html.platform-mobile .futur-trailing-rail {
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  right: calc(20px + env(safe-area-inset-right, 0px));
+  width: 44px;
+  gap: 10px;
+}
+
+/* Boutons ronds Apple HIG iOS 27 / macOS 27 Liquid Glass dans le rail droit (passent DERRIÈRE la Sheet) */
+.futur-legend-btn,
+.futur-legend-btn.liquid-glass,
+.futur-filter-btn,
+.futur-filter-btn.liquid-glass {
+  position: relative;
+  top: auto;
+  right: auto;
   z-index: 42;
   width: 36px !important;
   height: 36px !important;
@@ -13867,33 +13964,39 @@ html.dark.platform-mobile .futur-top-header-fade {
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 html.dark .futur-legend-btn,
-html.dark .futur-legend-btn.liquid-glass {
+html.dark .futur-legend-btn.liquid-glass,
+html.dark .futur-filter-btn,
+html.dark .futur-filter-btn.liquid-glass {
   border-color: rgba(255, 255, 255, 0.20) !important;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
 }
-.futur-legend-btn:active {
+.futur-legend-btn:active,
+.futur-filter-btn:active {
   transform: scale(0.92);
 }
-.futur-legend-btn.is-active {
+.futur-legend-btn.is-active,
+.futur-filter-btn.is-active,
+.futur-filter-btn.is-filtered {
   background: var(--apple-blue) !important;
-  color: #FFFFFF;
+  color: #FFFFFF !important;
   border-color: var(--apple-blue) !important;
   box-shadow: 0 6px 18px rgba(0, 136, 255, 0.32) !important;
 }
 html.platform-mobile .futur-legend-btn,
-html.platform-mobile .futur-legend-btn.liquid-glass {
-  top: calc(env(safe-area-inset-top, 0px) + 64px);
-  right: calc(16px + env(safe-area-inset-right, 0px));
+html.platform-mobile .futur-legend-btn.liquid-glass,
+html.platform-mobile .futur-filter-btn,
+html.platform-mobile .futur-filter-btn.liquid-glass {
   width: 44px !important;
   height: 44px !important;
   min-width: 44px !important;
   min-height: 44px !important;
 }
 
-.futur-legend-popover {
+.futur-legend-popover,
+.futur-filter-popover {
   position: absolute;
-  top: 114px;
-  right: 20px;
+  top: 66px;
+  right: 68px;
   z-index: 44;
   width: min(296px, calc(100vw - 32px));
   padding: 14px 16px;
@@ -13907,21 +14010,151 @@ html.platform-mobile .futur-legend-btn.liquid-glass {
   touch-action: auto;
   transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
-html.dark .futur-legend-popover {
+.futur-filter-popover {
+  top: 158px;
+  padding: 12px;
+}
+html.dark .futur-legend-popover,
+html.dark .futur-filter-popover {
   border-color: rgba(255, 255, 255, 0.16);
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
 }
-html.platform-mobile .futur-legend-popover {
-  top: calc(env(safe-area-inset-top, 0px) + 116px);
-  right: calc(16px + env(safe-area-inset-right, 0px));
+html.platform-mobile .futur-legend-popover,
+html.platform-mobile .futur-filter-popover {
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  right: calc(74px + env(safe-area-inset-right, 0px));
+  width: min(272px, calc(100vw - 92px));
 }
-.futur-legend-popover.is-open {
+html.platform-mobile .futur-filter-popover {
+  top: calc(env(safe-area-inset-top, 0px) + 172px);
+}
+.futur-legend-popover.is-open,
+.futur-filter-popover.is-open {
   opacity: 1;
   transform: scale(1) translateY(0);
   pointer-events: auto;
 }
-.futur-legend-popover.hidden {
+.futur-legend-popover.hidden,
+.futur-filter-popover.hidden {
   display: none !important;
+}
+
+.futur-filter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.futur-filter-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 10px;
+  border: none;
+  border-radius: 13px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--apple-label-1);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.futur-filter-option:hover {
+  background: var(--apple-fill-4);
+}
+.futur-filter-option.is-selected {
+  background: rgba(0, 136, 255, 0.12);
+}
+html.dark .futur-filter-option.is-selected {
+  background: rgba(0, 145, 255, 0.22);
+}
+.futur-filter-opt-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.futur-filter-opt-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  line-height: 1.25;
+}
+.futur-filter-option.is-selected .futur-filter-opt-name {
+  color: var(--apple-blue);
+}
+.futur-filter-opt-desc {
+  font-size: 11px;
+  color: var(--apple-label-2);
+  line-height: 1.3;
+  margin-top: 1px;
+}
+.futur-filter-opt-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.futur-filter-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-label-2);
+  background: var(--apple-fill-4);
+  padding: 2px 7px;
+  border-radius: 9999px;
+}
+.futur-filter-option.is-selected .futur-filter-count {
+  background: rgba(0, 136, 255, 0.16);
+  color: var(--apple-blue);
+}
+.futur-filter-check {
+  width: 15px;
+  height: 15px;
+  color: var(--apple-blue);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.futur-filter-option.is-selected .futur-filter-check {
+  opacity: 1;
+}
+
+.futur-sheet-meta-pills {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.futur-scope-tag-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: none;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+.futur-scope-tag-btn svg {
+  width: 11px;
+  height: 11px;
+}
+.futur-scope-tag-btn.is-village {
+  background: rgba(97, 85, 245, 0.13);
+  color: var(--apple-indigo);
+}
+html.dark .futur-scope-tag-btn.is-village {
+  background: rgba(109, 124, 255, 0.22);
+  color: var(--apple-indigo);
+}
+.futur-scope-tag-btn:active {
+  transform: scale(0.95);
 }
 
 .futur-legend-title {
@@ -13971,11 +14204,11 @@ html.platform-mobile .futur-legend-popover {
 
 .futur-3d-add-fab {
   position: absolute;
-  right: 20px;
+  right: 16px;
   bottom: 108px;
   z-index: 62;
-  width: 50px;
-  height: 50px;
+  width: 48px;
+  height: 48px;
   border-radius: 9999px;
   border: none;
   background: var(--apple-blue);
@@ -14470,7 +14703,10 @@ html.platform-desktop .futur-3d-inspector-name {
 @media (prefers-reduced-transparency: reduce) {
   .futur-sheet,
   .futur-legend-btn,
+  .futur-compare-btn,
+  .futur-filter-btn,
   .futur-legend-popover,
+  .futur-filter-popover,
   .futur-sheet-close-btn {
     background: var(--apple-card-bg) !important;
     backdrop-filter: none !important;
@@ -15264,6 +15500,7 @@ html.platform-mobile .batch-verify-row-select {
 .batch-verify-scan-preview {
   position: relative;
   width: 100%;
+  height: 224px;
   max-height: 224px;
   margin-bottom: 18px;
   border-radius: 16px;
@@ -15280,7 +15517,7 @@ html.platform-mobile .batch-verify-row-select {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .batch-verify-scan-preview.is-pdf {
-  height: 220px;
+  height: 224px;
 }
 .batch-verify-scan-preview.is-ql-pressing,
 .enquete-sec1-doc-frame.is-ql-pressing {
@@ -15460,8 +15697,8 @@ html.platform-mobile .apple-ql-top-controls {
 
 .apple-ql-tool-btn,
 .apple-ql-close-btn {
-  width: 36px;
-  height: 36px;
+  width: var(--ql-btn-size, 36px);
+  height: var(--ql-btn-size, 36px);
   border-radius: 9999px;
   border: 0.5px solid rgba(255, 255, 255, 0.82);
   background: rgba(255, 255, 255, 0.76);
@@ -15474,7 +15711,25 @@ html.platform-mobile .apple-ql-top-controls {
   cursor: pointer;
   text-decoration: none;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.90);
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.22s ease,
+              width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              margin 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.16s ease,
+              border-color 0.16s ease,
+              color 0.16s ease;
+}
+.apple-ql-tool-btn.is-hl-btn.is-hidden-anim {
+  opacity: 0;
+  transform: scale(0.45);
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border-width: 0;
+  margin-right: -8px;
+  pointer-events: none;
+  overflow: hidden;
+  box-shadow: none;
 }
 html.dark .apple-ql-tool-btn,
 html.dark .apple-ql-close-btn {
@@ -15522,8 +15777,12 @@ html.dark .apple-ql-tool-btn.is-active:hover {
 }
 html.platform-mobile .apple-ql-tool-btn,
 html.platform-mobile .apple-ql-close-btn {
-  width: 44px;
-  height: 44px;
+  width: var(--ql-btn-size, 44px);
+  height: var(--ql-btn-size, 44px);
+}
+html.platform-mobile .apple-ql-tool-btn.is-hl-btn.is-hidden-anim {
+  width: 0;
+  min-width: 0;
 }
 html.platform-mobile .apple-ql-tool-btn svg,
 html.platform-mobile .apple-ql-close-btn svg {
@@ -15873,9 +16132,47 @@ html.platform-mobile .batch-verify-autofill-btn::before {
 .batch-verify-nav-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  padding-top: 6px;
-  padding-bottom: 14px;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 10px;
+  padding-bottom: 18px;
+}
+
+.batch-verify-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  border: none;
+  background: color-mix(in srgb, var(--apple-red) 12%, transparent);
+  color: var(--apple-red);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: opacity 0.16s ease, transform 0.14s ease, background-color 0.16s ease;
+}
+.batch-verify-delete-btn:active {
+  transform: scale(0.96);
+  opacity: 0.8;
+}
+html.platform-desktop .batch-verify-delete-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+html.dark.dark.dark .batch-verify-delete-btn {
+  background: color-mix(in srgb, var(--apple-red) 16%, transparent) !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+.enquete-photo-delete-footer {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 12px;
+  padding-bottom: 24px;
 }
 
 /* Bouton icône ROND Suivant — Apple HIG iOS 27 / macOS 27 Liquid Glass (cercle parfait) */
@@ -15982,6 +16279,7 @@ html.dark.dark.dark .enquete-hig-popover,
 html.dark.dark.dark .enquete-pulldown-menu,
 html.dark.dark.dark .enquete-place-ac-menu,
 html.dark.dark.dark .futur-legend-popover,
+html.dark.dark.dark .futur-filter-popover,
 html.dark.dark.dark .apple-spotlight-panel,
 html.dark.dark.dark .apple-confirm-dialog,
 html.dark.dark.dark #toolbar-more-menu,
@@ -16016,6 +16314,8 @@ html.dark.dark.dark .leaflet-control-zoom.leaflet-bar,
 html.dark.dark.dark .fiche-lg-pill,
 html.dark.dark.dark .futur-legend-btn,
 html.dark.dark.dark .futur-legend-btn.liquid-glass,
+html.dark.dark.dark .futur-filter-btn,
+html.dark.dark.dark .futur-filter-btn.liquid-glass,
 html.dark.dark.dark .futur-sheet-close-btn,
 html.dark.dark.dark .futur-3d-btn-destructive,
 html.dark.dark.dark .apple-ql-tool-btn,
@@ -16153,4 +16453,1976 @@ html.dark.dark.dark .enquete-dot-bubble,
 html.dark.dark.dark .enquete-preview-glass-btn.is-active,
 html.dark.dark.dark .enquete-liquid-plus-btn.is-active {
   background-image: none !important;
+}
+
+/* ============================================================================
+   MULTI-PERSONNES (FAMILLE & CERCLE FAN) + BOUCLIER COHÉRENCE 100 %
+   ============================================================================ */
+.batch-homonym-banner {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--apple-orange) 12%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.batch-homonym-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.batch-homonym-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-orange);
+}
+.batch-homonym-sub {
+  font-size: 11.5px;
+  color: var(--apple-label-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.batch-homonym-merge-btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-blue);
+  background: var(--apple-fill-3);
+  border: none;
+  cursor: pointer;
+}
+.batch-conflict-warn {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--apple-red);
+  background: color-mix(in srgb, var(--apple-red) 12%, transparent);
+}
+.batch-participants-block {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 0.5px solid var(--apple-separator);
+}
+.batch-participants-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  margin-bottom: 8px;
+}
+.batch-participants-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--apple-label-3);
+}
+.batch-participants-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--apple-card-bg);
+}
+.batch-participant-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 0.5px solid var(--apple-separator);
+  transition: opacity 0.2s ease;
+}
+.batch-participant-row:last-child {
+  border-bottom: none;
+}
+.batch-participant-row.is-unchecked {
+  opacity: 0.48;
+}
+.batch-participant-tick {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-top: 1px;
+  cursor: pointer;
+}
+.batch-participant-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.batch-participant-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.batch-participant-role {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: var(--apple-fill-3);
+  color: var(--apple-label-2);
+}
+.batch-participant-role.is-primary {
+  background: color-mix(in srgb, var(--apple-pink) 15%, transparent);
+  color: var(--apple-pink);
+}
+.batch-participant-role.is-family {
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+  color: var(--apple-blue);
+}
+.batch-participant-role.is-fan {
+  background: color-mix(in srgb, var(--apple-indigo) 14%, transparent);
+  color: var(--apple-indigo);
+}
+.batch-participant-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+}
+.batch-participant-age {
+  font-weight: 400;
+  color: var(--apple-label-2);
+}
+.batch-participant-select {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--apple-label-1);
+  background: var(--apple-fill-4);
+  border: 0.5px solid var(--apple-separator);
+  outline: none;
+}
+html.dark .batch-participants-list {
+  background: #2C2C2E;
+}
+html.dark .batch-participant-select {
+  background: #1C1C1E;
+  border-color: transparent;
+}
+.fiche-linked-app-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 0.5px solid var(--apple-separator);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+}
+.fiche-linked-app-row:last-child {
+  border-bottom: none;
+}
+.fiche-linked-app-row:active {
+  background: var(--apple-fill-4);
+}
+.fiche-coherence-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+}
+.fiche-coherence-pill.is-pure {
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 14%, transparent);
+}
+.fiche-coherence-pill.is-conflict {
+  color: var(--apple-red);
+  background: color-mix(in srgb, var(--apple-red) 14%, transparent);
+}
+.futur-legend-toggle-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--apple-separator);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--apple-label-1);
+}
+
+/* ============================================================================
+   FUTUR — BOUTON & SHEET COMPARER / DOUBLONS (TOLÉRANCE ZÉRO · APPLE HIG 27)
+   ============================================================================ */
+.futur-compare-btn,
+.futur-compare-btn.liquid-glass {
+  position: relative;
+  top: auto;
+  right: auto;
+  z-index: 42;
+  width: 36px !important;
+  height: 36px !important;
+  min-width: 36px !important;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border-radius: 9999px !important;
+  corner-shape: round !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.68) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.78) !important;
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: auto;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, color 0.16s ease;
+}
+.futur-compare-btn:active {
+  transform: scale(0.92);
+}
+html.platform-mobile .futur-compare-btn,
+html.platform-mobile .futur-compare-btn.liquid-glass {
+  width: 44px !important;
+  height: 44px !important;
+  min-width: 44px !important;
+  min-height: 44px !important;
+}
+.futur-compare-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: var(--apple-orange);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.futur-compare-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 200);
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.26s ease;
+}
+.futur-compare-overlay.is-open {
+  opacity: 1;
+}
+html.platform-desktop .futur-compare-overlay {
+  align-items: center;
+  padding: 24px;
+}
+
+.futur-compare-sheet {
+  width: 100%;
+  max-width: 720px;
+  max-height: 92dvh;
+  border-radius: 32px 32px 0 0;
+  background: var(--apple-group-bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateY(36px);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.futur-compare-overlay.is-open .futur-compare-sheet {
+  transform: translateY(0);
+}
+html.platform-desktop .futur-compare-sheet {
+  border-radius: 24px;
+  max-height: 86dvh;
+  transform: translateY(14px) scale(0.98);
+}
+html.platform-desktop .futur-compare-overlay.is-open .futur-compare-sheet {
+  transform: translateY(0) scale(1);
+}
+
+.futur-compare-header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.futur-compare-header-spacer {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+html.platform-mobile .futur-compare-header-spacer {
+  width: 44px;
+  height: 44px;
+}
+.futur-compare-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--apple-label-1);
+  text-align: center;
+  margin: 0;
+}
+.futur-compare-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 12px 16px 16px;
+}
+
+.futur-cmp-seg-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+.futur-cmp-segmented {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 9999px;
+  background: var(--apple-fill-3);
+  gap: 2px;
+  width: 100%;
+  max-width: 390px;
+}
+.futur-cmp-segmented.is-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.futur-cmp-undo-btn.is-invisible {
+  opacity: 0;
+  pointer-events: none;
+}
+.futur-cmp-seg-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.futur-cmp-seg-btn.is-active {
+  background: var(--apple-card-bg);
+  color: var(--apple-label-1);
+}
+
+/* Deux Pickers côte à côte horizontalement (même sur mobile) */
+.futur-compare-pickers-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.futur-cmp-picker-col {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.futur-cmp-picker-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  text-align: center;
+}
+.futur-cmp-wheel {
+  height: 132px !important;
+  border-radius: 16px;
+  background: var(--apple-card-bg);
+}
+.futur-cmp-wheel .ios27-wheel-item {
+  font-size: 12.5px;
+  padding: 0 8px;
+}
+
+.futur-cmp-verdict {
+  padding: 10px 12px;
+  border-radius: 14px;
+  margin-bottom: 10px;
+}
+.futur-cmp-verdict.is-strong {
+  background: color-mix(in srgb, var(--apple-green) 13%, transparent);
+}
+.futur-cmp-verdict.is-doubt {
+  background: color-mix(in srgb, var(--apple-orange) 13%, transparent);
+}
+.futur-cmp-verdict.is-conflict {
+  background: color-mix(in srgb, var(--apple-red) 13%, transparent);
+}
+.futur-cmp-verdict-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+.futur-cmp-verdict.is-strong .futur-cmp-verdict-title { color: var(--apple-green); }
+.futur-cmp-verdict.is-doubt .futur-cmp-verdict-title { color: var(--apple-orange); }
+.futur-cmp-verdict.is-conflict .futur-cmp-verdict-title { color: var(--apple-red); }
+.futur-cmp-verdict-sub {
+  font-size: 12px;
+  color: var(--apple-label-2);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.futur-cmp-verdict-note {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--apple-blue);
+  margin-top: 4px;
+}
+
+.futur-cmp-table-wrap {
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--apple-card-bg);
+}
+.futur-cmp-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.futur-cmp-table th {
+  padding: 9px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  text-align: left;
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.futur-cmp-table td {
+  padding: 8px 8px;
+  color: var(--apple-label-1);
+  border-bottom: 0.5px solid var(--apple-separator);
+  vertical-align: middle;
+  word-break: break-word;
+}
+.futur-cmp-table tr:last-child td {
+  border-bottom: none;
+}
+.futur-cmp-table th.is-crit,
+.futur-cmp-table td.is-crit {
+  width: 28%;
+  text-align: left;
+  padding-left: 12px;
+}
+.futur-cmp-table th.is-person-a,
+.futur-cmp-table td.is-person-a {
+  width: 36%;
+  text-align: right;
+  padding-right: 12px;
+  border-right: 0.5px solid var(--apple-separator);
+}
+.futur-cmp-table th.is-person-b,
+.futur-cmp-table td.is-person-b {
+  width: 36%;
+  text-align: left;
+  padding-left: 12px;
+}
+.futur-cmp-table tr.is-conflict td {
+  background: color-mix(in srgb, var(--apple-red) 7%, transparent);
+}
+.futur-cmp-table tr.is-match td {
+  background: color-mix(in srgb, var(--apple-green) 6%, transparent);
+}
+.futur-cmp-crit-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+}
+.futur-cmp-history-list {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--apple-card-bg);
+}
+.futur-cmp-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.futur-cmp-history-row:last-child {
+  border-bottom: none;
+}
+.futur-cmp-history-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.futur-cmp-history-names {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.futur-cmp-history-arrow {
+  color: var(--apple-label-3);
+  margin: 0 4px;
+}
+.futur-cmp-history-meta {
+  font-size: 11.5px;
+  color: var(--apple-label-2);
+  margin-top: 2px;
+}
+.futur-cmp-unmerge-btn {
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: none;
+  background: var(--apple-fill-3);
+  color: var(--apple-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+html.dark.dark.dark .futur-cmp-history-list {
+  background: #2C2C2E !important;
+}
+html.dark.dark.dark .futur-cmp-unmerge-btn {
+  background: #3A3A3C !important;
+}
+.futur-cmp-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.futur-cmp-dot.is-match { color: var(--apple-green); background: color-mix(in srgb, var(--apple-green) 16%, transparent); }
+.futur-cmp-dot.is-conflict { color: var(--apple-red); background: color-mix(in srgb, var(--apple-red) 16%, transparent); }
+.futur-cmp-dot.is-doubt { color: var(--apple-orange); background: color-mix(in srgb, var(--apple-orange) 16%, transparent); }
+.futur-cmp-dot.is-neutral { color: var(--apple-label-3); background: var(--apple-fill-4); }
+
+.futur-compare-footer {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 0.5px solid var(--apple-separator);
+  background: var(--apple-group-bg);
+}
+.futur-cmp-btn-secondary,
+.futur-cmp-btn-primary,
+.futur-cmp-btn-warn,
+.futur-cmp-btn-danger {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 0.16s ease, transform 0.14s ease;
+}
+.futur-cmp-btn-secondary {
+  background: var(--apple-fill-3);
+  color: var(--apple-label-1);
+}
+.futur-cmp-btn-primary {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+.futur-cmp-btn-warn {
+  background: var(--apple-orange);
+  color: #FFFFFF;
+}
+.futur-cmp-btn-danger {
+  background: var(--apple-red);
+  color: #FFFFFF;
+}
+.futur-cmp-btn-secondary:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.futur-cmp-empty {
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--apple-label-2);
+}
+.futur-cmp-all-clear {
+  padding: 28px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.futur-cmp-all-clear-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--apple-green);
+  background: color-mix(in srgb, var(--apple-green) 14%, transparent);
+  margin-bottom: 4px;
+}
+.futur-cmp-all-clear-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--apple-label-1);
+}
+.futur-cmp-all-clear-sub {
+  font-size: 12.5px;
+  color: var(--apple-label-2);
+  max-width: 340px;
+  line-height: 1.4;
+}
+
+/* Dark Mode mat plat : zéro Liquid Glass, zéro ombre, zéro halo sur le bouton & la sheet Comparer */
+html.dark.dark.dark .futur-compare-btn,
+html.dark.dark.dark .futur-compare-btn.liquid-glass {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.dark.dark.dark .futur-compare-btn:hover,
+html.dark.dark.dark .futur-filter-btn:hover {
+  background: #3A3A3C !important;
+}
+html.dark.dark.dark .futur-filter-btn.is-active,
+html.dark.dark.dark .futur-filter-btn.is-filtered,
+html.dark.dark.dark .futur-legend-btn.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+}
+html.dark.dark.dark .futur-compare-overlay {
+  background: rgba(0, 0, 0, 0.78) !important;
+}
+html.dark.dark.dark .futur-compare-sheet,
+html.dark.dark.dark .futur-compare-footer {
+  background: #1C1C1E !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+html.dark.dark.dark .futur-cmp-wheel,
+html.dark.dark.dark .futur-cmp-table-wrap {
+  background: #2C2C2E !important;
+}
+html.dark.dark.dark .futur-cmp-seg-btn.is-active {
+  background: #3A3A3C !important;
+}
+html.dark.dark.dark .futur-cmp-segmented,
+html.dark.dark.dark .futur-cmp-btn-secondary {
+  background: #2C2C2E !important;
+}
+
+/* ============================================================================
+   APPLE HIG iOS 27 LIQUID GLASS — SQUIRCLE SHEETS, CLICKABLE MATCH PILL & POST-GPS
+   ============================================================================ */
+.batch-match-pill-btn {
+  border: none;
+  cursor: pointer;
+  min-height: 28px;
+  padding: 0 10px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+.batch-match-pill-btn:active {
+  transform: scale(0.94);
+  opacity: 0.85;
+}
+.batch-head-chev-btn {
+  flex-shrink: 0;
+  width: 32px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-3);
+  cursor: pointer;
+  padding: 0;
+}
+html.platform-mobile .batch-head-chev-btn {
+  width: 36px;
+  height: 44px;
+}
+
+.ios27-squircle-overlay.is-elevated-sheet {
+  z-index: calc(var(--z-modal, 200) + 6);
+}
+.ios27-squircle-sheet {
+  border-radius: 32px 32px 0 0;
+  corner-shape: squircle;
+}
+html.platform-desktop .ios27-squircle-sheet {
+  border-radius: 24px;
+  corner-shape: squircle;
+}
+.ios27-squircle-card {
+  border-radius: 20px;
+  corner-shape: squircle;
+}
+.ios27-sheet-grabber-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+  flex-shrink: 0;
+}
+.ios27-sheet-grabber {
+  width: 36px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--apple-fill-2);
+}
+html.platform-desktop .ios27-sheet-grabber-wrap {
+  display: none;
+}
+.futur-compare-header.is-borderless {
+  border-bottom: none;
+  padding-bottom: 4px;
+}
+
+/* Phase 1 — Écran d'accueil Post-GPS Apple HIG iOS 27 */
+.post-gps-ask-body {
+  padding: 16px 20px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+.post-gps-ask-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  corner-shape: squircle;
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+  color: var(--apple-blue);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.post-gps-ask-title {
+  margin: 0;
+  font-size: 19px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--apple-label-1);
+}
+html.platform-desktop .post-gps-ask-title {
+  font-size: 17px;
+  line-height: 22px;
+}
+.post-gps-ask-sub {
+  margin: 0;
+  font-size: 15px;
+  line-height: 21px;
+  color: var(--apple-label-1);
+  max-width: 380px;
+}
+html.platform-desktop .post-gps-ask-sub {
+  font-size: 13px;
+  line-height: 18px;
+}
+.post-gps-ask-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--apple-label-2);
+  max-width: 360px;
+}
+html.platform-desktop .post-gps-ask-note {
+  font-size: 12px;
+  line-height: 16px;
+}
+.post-gps-ask-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+html.platform-desktop .post-gps-ask-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: 420px;
+}
+.post-gps-ask-actions button {
+  min-height: 48px;
+  font-size: 15px;
+}
+html.platform-desktop .post-gps-ask-actions button {
+  min-height: 40px;
+  font-size: 13.5px;
+}
+
+/* Phase 2 — 1 bloc squircle épuré par personne citée */
+.post-gps-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.post-gps-person-card {
+  background: var(--apple-card-bg);
+  overflow: hidden;
+  transition: opacity 0.2s ease;
+}
+.post-gps-person-card.is-skipped {
+  opacity: 0.48;
+}
+.post-gps-person-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 16px 11px;
+}
+.post-gps-person-ident {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.post-gps-person-name {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--apple-label-1);
+}
+html.platform-desktop .post-gps-person-name {
+  font-size: 13.5px;
+  line-height: 18px;
+}
+.post-gps-person-role {
+  font-size: 13px;
+  line-height: 17px;
+  color: var(--apple-label-2);
+}
+html.platform-desktop .post-gps-person-role {
+  font-size: 12px;
+  line-height: 15px;
+}
+.post-gps-person-select-wrap {
+  padding: 10px 14px 12px;
+  border-top: 0.5px solid var(--apple-separator);
+}
+.post-gps-person-select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--apple-separator);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+  font-size: 14px;
+  font-weight: 500;
+  outline: none;
+}
+html.platform-desktop .post-gps-person-select {
+  min-height: 34px;
+  font-size: 13px;
+}
+.post-gps-conflict-warn {
+  margin: 0 14px 12px;
+}
+html.dark.dark.dark .post-gps-person-card {
+  background: #2C2C2E !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+html.dark.dark.dark .post-gps-person-select {
+  background: #1C1C1E !important;
+  border-color: transparent !important;
+}
+
+/* ============================================================================
+   COMPARER L'EXTRACTION — BOUTON EDIT NATIF, TIROIR PREUVE (CROP + TEXTE) & HIG 27
+   ============================================================================ */
+.futur-compare-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.futur-compare-header-spacer.is-double {
+  width: 80px;
+}
+html.platform-mobile .futur-compare-header-spacer.is-double {
+  width: 96px;
+}
+.futur-compare-header .batch-header-round-btn svg {
+  width: 17px !important;
+  height: 17px !important;
+  stroke-width: 1.95 !important;
+}
+.futur-cmp-edit-btn {
+  position: relative;
+  overflow: hidden;
+  transition: background-color 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+              color 0.24s ease,
+              border-color 0.26s ease,
+              transform 0.16s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+.futur-cmp-edit-btn:active {
+  transform: scale(0.92);
+}
+.futur-cmp-edit-btn.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+  border-color: transparent !important;
+}
+.extract-cmp-morph-ico {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+.extract-cmp-morph-ico.is-pen {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+.extract-cmp-morph-ico.is-check {
+  opacity: 0;
+  transform: scale(0.4) rotate(32deg);
+}
+.futur-cmp-edit-btn.is-active .extract-cmp-morph-ico.is-pen {
+  opacity: 0;
+  transform: scale(0.4) rotate(-32deg);
+}
+.futur-cmp-edit-btn.is-active .extract-cmp-morph-ico.is-check {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+/* En-tête de colonnes + 3 conteneurs séparés (Rouge en haut / Vert au milieu / Gris en bas) */
+.extract-cmp-col-labels {
+  display: grid;
+  grid-template-columns: 27% minmax(0, 1fr) minmax(0, 1fr) 28px;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  padding: 2px 0 6px;
+}
+.extract-cmp-col-labels > div {
+  padding: 0 8px;
+}
+.extract-cmp-col-labels .extract-cmp-col-left {
+  border-right: none;
+}
+.extract-cmp-groups-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.extract-cmp-group {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  corner-shape: squircle;
+  overflow: hidden;
+  border: 0.5px solid var(--apple-separator);
+  background: var(--apple-card-bg);
+}
+.extract-cmp-group.is-group-red {
+  background: color-mix(in srgb, var(--apple-red) 10%, var(--apple-card-bg));
+  border-color: color-mix(in srgb, var(--apple-red) 28%, transparent);
+}
+.extract-cmp-group.is-group-green {
+  background: color-mix(in srgb, var(--apple-green) 9%, var(--apple-card-bg));
+  border-color: color-mix(in srgb, var(--apple-green) 24%, transparent);
+}
+.extract-cmp-group.is-group-gray {
+  background: var(--apple-card-bg);
+  border-color: var(--apple-separator);
+}
+.extract-cmp-group .extract-cmp-grid-row.is-conflict,
+.extract-cmp-group .extract-cmp-grid-row.is-match {
+  background: transparent;
+}
+html.dark.dark.dark .extract-cmp-group.is-group-red {
+  background: #2E1D1E !important;
+  border-color: rgba(255, 66, 69, 0.28) !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .extract-cmp-group.is-group-green {
+  background: #1B2920 !important;
+  border-color: rgba(48, 209, 88, 0.24) !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .extract-cmp-group.is-group-gray {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+/* Couleur uniforme Apple HIG Light Mode sur la sheet Comparer l'extraction (zéro rupture gris/blanc avec le footer) */
+html:not(.dark) #extract-vs-tree-sheet-box.futur-compare-sheet,
+html:not(.dark) #post-gps-cited-sheet-box.futur-compare-sheet {
+  background: var(--apple-group-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.22);
+}
+html:not(.dark) #extract-vs-tree-sheet-box .futur-compare-header,
+html:not(.dark) #extract-vs-tree-sheet-box .futur-compare-footer,
+html:not(.dark) #post-gps-cited-sheet-box .futur-compare-header,
+html:not(.dark) #post-gps-cited-sheet-box .futur-compare-footer {
+  background: var(--apple-group-bg);
+}
+
+/* Édition inline ZÉRO DÉCALAGE (aucun mouvement de pixel à l'activation du mode Edit) */
+.extract-cmp-edit-span {
+  display: inline-block;
+  max-width: 100%;
+  min-width: 18px;
+  outline: none;
+  border-radius: 4px;
+  transition: box-shadow 0.18s ease, background-color 0.18s ease;
+}
+#extract-cmp-scroll-body.is-editing .extract-cmp-edit-span {
+  cursor: text;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--apple-blue) 45%, transparent);
+}
+#extract-cmp-scroll-body.is-editing .extract-cmp-edit-span:focus {
+  background: color-mix(in srgb, var(--apple-blue) 12%, transparent);
+  box-shadow: inset 0 -1.5px 0 var(--apple-blue);
+}
+.extract-cmp-edit-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: inherit;
+  color: inherit;
+  outline: none;
+  opacity: 1 !important;
+  -webkit-text-fill-color: currentColor;
+  width: auto;
+  max-width: 100%;
+  pointer-events: none;
+  border-radius: 4px;
+  transition: box-shadow 0.18s ease, background-color 0.18s ease;
+}
+.extract-cmp-edit-select.is-left {
+  text-align: right;
+  text-align-last: right;
+}
+.extract-cmp-edit-select.is-right {
+  text-align: left;
+  text-align-last: left;
+}
+#extract-cmp-scroll-body.is-editing .extract-cmp-edit-select {
+  pointer-events: auto;
+  cursor: pointer;
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--apple-blue) 45%, transparent);
+}
+#extract-cmp-scroll-body.is-editing .extract-cmp-edit-select:focus {
+  background: color-mix(in srgb, var(--apple-blue) 12%, transparent);
+  box-shadow: inset 0 -1.5px 0 var(--apple-blue);
+}
+
+/* Masquage fluide 120fps des 2 boutons du bas quand le mode Edit est actif */
+.extract-cmp-footer-wrap {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translateY(0);
+  transition: grid-template-rows 0.30s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.22s ease,
+              transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: grid-template-rows, opacity, transform;
+}
+.extract-cmp-footer-wrap.is-collapsed {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(10px);
+  pointer-events: none;
+}
+.extract-cmp-footer-inner {
+  overflow: hidden;
+}
+
+/* ============================================================================
+   EXTRACTION — VUE SCINDÉE (FORMULAIRE À GAUCHE + FICHIER EN FONDU À DROITE)
+   ============================================================================ */
+.batch-verify-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.batch-verify-split-btn {
+  position: relative;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease, transform 0.16s ease;
+}
+.batch-verify-split-btn svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 1.95;
+}
+.batch-verify-split-btn:active {
+  transform: scale(0.93);
+}
+.batch-verify-split-btn.is-active {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  color: #FFFFFF;
+}
+.batch-verify-split-btn.hidden {
+  display: none !important;
+}
+html.platform-mobile .batch-verify-split-btn {
+  width: 32px;
+  height: 30px;
+}
+html.platform-mobile .batch-verify-split-btn::before {
+  content: "";
+  position: absolute;
+  inset: -7px -6px;
+}
+html.dark.dark.dark .batch-verify-split-btn {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .batch-verify-split-btn.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+}
+
+/* Glissement doux du formulaire scrollable vers la moitié gauche */
+.batch-verify-scroll {
+  transition: right 0.44s cubic-bezier(0.22, 1, 0.36, 1),
+              padding 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: right;
+}
+.batch-verify-page.is-split-view .batch-verify-scroll {
+  right: 50%;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+html.platform-mobile .batch-verify-page.is-split-view .batch-verify-scroll {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+/* En vue scindée, masquer l'aperçu inline redondant dans le formulaire de gauche */
+.batch-verify-page.is-split-view .batch-verify-scan-preview,
+.batch-verify-page.is-split-view .batch-verify-doc-switcher {
+  display: none;
+}
+
+/* Panneau droit dédié au fichier — 4K pleine largeur sans conteneur visible, arrivée douce en fondu */
+.batch-verify-split-pane {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 50%;
+  z-index: 12;
+  padding: calc(env(safe-area-inset-top, 0px) + 120px) 0 0 0;
+  border-left: 0.5px solid var(--border-hairline);
+  background: var(--apple-window-bg);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.40s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.batch-verify-page.is-split-view .batch-verify-split-pane {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 0.10s;
+}
+html.platform-mobile .batch-verify-split-pane {
+  padding: calc(env(safe-area-inset-top, 0px) + 126px) 0 0 0;
+}
+html.dark.dark.dark .batch-verify-split-pane {
+  background: #141416 !important;
+  border-left-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+.batch-split-stage-wrap {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+}
+.batch-split-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+.batch-split-viewport:active {
+  cursor: grabbing;
+}
+html.dark.dark.dark .batch-split-viewport {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.batch-split-media-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  line-height: 0;
+  opacity: 0;
+  transform-origin: center center;
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.batch-split-media-stage.is-fading-in {
+  opacity: 0;
+}
+.batch-split-media-stage.is-visible {
+  opacity: 1;
+}
+.batch-split-img,
+.batch-split-pdf-canvas {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 124px);
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+}
+.batch-split-empty {
+  font-size: 13px;
+  color: var(--apple-label-3);
+  text-align: center;
+}
+
+/* Surlignage réactif au clic d'un champ du formulaire (même couleur Apple Blue, nettement plus intense) */
+.batch-verify-hl-layer.has-focus-hl .batch-verify-hl-box {
+  opacity: 0.38;
+  transition: opacity 0.22s ease, background-color 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.batch-verify-hl-layer .batch-verify-hl-box.is-focused {
+  opacity: 1 !important;
+  background: color-mix(in srgb, var(--apple-blue) 36%, transparent) !important;
+  border: 2px solid var(--apple-blue) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--apple-blue) 28%, transparent);
+  z-index: 5;
+}
+html.dark.dark.dark .batch-verify-hl-layer .batch-verify-hl-box.is-focused {
+  background: rgba(0, 145, 255, 0.42) !important;
+  border: 2px solid #38B0FF !important;
+  box-shadow: none !important;
+}
+
+/* Bouton Switcher Apple HIG iOS 27 Liquid Glass draggable au doigt (120fps) */
+.batch-split-doc-switcher {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  max-width: calc(100% - 20px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.batch-split-doc-switcher.hidden {
+  display: none !important;
+}
+.batch-split-switch-thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  border-radius: 9999px;
+  background: var(--apple-blue);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--apple-blue) 34%, transparent);
+  pointer-events: none;
+  z-index: 0;
+  will-change: transform, width;
+}
+.batch-split-switch-pill {
+  position: relative;
+  z-index: 1;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.22s ease;
+}
+.batch-split-switch-pill.is-active {
+  background: transparent;
+  color: #FFFFFF;
+}
+html.platform-mobile .batch-split-switch-pill {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+html.dark.dark.dark .batch-split-doc-switcher {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .batch-split-switch-thumb {
+  background: var(--apple-blue) !important;
+  box-shadow: none !important;
+}
+
+/* Sous-sections dépliables par flèche + bouton '+' qui apparaît en douceur */
+.batch-verify-sub-head.is-disclosure {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.batch-verify-disclosure-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transform: rotate(0deg);
+  transition: transform 0.30s cubic-bezier(0.22, 1, 0.36, 1), color 0.20s ease;
+}
+.batch-verify-disclosure-arrow.is-open {
+  transform: rotate(180deg);
+  color: var(--apple-blue);
+}
+.batch-verify-plus-btn.is-disclosure-plus {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.22s ease,
+              width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+              margin 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+.batch-verify-plus-btn.is-disclosure-plus.is-hidden-anim {
+  opacity: 0;
+  transform: scale(0.45);
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  border-width: 0 !important;
+  margin: 0 !important;
+  pointer-events: none;
+}
+
+/* Bouton d'allumage/extinction du surlignage dans la vue scindée */
+.batch-split-hl-btn {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 128px);
+  right: 14px;
+  z-index: 8;
+  width: 36px;
+  height: 36px;
+  border-radius: 9999px;
+  border: 0.5px solid rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  color: var(--apple-label-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 14px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, background-color 0.18s ease, color 0.18s ease;
+}
+.batch-split-hl-btn svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 2.0;
+}
+.batch-split-hl-btn.is-active {
+  background: rgba(235, 246, 255, 0.92);
+  border-color: rgba(0, 136, 255, 0.34);
+  color: var(--apple-blue);
+}
+.batch-split-hl-btn.is-hidden-anim {
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+}
+.batch-verify-hl-layer.is-hl-off {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+html.platform-mobile .batch-split-hl-btn {
+  width: 40px;
+  height: 40px;
+  top: calc(env(safe-area-inset-top, 0px) + 132px);
+  right: 10px;
+}
+html.dark.dark.dark .batch-split-hl-btn {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  color: #FFFFFF !important;
+}
+html.dark.dark.dark .batch-split-hl-btn.is-active {
+  color: var(--apple-blue) !important;
+}
+
+/* Champ Profession avec indicateur dropdown natif */
+.batch-verify-prof-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+.batch-verify-row-input.is-prof-input {
+  padding-right: 2px;
+}
+.batch-verify-prof-chev {
+  flex-shrink: 0;
+  width: 22px;
+  height: 24px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+/* Paire NOM (MAJUSCULES) + Prénoms sur la même ligne dans Comparer l'extraction */
+.extract-cmp-name-pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+}
+.extract-cmp-name-pair.is-left {
+  justify-content: flex-end;
+}
+.extract-cmp-name-pair.is-right {
+  justify-content: flex-start;
+}
+.extract-cmp-edit-span.is-surname {
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+/* Étape 6 — Famille & Cercle FAN intégrée à Vérifier l'extraction */
+.batch-verify-fan-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.batch-verify-fan-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  corner-shape: squircle;
+  background: var(--apple-card-bg);
+  border: 0.5px solid var(--border-hairline);
+}
+.batch-verify-fan-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.batch-verify-fan-id {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.batch-verify-fan-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  line-height: 1.3;
+}
+.batch-verify-fan-situation {
+  font-size: 12px;
+  color: var(--apple-label-2);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.post-gps-match-btn.is-low {
+  background: color-mix(in srgb, var(--apple-blue) 14%, transparent);
+  color: var(--apple-blue);
+}
+html.dark.dark.dark .batch-verify-fan-card {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ============================================================================
+   COUP D'ŒIL — PANNEAU LECTURE ANCIENNE (ANTI-VERSO, CONTRASTE, NETTETÉ, NÉGATIF)
+   ============================================================================ */
+.apple-ql-enhance-panel {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translate(-50%, 16px) scale(0.96);
+  width: min(340px, calc(100vw - 28px));
+  z-index: 8;
+  padding: 13px 15px 12px;
+  border-radius: 22px;
+  corner-shape: squircle;
+  border: 0.5px solid rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.90);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.30s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform, opacity;
+}
+.apple-ql-overlay.has-page-nav .apple-ql-enhance-panel {
+  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+}
+.apple-ql-enhance-panel.is-open {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+  pointer-events: auto;
+}
+.apple-ql-enh-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+.apple-ql-enh-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--apple-label-1);
+  text-align: left;
+}
+.apple-ql-enh-val {
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-label-2);
+  text-align: right;
+}
+.apple-ql-enh-slider {
+  width: 100%;
+  accent-color: var(--apple-blue);
+  cursor: pointer;
+}
+.apple-ql-enh-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+.apple-ql-enh-pill,
+.apple-ql-enh-reset {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 0.5px solid var(--border-hairline);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, opacity 0.18s ease;
+}
+.apple-ql-enh-pill.is-active {
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
+  color: #FFFFFF;
+}
+.apple-ql-enh-reset:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+.apple-ql-enh-channels {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9999px;
+  background: var(--apple-fill-4);
+  border: 0.5px solid var(--border-hairline);
+}
+.apple-ql-enh-ch {
+  height: 24px;
+  min-width: 28px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease;
+}
+.apple-ql-enh-ch.is-active {
+  background: var(--apple-blue);
+  color: #FFFFFF;
+}
+html.dark.dark.dark .apple-ql-enhance-panel {
+  background: #2C2C2E !important;
+  border-color: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .apple-ql-enh-pill,
+html.dark.dark.dark .apple-ql-enh-reset,
+html.dark.dark.dark .apple-ql-enh-channels {
+  background: #1C1C1E !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .apple-ql-enh-pill.is-active {
+  background: var(--apple-blue) !important;
+  color: #FFFFFF !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .batch-verify-scroll,
+  .batch-verify-split-pane,
+  .batch-split-media-stage,
+  .apple-ql-enhance-panel,
+  .extract-cmp-footer-wrap {
+    transition: none !important;
+  }
+}
+
+.futur-cmp-table tr.is-expandable {
+  cursor: pointer;
+}
+.futur-cmp-table tr.is-expandable:active td {
+  background: var(--apple-fill-4);
+}
+.extract-cmp-row-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  border: none;
+  background: transparent;
+  color: var(--apple-label-3);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transform: rotate(0deg);
+  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
+  will-change: transform;
+}
+.extract-cmp-row-arrow svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2.1;
+}
+.extract-cmp-row-arrow.is-open {
+  transform: rotate(180deg);
+  color: var(--apple-blue);
+}
+
+/* Tableau CSS Grid fluide 120fps (flèche tout à droite + tiroir 0fr -> 1fr sans saut) */
+.extract-cmp-grid-table {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.extract-cmp-grid-head,
+.extract-cmp-grid-row {
+  display: grid;
+  grid-template-columns: 27% minmax(0, 1fr) minmax(0, 1fr) 28px;
+  align-items: center;
+}
+.extract-cmp-grid-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--apple-label-2);
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.extract-cmp-grid-head > div {
+  padding: 9px 8px;
+}
+.extract-cmp-item {
+  border-bottom: 0.5px solid var(--apple-separator);
+}
+.extract-cmp-item:last-child {
+  border-bottom: none;
+}
+.extract-cmp-grid-row {
+  font-size: 12.5px;
+  color: var(--apple-label-1);
+  transition: background-color 0.16s ease;
+}
+.extract-cmp-grid-row.is-expandable {
+  cursor: pointer;
+}
+.extract-cmp-grid-row.is-expandable:active {
+  background: var(--apple-fill-4);
+}
+.extract-cmp-grid-row.is-conflict {
+  background: color-mix(in srgb, var(--apple-red) 7%, transparent);
+}
+.extract-cmp-grid-row.is-match {
+  background: color-mix(in srgb, var(--apple-green) 6%, transparent);
+}
+.extract-cmp-grid-row > div {
+  padding: 9px 8px;
+  word-break: break-word;
+}
+.extract-cmp-col-crit {
+  text-align: left;
+  padding-left: 12px !important;
+}
+.extract-cmp-col-left {
+  text-align: right;
+  padding-right: 12px !important;
+  border-right: 0.5px solid var(--apple-separator);
+}
+.extract-cmp-col-right {
+  text-align: left;
+  padding-left: 12px !important;
+}
+.extract-cmp-col-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px 0 0 !important;
+}
+
+/* Tiroir dépliable 120fps GPU (UNIQUEMENT 2 images côte à côte, zéro conteneur/bouton/texte) */
+.extract-cmp-drawer-wrap {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
+  will-change: grid-template-rows, opacity;
+}
+.extract-cmp-drawer-wrap.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.extract-cmp-drawer-inner {
+  overflow: hidden;
+}
+.extract-cmp-pure-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 8px 10px 10px;
+}
+.extract-cmp-pure-img {
+  display: block;
+  width: 100%;
+  height: 86px;
+  border-radius: 12px;
+  corner-shape: squircle;
+  overflow: hidden;
+  background: #FFFFFF;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.extract-cmp-pure-img:active {
+  transform: scale(0.985);
+}
+html.platform-desktop .extract-cmp-pure-img {
+  height: 98px;
+}
+.extract-cmp-crop-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.extract-cmp-pure-empty {
+  height: 86px;
+  border-radius: 12px;
+  corner-shape: squircle;
+  background: var(--apple-fill-4);
+  color: var(--apple-label-3);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+html.platform-desktop .extract-cmp-pure-empty {
+  height: 98px;
+}
+
+/* Champs d'édition inline dans Comparer l'extraction */
+.extract-cmp-inline-input,
+.extract-cmp-inline-select {
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  corner-shape: squircle;
+  border: 0.5px solid var(--apple-separator);
+  background: var(--apple-fill-4);
+  color: var(--apple-label-1);
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.extract-cmp-inline-input.is-left,
+.extract-cmp-inline-select.is-left {
+  text-align: right;
+}
+.extract-cmp-inline-input.is-right,
+.extract-cmp-inline-select.is-right {
+  text-align: left;
+}
+.extract-cmp-inline-input:focus,
+.extract-cmp-inline-select:focus {
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--apple-blue) 26%, transparent);
+}
+
+/* Dark Mode mat plat : zéro ombre / zéro halo sur les nouveaux éléments */
+html.dark.dark.dark .extract-cmp-inline-input,
+html.dark.dark.dark .extract-cmp-inline-select,
+html.dark.dark.dark .extract-cmp-pure-empty {
+  background: #1C1C1E !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+  box-shadow: none !important;
+}
+html.dark.dark.dark .futur-cmp-edit-btn.is-active {
+  background: var(--apple-blue) !important;
+  box-shadow: none !important;
 }

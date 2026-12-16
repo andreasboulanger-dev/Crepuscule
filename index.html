@@ -60,7 +60,7 @@
   <script src="sf-icons.js?v=2026.13"></script>
 
   <!-- Feuille de styles système Apple HIG macOS 27 / iOS 27 Liquid Glass (100 % hors-ligne) -->
-  <link rel="stylesheet" href="styles.css?v=2026.225" />
+  <link rel="stylesheet" href="styles.css?v=2026.242" />
 </head>
 <body class="app-viewport-dvh w-screen overflow-hidden flex flex-col">
 
@@ -4159,60 +4159,151 @@
           <!-- Fondu progressif supérieur (identique à Analyse — Apple HIG Scroll Edge Effect Soft) -->
           <div class="futur-top-header-fade no-print" aria-hidden="true"></div>
 
-          <!-- Bouton Légende (i) rond Apple HIG iOS 27 LG (passe derrière la Sheet) -->
-          <button type="button" id="futur-legend-btn" onclick="event.stopPropagation(); Futur3DEngine.toggleLegend()" title="Légende des liens" aria-label="Légende des liens" aria-expanded="false" class="futur-legend-btn liquid-glass no-print">
-            <i data-lucide="info-i" class="w-5 h-5"></i>
-          </button>
+          <!-- Rail de contrôles flottants droit aligné sur l'axe optique unique Apple HIG iOS 27 / macOS 27 (Recherche header · Rail · FAB) -->
+          <div class="futur-trailing-rail no-print" role="toolbar" aria-label="Outils FUTUR">
+            <!-- Bouton Légende (i) rond Apple HIG -->
+            <button type="button" id="futur-legend-btn" onclick="event.stopPropagation(); Futur3DEngine.toggleLegend()" title="Légende des liens" aria-label="Légende des liens" aria-expanded="false" class="futur-legend-btn liquid-glass">
+              <i data-lucide="info-i" class="w-5 h-5"></i>
+            </button>
+
+            <!-- Bouton Comparer / Doublons rond Apple HIG -->
+            <button type="button" id="futur-compare-btn" onclick="event.stopPropagation(); openFuturCompareSheet()" title="Comparer les doublons potentiels" aria-label="Comparer les doublons potentiels" class="futur-compare-btn liquid-glass">
+              <i data-lucide="users" class="w-5 h-5"></i>
+              <span id="futur-compare-badge" class="futur-compare-badge hidden" aria-hidden="true">0</span>
+            </button>
+
+            <!-- Bouton Filtre (Mon arbre / Étude villageoise / Cercle FAN) rond Apple HIG -->
+            <button type="button" id="futur-filter-btn" onclick="event.stopPropagation(); Futur3DEngine.toggleFilter()" title="Filtrer : Mon arbre / Étude villageoise" aria-label="Filtrer la vue FUTUR" aria-expanded="false" class="futur-filter-btn liquid-glass">
+              <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <!-- Popover Filtre Apple HIG (Mon arbre / Étude villageoise / Cercle FAN) -->
+          <div id="futur-filter-popover" class="futur-filter-popover liquid-glass hidden no-print" role="menu" aria-label="Filtrer les personnes de FUTUR" onclick="event.stopPropagation()">
+            <div class="futur-legend-title">Afficher dans FUTUR</div>
+            <div class="futur-filter-list">
+              <button type="button" role="menuitemradio" aria-checked="true" data-scope="all" onclick="Futur3DEngine.setScopeFilter('all')" class="futur-filter-option is-selected">
+                <span class="futur-filter-opt-main">
+                  <span class="futur-filter-opt-name">Tout afficher</span>
+                  <span class="futur-filter-opt-desc">Mon arbre, étude villageoise &amp; FAN</span>
+                </span>
+                <span class="futur-filter-opt-right">
+                  <span id="futur-filter-count-all" class="futur-filter-count">0</span>
+                  <i data-lucide="check" class="futur-filter-check"></i>
+                </span>
+              </button>
+              <button type="button" role="menuitemradio" aria-checked="false" data-scope="tree" onclick="Futur3DEngine.setScopeFilter('tree')" class="futur-filter-option">
+                <span class="futur-filter-opt-main">
+                  <span class="futur-filter-opt-name">Mon arbre</span>
+                  <span class="futur-filter-opt-desc">Ma lignée familiale et ses témoins</span>
+                </span>
+                <span class="futur-filter-opt-right">
+                  <span id="futur-filter-count-tree" class="futur-filter-count">0</span>
+                  <i data-lucide="check" class="futur-filter-check"></i>
+                </span>
+              </button>
+              <button type="button" role="menuitemradio" aria-checked="false" data-scope="village" onclick="Futur3DEngine.setScopeFilter('village')" class="futur-filter-option">
+                <span class="futur-filter-opt-main">
+                  <span class="futur-filter-opt-name">Étude villageoise</span>
+                  <span class="futur-filter-opt-desc">Personnes hors de mon arbre (village)</span>
+                </span>
+                <span class="futur-filter-opt-right">
+                  <span id="futur-filter-count-village" class="futur-filter-count">0</span>
+                  <i data-lucide="check" class="futur-filter-check"></i>
+                </span>
+              </button>
+              <button type="button" role="menuitemradio" aria-checked="false" data-scope="fan" onclick="Futur3DEngine.setScopeFilter('fan')" class="futur-filter-option">
+                <span class="futur-filter-opt-main">
+                  <span class="futur-filter-opt-name">Cercle FAN uniquement</span>
+                  <span class="futur-filter-opt-desc">Témoins, déclarants, parrains, maire</span>
+                </span>
+                <span class="futur-filter-opt-right">
+                  <span id="futur-filter-count-fan" class="futur-filter-count">0</span>
+                  <i data-lucide="check" class="futur-filter-check"></i>
+                </span>
+              </button>
+            </div>
+          </div>
 
           <div id="futur-legend-popover" class="futur-legend-popover liquid-glass hidden no-print" role="dialog" aria-label="Légende des liens FUTUR" onclick="event.stopPropagation()">
             <div class="futur-legend-title">Légende des liens</div>
             <div class="futur-legend-list">
               <div class="futur-legend-row">
-                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-green)" stroke-width="2.5" stroke-linecap="round"/>
-                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-green)"/>
-                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-green)"/>
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="2" y1="8" x2="34" y2="8" stroke="var(--apple-blue)" stroke-width="2" stroke-linecap="round"/>
+                  <circle cx="18" cy="8" r="6.8" fill="var(--apple-card-bg)" stroke="var(--apple-blue)" stroke-width="1.2"/>
+                  <g transform="translate(18 8) rotate(-45)" fill="none" stroke="var(--apple-blue)" stroke-width="1.35" stroke-linecap="round">
+                    <rect x="-4.4" y="-1.7" width="5.2" height="3.4" rx="1.7"/>
+                    <rect x="-0.8" y="-1.7" width="5.2" height="3.4" rx="1.7"/>
+                  </g>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Même entité</span>
+                  <span class="futur-legend-desc">Actes déployés d'une même personne</span>
+                </div>
+              </div>
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="4" y1="8" x2="32" y2="8" stroke="var(--apple-green)" stroke-width="3.2" stroke-linecap="round"/>
+                  <circle cx="4" cy="8" r="3" fill="var(--apple-green)"/>
+                  <circle cx="32" cy="8" r="3" fill="var(--apple-green)"/>
                 </svg>
                 <div class="futur-legend-txt">
                   <span class="futur-legend-name">Prouvé GPS</span>
-                  <span class="futur-legend-desc">Filiation confirmée par un acte vérifié</span>
+                  <span class="futur-legend-desc">Filiation confirmée · trait plein épais</span>
                 </div>
               </div>
               <div class="futur-legend-row">
-                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-orange)" stroke-width="2.5" stroke-linecap="round"/>
-                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-orange)"/>
-                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-orange)"/>
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="4" y1="8" x2="32" y2="8" stroke="var(--apple-orange)" stroke-width="2.2" stroke-dasharray="7 4.5" stroke-linecap="round"/>
+                  <circle cx="4" cy="8" r="2.7" fill="var(--apple-card-bg)" stroke="var(--apple-orange)" stroke-width="1.6"/>
+                  <circle cx="32" cy="8" r="2.7" fill="var(--apple-card-bg)" stroke="var(--apple-orange)" stroke-width="1.6"/>
                 </svg>
                 <div class="futur-legend-txt">
                   <span class="futur-legend-name">Quarantaine</span>
-                  <span class="futur-legend-desc">Nom concordant dans un brouillon à valider</span>
+                  <span class="futur-legend-desc">Brouillon à valider · tirets longs &amp; anneaux</span>
                 </div>
               </div>
               <div class="futur-legend-row">
-                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-red)" stroke-width="2.5" stroke-linecap="round"/>
-                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-red)"/>
-                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-red)"/>
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="3" y1="8" x2="33" y2="8" stroke="var(--apple-red)" stroke-width="2.2" stroke-dasharray="5 2.5 1.5 2.5" stroke-linecap="round"/>
+                  <circle cx="18" cy="8" r="5.5" fill="var(--apple-red)"/>
+                  <path d="M15.8 5.8 L20.2 10.2 M20.2 5.8 L15.8 10.2" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/>
                 </svg>
                 <div class="futur-legend-txt">
                   <span class="futur-legend-name">Conflit / Homonyme</span>
-                  <span class="futur-legend-desc">Discordance détectée sur la filiation</span>
+                  <span class="futur-legend-desc">Discordance · tiret-point &amp; croix ×</span>
                 </div>
               </div>
               <div class="futur-legend-row">
-                <svg class="futur-legend-line" width="28" height="10" viewBox="0 0 28 10" aria-hidden="true">
-                  <line x1="2" y1="5" x2="26" y2="5" stroke="var(--apple-blue)" stroke-width="2.2" stroke-dasharray="4 4" stroke-linecap="round"/>
-                  <circle cx="4" cy="5" r="2.2" fill="var(--apple-blue)"/>
-                  <circle cx="24" cy="5" r="2.2" fill="var(--apple-blue)"/>
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="5" y1="5.8" x2="31" y2="5.8" stroke="var(--apple-purple)" stroke-width="1.5" stroke-linecap="round"/>
+                  <line x1="5" y1="10.2" x2="31" y2="10.2" stroke="var(--apple-purple)" stroke-width="1.5" stroke-linecap="round"/>
+                  <polygon points="4,4.8 7.2,8 4,11.2 0.8,8" fill="var(--apple-purple)"/>
+                  <polygon points="32,4.8 35.2,8 32,11.2 28.8,8" fill="var(--apple-purple)"/>
                 </svg>
                 <div class="futur-legend-txt">
-                  <span class="futur-legend-name">Piste GEDCOM</span>
-                  <span class="futur-legend-desc">Lien issu du GEDCOM sans acte prouvé</span>
+                  <span class="futur-legend-name">Union / Couple</span>
+                  <span class="futur-legend-desc">Époux reliés · double trait parallèle</span>
+                </div>
+              </div>
+              <div class="futur-legend-row">
+                <svg class="futur-legend-line" width="36" height="16" viewBox="0 0 36 16" aria-hidden="true">
+                  <line x1="4" y1="8" x2="32" y2="8" stroke="var(--apple-gray)" stroke-width="2.2" stroke-dasharray="0.6 5.2" stroke-linecap="round"/>
+                  <circle cx="4" cy="8" r="2" fill="var(--apple-gray)"/>
+                  <circle cx="32" cy="8" r="2" fill="var(--apple-gray)"/>
+                </svg>
+                <div class="futur-legend-txt">
+                  <span class="futur-legend-name">Cercle FAN</span>
+                  <span class="futur-legend-desc">Témoins, parrains, maire · pointillés ronds</span>
                 </div>
               </div>
             </div>
-            <div class="futur-legend-foot">Plan avant : reliés · Plan arrière : documents libres</div>
+            <label class="futur-legend-toggle-row">
+              <span>Afficher les liens FAN</span>
+              <input type="checkbox" checked onchange="Futur3DEngine.setShowFanLinks(this.checked)" class="apple-switch" aria-label="Afficher les liens du cercle FAN" />
+            </label>
+            <div class="futur-legend-foot">Plan 1 : famille · Plan 2 : isolés · Plan 3 : Cercle FAN</div>
           </div>
 
           <!-- FAB Déposer des documents : aligné Apple HIG au-dessus à droite de la sheet -->
@@ -5222,9 +5313,9 @@
   <script src="wright.js?v=2026.6"></script>
   <script src="gedcom.js?v=2026.10"></script>
   <script src="map.js?v=2026.9"></script>
-  <script src="futur3d.js?v=2026.15"></script>
+  <script src="futur3d.js?v=2026.23"></script>
   <script defer src="vendor/pdfjs/pdf.min.js?v=3.11.174"></script>
-  <script src="app.js?v=2026.334"></script>
+  <script src="app.js?v=2026.360"></script>
   <script>
     // Lancement instantané conforme Apple HIG — Launching (aucun délai artificiel)
     window.dismissAppLaunchScreen = function() {};

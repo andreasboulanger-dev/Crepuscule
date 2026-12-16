@@ -521,6 +521,10 @@ function onDataLoaded(loadedFromServer = false) {
   if (!Array.isArray(db.people)) db.people = [];
   if (!Array.isArray(db.sources)) db.sources = [];
 
+  if (typeof hydratePersonMetaSidecar === 'function') hydratePersonMetaSidecar();
+  if (typeof rehydrateMissingLinkedAppearances === 'function') rehydrateMissingLinkedAppearances();
+  if (typeof purgeSourcelessOrphanTempPeople === 'function') purgeSourcelessOrphanTempPeople();
+
   if (db.people.length === 0) {
     db.rootPersonId = null;
     db.selectedPersonId = null;
@@ -582,6 +586,7 @@ async function _flushSyncDataToBackend() {
   // RÈGLE CRITIQUE : Toujours recalculer à partir du rootPersonId permanent
   WrightEngine.recalculateSosa(db.rootPersonId, db.people, db.genealogicalEdges || [], db.eventRoles || []);
   updateTreeDepthSelect();
+  if (typeof savePersonMetaSidecar === 'function') savePersonMetaSidecar();
 
   const serialized = JSON.stringify(db);
   let backendOk = false;
@@ -9330,14 +9335,22 @@ async function _embedMediaUrlsForExport(obj, cacheMap) {
   if (obj.db && Array.isArray(obj.db.people)) {
     for (let i = 0; i < obj.db.people.length; i++) {
       const p = obj.db.people[i];
-      if (!p || !Array.isArray(p.events)) continue;
-      for (let j = 0; j < p.events.length; j++) {
-        const ev = p.events[j];
-        if (!ev) continue;
-        await hydrateFileList(ev.sourceFiles);
-        if (typeof ev.mediaUrl === 'string' && ev.mediaUrl.startsWith('/media/')) {
-          const dUrl = await resolveUrl(ev.mediaUrl);
-          if (dUrl) ev.mediaUrl = dUrl;
+      if (!p) continue;
+      if (Array.isArray(p.events)) {
+        for (let j = 0; j < p.events.length; j++) {
+          const ev = p.events[j];
+          if (!ev) continue;
+          await hydrateFileList(ev.sourceFiles);
+          if (typeof ev.mediaUrl === 'string' && ev.mediaUrl.startsWith('/media/')) {
+            const dUrl = await resolveUrl(ev.mediaUrl);
+            if (dUrl) ev.mediaUrl = dUrl;
+          }
+        }
+      }
+      if (Array.isArray(p.linkedAppearances)) {
+        for (let j = 0; j < p.linkedAppearances.length; j++) {
+          const app = p.linkedAppearances[j];
+          if (app && Array.isArray(app.sourceFiles)) await hydrateFileList(app.sourceFiles);
         }
       }
     }
@@ -9705,6 +9718,9 @@ function handleTopmostEscape() {
   }
   // 3-7. Modals
   const modalClosers = [
+    ['extract-vs-tree-compare-overlay', () => { if (typeof closeExtractVsTreeCompareSheet === 'function') closeExtractVsTreeCompareSheet(); }],
+    ['post-gps-cited-sheet-overlay', () => { if (typeof closePostGpsCitedSheet === 'function') closePostGpsCitedSheet(); }],
+    ['futur-compare-sheet-overlay', () => { if (typeof closeFuturCompareSheet === 'function') closeFuturCompareSheet(); }],
     ['modal-promote-to-family', closePromoteToFamilyModal],
     ['negative-search-modal', closeNegativeSearchModal],
     ['mission-modal', closeMissionModal],
@@ -14718,12 +14734,29 @@ function _batchMapActKey(rawType) {
 
 // Vase clos strict : retourne true UNIQUEMENT pour les personnes présentes dans l'application
 // (vérifiées GPS, avec brouillon d'enquête, temporaires ou créées manuellement) — JAMAIS les pistes GEDCOM pures.
+function _personHasRealSourceDoc(p) {
+  if (!p) return false;
+  if (Array.isArray(p.linkedAppearances) && p.linkedAppearances.length > 0) return true;
+  if (typeof hasEnqueteDraft === 'function' && ['birth', 'marriage', 'death', 'other'].some(k => hasEnqueteDraft(p, k))) return true;
+  if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(p)) return true;
+  if (Array.isArray(p.events) && p.events.some(ev => ev && (
+    (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) ||
+    !!ev.mediaUrl ||
+    !!(ev.extraction && typeof ev.extraction === 'object' && Object.keys(ev.extraction).length > 0)
+  ))) return true;
+  return false;
+}
+
 function isBatchAppNativePerson(p) {
   if (!p) return false;
-  if (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE') return true;
-  if (p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'USER_UNVERIFIED' || p.provenance === 'USER_UNVERIFIED') return true;
-  if (typeof isPersonEnqueteVerified === 'function' && isPersonEnqueteVerified(p)) return true;
-  if (typeof hasEnqueteDraft === 'function' && ['birth', 'marriage', 'death', 'other'].some(k => hasEnqueteDraft(p, k))) return true;
+  // Une fiche temporaire sans AUCUN acte, brouillon ni linkedAppearance est un résidu orphelin :
+  // elle ne doit JAMAIS apparaître dans FUTUR, Comparer ni le sélecteur d'import.
+  const isTemp = !!(p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE' || String(p.id || '').startsWith('temp-'));
+  if (isTemp) return _personHasRealSourceDoc(p);
+  if (_personHasRealSourceDoc(p)) return true;
+  if (p.dataOrigin === 'USER_UNVERIFIED' || p.dataSource === 'USER_UNVERIFIED' || p.provenance === 'USER_UNVERIFIED') {
+    return _personHasRealSourceDoc(p);
+  }
   return false;
 }
 
@@ -14754,54 +14787,1248 @@ function _batchGetAppNativeLifeYear(p, kind) {
   return null;
 }
 
-function _batchFindBestPerson(ext) {
-  if (!ext || typeof db === 'undefined' || !Array.isArray(db.people)) return { person: null, score: 0 };
-  const sLast = ext.subjectLastName || ext.groomLastName || ext.brideLastName || '';
-  const sFirst = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '';
-  if (!sLast && !sFirst) return { person: null, score: 0 };
+function _batchExtractAgeYears(rawAge) {
+  const s = String(rawAge || '').trim();
+  if (!s) return null;
+  // Ignorer les âges exprimés uniquement en jours/mois/heures (nourrissons)
+  if (/^\d+\s*(jour|mois|heure|semaine)/i.test(s) && !/an/i.test(s)) return 0;
+  const m = s.match(/\b(\d{1,3})\b/);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return (n >= 0 && n <= 120) ? n : null;
+}
+
+function _batchNormCommuneToken(raw) {
+  if (!raw) return '';
+  if (typeof _auditNormCommune === 'function') return _auditNormCommune(raw);
+  return String(raw).split(',')[0].replace(/\([^)]*\)/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+}
+
+function _batchSplitFullNameQuick(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return { last: '', first: '' };
+  const toks = s.split(/\s+/);
+  const up = [], rest = [];
+  toks.forEach(t => {
+    if (t.length >= 2 && t === t.toUpperCase() && /[A-ZÀ-Ÿ]/.test(t) && rest.length === 0) up.push(t);
+    else rest.push(t);
+  });
+  if (up.length) return { last: up.join(' '), first: rest.join(' ') };
+  if (toks.length >= 2) return { last: toks[toks.length - 1], first: toks.slice(0, -1).join(' ') };
+  return { last: s, first: '' };
+}
+
+function _batchCollectCandidateNativeProfile(cand) {
+  const prof = {
+    birthDate: null,
+    birthYear: null,
+    deathDate: null,
+    deathYear: null,
+    marriageYears: [],
+    gender: String(cand.gender || '').trim().toUpperCase(),
+    fathers: [],
+    mothers: [],
+    spouses: [],
+    communes: new Set(),
+    birthPlaces: new Set(),
+    birthPlaceLabels: [],
+    residences: new Set(),
+    residenceLabels: [],
+    actPlaces: new Set(),
+    actPlaceLabels: [],
+    deptCodes: new Set(),
+    occupations: new Set()
+  };
+
+  const _cleanCommuneDisplay = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const firstPart = s.split(',')[0].trim();
+    const cleaned = firstPart.replace(/\s*\([^)]*\)\s*/g, '').replace(/\b\d{5}\b/g, '').trim();
+    return cleaned || firstPart || s;
+  };
+  const _pushPlaceInto = (rawPl, tokSet, lblArr, extCtx = null) => {
+    const c = _batchNormCommuneToken(rawPl);
+    if (c && c.length >= 2) {
+      prof.communes.add(c);
+      if (!tokSet.has(c)) {
+        tokSet.add(c);
+        lblArr.push(_cleanCommuneDisplay(rawPl) || (c.charAt(0).toUpperCase() + c.slice(1)));
+      }
+    }
+    if (typeof _detectFrDeptHintsFromExt === 'function') {
+      const hints = _detectFrDeptHintsFromExt(extCtx || { place: rawPl });
+      hints.forEach(h => prof.deptCodes.add(h));
+    }
+  };
+  const addBirthPlace = (rawPl, extCtx = null) => _pushPlaceInto(rawPl, prof.birthPlaces, prof.birthPlaceLabels, extCtx);
+  const addResidence = (rawPl, extCtx = null) => _pushPlaceInto(rawPl, prof.residences, prof.residenceLabels, extCtx);
+  const addActPlace = (rawPl, extCtx = null) => _pushPlaceInto(rawPl, prof.actPlaces, prof.actPlaceLabels, extCtx);
+  const addOcc = (rawOcc) => {
+    const o = _auditNormStr(rawOcc);
+    if (o && o.length >= 3) prof.occupations.add(o);
+  };
+  const addPair = (arr, last, first) => {
+    const ln = String(last || '').trim();
+    const fn = String(first || '').trim();
+    if (!ln && !fn) return;
+    if (!arr.some(x => _auditNormStr(x.last) === _auditNormStr(ln) && _auditNormStr(x.first) === _auditNormStr(fn))) {
+      arr.push({ last: ln, first: fn });
+    }
+  };
+
+  // 1. Dates de vie, lieu de naissance & profession directs de la fiche native
+  const bdDirect = _auditParseDate(cand.birthDate);
+  if (bdDirect) { prof.birthDate = bdDirect; prof.birthYear = bdDirect.year; }
+  const ddDirect = _auditParseDate(cand.deathDate);
+  if (ddDirect) { prof.deathDate = ddDirect; prof.deathYear = ddDirect.year; }
+  if (cand.birthPlace) addBirthPlace(cand.birthPlace);
+  if (cand.residence) addResidence(cand.residence);
+  if (cand.occupation) addOcc(cand.occupation);
+
+  // 2. Liens familiaux natifs dans db.people (uniquement si l'autre personne est aussi native de l'app)
+  if (typeof db !== 'undefined' && Array.isArray(db.people)) {
+    const byId = (id) => id ? db.people.find(x => x.id === id && isBatchAppNativePerson(x)) : null;
+    const fObj = byId(cand.fatherId);
+    if (fObj) addPair(prof.fathers, fObj.lastName, fObj.firstName);
+    const mObj = byId(cand.motherId);
+    if (mObj) addPair(prof.mothers, mObj.lastName, mObj.firstName);
+    (Array.isArray(cand.spouseIds) ? cand.spouseIds : []).forEach(sid => {
+      const sObj = byId(sid);
+      if (sObj) addPair(prof.spouses, sObj.lastName, sObj.firstName);
+    });
+  }
+
+  // 3. Tous les actes prouvés GPS et brouillons d'enquête natifs de cette fiche
+  ['birth', 'marriage', 'death', 'other'].forEach(k => {
+    const rawEv = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(cand, k) : null;
+    const verEv = (rawEv && ((typeof isEnqueteEventVerified === 'function' && isEnqueteEventVerified(rawEv)) || (Array.isArray(rawEv.sourceFiles) && rawEv.sourceFiles.length > 0) || !!rawEv.mediaUrl || !!(rawEv.extraction && Object.keys(rawEv.extraction).length > 0)))
+      ? rawEv
+      : null;
+    const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(cand.id, k) : null;
+    const ev = dr || verEv;
+    if (!ev) return;
+    const ext = Object.assign({}, (verEv && verEv.extraction) || {}, (dr && dr.extraction) || {});
+    const evDate = _auditParseDate(ext.date || ev.date || ext.actDate) || (ev.year ? { year: Number(ev.year), month: null, day: null } : null);
+
+    if (k === 'birth') {
+      if (evDate && (!prof.birthDate || (evDate.day && !prof.birthDate.day))) {
+        prof.birthDate = evDate;
+        prof.birthYear = evDate.year;
+      }
+      addPair(prof.fathers, ext.fatherLastName, ext.fatherFirstName);
+      addPair(prof.mothers, ext.motherLastName, ext.motherFirstName);
+      if (ext.marginalMarriageSpouse) {
+        const sp = _batchSplitFullNameQuick(ext.marginalMarriageSpouse);
+        addPair(prof.spouses, sp.last, sp.first);
+      }
+      const md = _auditParseDate(ext.marginalDeathDate);
+      if (md && !prof.deathDate) { prof.deathDate = md; prof.deathYear = md.year; }
+      const mm = _auditParseDate(ext.marginalMarriageDate);
+      if (mm && !prof.marriageYears.includes(mm.year)) prof.marriageYears.push(mm.year);
+      addBirthPlace(ext.subjectBirthPlace || ext.communeModern || ext.place || ev.place, ext);
+      if (ext.subjectResidence || ext.fatherResidence || ext.motherResidence) {
+        addResidence(ext.subjectResidence || ext.fatherResidence || ext.motherResidence, ext);
+      }
+      addOcc(ext.subjectOccupation || ext.occupation);
+    } else if (k === 'marriage') {
+      if (evDate && !prof.marriageYears.includes(evDate.year)) prof.marriageYears.push(evDate.year);
+      // Identifier si le candidat est l'époux ou l'épouse sur son propre acte de mariage
+      const gCmp = (ext.groomLastName || ext.groomFirstName) ? _auditCompareNames(cand.lastName, cand.firstName, ext.groomLastName, ext.groomFirstName) : { level: 'skip', lastSim: 0, firstSim: 0 };
+      const bCmp = (ext.brideLastName || ext.brideFirstName) ? _auditCompareNames(cand.lastName, cand.firstName, ext.brideLastName, ext.brideFirstName) : { level: 'skip', lastSim: 0, firstSim: 0 };
+      const isBrideSide = (bCmp.level !== 'error' && bCmp.level !== 'skip') && (gCmp.level === 'error' || gCmp.level === 'skip' || (bCmp.lastSim + bCmp.firstSim > gCmp.lastSim + gCmp.firstSim));
+      if (isBrideSide) {
+        addPair(prof.spouses, ext.groomLastName, ext.groomFirstName);
+        addPair(prof.fathers, ext.brideFatherLastName, ext.brideFatherFirstName);
+        addPair(prof.mothers, ext.brideMotherLastName, ext.brideMotherFirstName);
+        const bd = _auditParseDate(ext.brideBirthDate);
+        if (bd && !prof.birthDate) { prof.birthDate = bd; prof.birthYear = bd.year; }
+        addBirthPlace(ext.brideBirthPlace);
+        addResidence(ext.brideResidence);
+        addOcc(ext.brideOccupation);
+      } else {
+        addPair(prof.spouses, ext.brideLastName, ext.brideFirstName);
+        addPair(prof.fathers, ext.groomFatherLastName || ext.fatherLastName, ext.groomFatherFirstName || ext.fatherFirstName);
+        addPair(prof.mothers, ext.groomMotherLastName || ext.motherLastName, ext.groomMotherFirstName || ext.motherFirstName);
+        const bd = _auditParseDate(ext.groomBirthDate);
+        if (bd && !prof.birthDate) { prof.birthDate = bd; prof.birthYear = bd.year; }
+        addBirthPlace(ext.groomBirthPlace);
+        addResidence(ext.groomResidence);
+        addOcc(ext.groomOccupation);
+      }
+    } else if (k === 'death') {
+      if (evDate && (!prof.deathDate || (evDate.day && !prof.deathDate.day))) {
+        prof.deathDate = evDate;
+        prof.deathYear = evDate.year;
+      }
+      const bd = _auditParseDate(ext.deceasedBirthDate || ext.subjectBirthDate);
+      if (bd && !prof.birthDate) { prof.birthDate = bd; prof.birthYear = bd.year; }
+      addPair(prof.fathers, ext.fatherLastName, ext.fatherFirstName);
+      addPair(prof.mothers, ext.motherLastName, ext.motherFirstName);
+      if (ext.spouseName) {
+        const sp = _batchSplitFullNameQuick(ext.spouseName);
+        addPair(prof.spouses, sp.last, sp.first);
+      }
+      addBirthPlace(ext.deceasedBirthPlace || ext.subjectBirthPlace);
+      addResidence(ext.deceasedResidence || ext.subjectResidence);
+      addOcc(ext.deceasedOccupation || ext.subjectOccupation || ext.occupation);
+    } else {
+      const bd = _auditParseDate(ext.subjectBirthDate);
+      if (bd && !prof.birthDate) { prof.birthDate = bd; prof.birthYear = bd.year; }
+      addPair(prof.fathers, ext.fatherLastName, ext.fatherFirstName);
+      addPair(prof.mothers, ext.motherLastName, ext.motherFirstName);
+      addBirthPlace(ext.subjectBirthPlace);
+      addResidence(ext.subjectResidence);
+      addOcc(ext.subjectOccupation || ext.occupation);
+    }
+
+    if (!prof.gender && ext.subjectGender && k !== 'marriage') {
+      const g = String(ext.subjectGender).trim().toLowerCase();
+      if (/^f/.test(g)) prof.gender = 'F';
+      else if (/^(m|h)/.test(g)) prof.gender = 'M';
+    }
+    // Mairie d'enregistrement du document lui-même
+    addActPlace(ext.communeModern || ev.place || ext.place || ext.communeArrondissement, ext);
+  });
+
+  // 4. Mentions liées (apparitions comme parent, témoin, parrain, déclarant, officier, conjoint)
+  if (Array.isArray(cand.linkedAppearances)) {
+    cand.linkedAppearances.forEach(app => {
+      if (!app) return;
+      if (app.place) addActPlace(app.place);
+      if (app.residenceInAct) addResidence(app.residenceInAct);
+      if (app.occupationInAct) addOcc(app.occupationInAct);
+      if (!prof.birthYear && app.year && app.ageInAct) {
+        const aY = _batchExtractAgeYears(app.ageInAct);
+        if (aY !== null && aY > 0) prof.estBirthYear = Number(app.year) - aY;
+      }
+    });
+  }
+
+  if (!prof.birthYear) prof.birthYear = _batchGetAppNativeLifeYear(cand, 'birth');
+  if (!prof.deathYear) prof.deathYear = _batchGetAppNativeLifeYear(cand, 'death');
+  return prof;
+}
+
+function _batchFindBestPerson(ext, explicitRoleSide = null) {
+  if (!ext || typeof db === 'undefined' || !Array.isArray(db.people)) return { person: null, score: 0, reasons: [] };
 
   const actKey = _batchMapActKey(ext.actType || ext.typeActe || ext.documentNature || ext.type);
-  const actDate = _auditParseDate(ext.date || ext.actDate || ext.subjectBirthDate || ext.deceasedBirthDate);
-  const margDeath = _auditParseDate(ext.marginalDeathDate);
+  let roleSide = explicitRoleSide;
+  if (!roleSide) {
+    if (actKey === 'marriage' && (ext.groomLastName || ext.groomFirstName)) roleSide = 'groom';
+    else if (actKey === 'marriage' && (ext.brideLastName || ext.brideFirstName)) roleSide = 'bride';
+    else roleSide = 'subject';
+  }
+
+  // 1. Extraire le profil cible de l'acte selon le rôle choisi (Sujet / Époux / Épouse / Père / Mère)
+  let sLast = '', sFirst = '', sGender = '';
+  let exactBirth = null, ageNum = null, exactDeath = null, marDate = null;
+  let fatherPair = null, motherPair = null, spousePair = null, occStr = '';
+  const targetCommunes = new Set();
+  const targetBirthCommunes = new Set();
+  const targetResCommunes = new Set();
+  const targetActCommunes = new Set();
+  const targetDepts = new Set();
+
+  const actDate = _auditParseDate(ext.date || ext.actDate);
+  const _addTok = (raw, set) => {
+    const c = _batchNormCommuneToken(raw);
+    if (c && c.length >= 2) { targetCommunes.add(c); set.add(c); }
+  };
+  const addTargetBirth = (raw) => _addTok(raw, targetBirthCommunes);
+  const addTargetRes = (raw) => _addTok(raw, targetResCommunes);
+  const addTargetAct = (raw) => _addTok(raw, targetActCommunes);
+  addTargetAct(ext.communeModern || ext.place || ext.communeArrondissement);
+  if (typeof _detectFrDeptHintsFromExt === 'function') {
+    _detectFrDeptHintsFromExt(ext).forEach(d => targetDepts.add(d));
+  }
+
+  if (roleSide === 'groom') {
+    sLast = ext.groomLastName || ext.subjectLastName || '';
+    sFirst = ext.groomFirstName || ext.subjectFirstName || '';
+    sGender = 'M';
+    exactBirth = _auditParseDate(ext.groomBirthDate);
+    ageNum = _batchExtractAgeYears(ext.groomAge);
+    marDate = actDate;
+    if (ext.groomFatherLastName || ext.groomFatherFirstName || ext.fatherLastName || ext.fatherFirstName) {
+      fatherPair = { last: ext.groomFatherLastName || ext.fatherLastName || '', first: ext.groomFatherFirstName || ext.fatherFirstName || '' };
+    }
+    if (ext.groomMotherLastName || ext.groomMotherFirstName || ext.motherLastName || ext.motherFirstName) {
+      motherPair = { last: ext.groomMotherLastName || ext.motherLastName || '', first: ext.groomMotherFirstName || ext.motherFirstName || '' };
+    }
+    if (ext.brideLastName || ext.brideFirstName) spousePair = { last: ext.brideLastName || '', first: ext.brideFirstName || '' };
+    addTargetBirth(ext.groomBirthPlace);
+    addTargetRes(ext.groomResidence);
+    occStr = ext.groomOccupation || '';
+  } else if (roleSide === 'bride') {
+    sLast = ext.brideLastName || '';
+    sFirst = ext.brideFirstName || '';
+    sGender = 'F';
+    exactBirth = _auditParseDate(ext.brideBirthDate);
+    ageNum = _batchExtractAgeYears(ext.brideAge);
+    marDate = actDate;
+    if (ext.brideFatherLastName || ext.brideFatherFirstName) {
+      fatherPair = { last: ext.brideFatherLastName || '', first: ext.brideFatherFirstName || '' };
+    }
+    if (ext.brideMotherLastName || ext.brideMotherFirstName) {
+      motherPair = { last: ext.brideMotherLastName || '', first: ext.brideMotherFirstName || '' };
+    }
+    if (ext.groomLastName || ext.groomFirstName) spousePair = { last: ext.groomLastName || '', first: ext.groomFirstName || '' };
+    addTargetBirth(ext.brideBirthPlace);
+    addTargetRes(ext.brideResidence);
+    occStr = ext.brideOccupation || '';
+  } else if (roleSide === 'father') {
+    sLast = ext.fatherLastName || ext.groomFatherLastName || '';
+    sFirst = ext.fatherFirstName || ext.groomFatherFirstName || '';
+    sGender = 'M';
+    exactBirth = _auditParseDate(ext.fatherBirthDate);
+    ageNum = _batchExtractAgeYears(ext.fatherAge);
+    if (ext.motherLastName || ext.motherFirstName) spousePair = { last: ext.motherLastName || '', first: ext.motherFirstName || '' };
+    addTargetBirth(ext.fatherBirthPlace);
+    addTargetRes(ext.fatherResidence);
+    occStr = ext.fatherOccupation || '';
+  } else if (roleSide === 'mother') {
+    sLast = ext.motherLastName || ext.groomMotherLastName || '';
+    sFirst = ext.motherFirstName || ext.groomMotherFirstName || '';
+    sGender = 'F';
+    exactBirth = _auditParseDate(ext.motherBirthDate);
+    ageNum = _batchExtractAgeYears(ext.motherAge);
+    if (ext.fatherLastName || ext.fatherFirstName) spousePair = { last: ext.fatherLastName || '', first: ext.fatherFirstName || '' };
+    addTargetBirth(ext.motherBirthPlace);
+    addTargetRes(ext.motherResidence);
+    occStr = ext.motherOccupation || '';
+  } else {
+    sLast = ext.subjectLastName || ext.groomLastName || ext.brideLastName || '';
+    sFirst = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '';
+    const rawG = String(ext.subjectGender || '').trim().toLowerCase();
+    if (/^f/.test(rawG)) sGender = 'F';
+    else if (/^(m|h)/.test(rawG)) sGender = 'M';
+    if (actKey === 'birth') {
+      exactBirth = actDate;
+      exactDeath = _auditParseDate(ext.marginalDeathDate);
+      marDate = _auditParseDate(ext.marginalMarriageDate);
+      addTargetBirth(ext.subjectBirthPlace || ext.communeModern || ext.place);
+      addTargetRes(ext.subjectResidence || ext.fatherResidence || ext.motherResidence);
+    } else if (actKey === 'death') {
+      exactDeath = actDate;
+      exactBirth = _auditParseDate(ext.deceasedBirthDate || ext.subjectBirthDate);
+      ageNum = _batchExtractAgeYears(ext.ageAtDeath || ext.subjectAge);
+      addTargetBirth(ext.deceasedBirthPlace || ext.subjectBirthPlace);
+      addTargetRes(ext.deceasedResidence || ext.subjectResidence);
+    } else {
+      exactBirth = _auditParseDate(ext.subjectBirthDate);
+      ageNum = _batchExtractAgeYears(ext.subjectAge);
+      exactDeath = _auditParseDate(ext.marginalDeathDate);
+      marDate = _auditParseDate(ext.marginalMarriageDate);
+      addTargetBirth(ext.subjectBirthPlace);
+      addTargetRes(ext.subjectResidence);
+    }
+    if (ext.fatherLastName || ext.fatherFirstName) fatherPair = { last: ext.fatherLastName || '', first: ext.fatherFirstName || '' };
+    if (ext.motherLastName || ext.motherFirstName) motherPair = { last: ext.motherLastName || '', first: ext.motherFirstName || '' };
+    if (ext.spouseName || ext.marginalMarriageSpouse) {
+      spousePair = _batchSplitFullNameQuick(ext.spouseName || ext.marginalMarriageSpouse);
+    }
+    occStr = ext.subjectOccupation || ext.deceasedOccupation || ext.occupation || '';
+  }
+
+  if (!sLast && !sFirst) return { person: null, score: 0, reasons: [] };
+
+  const estBirthYear = (!exactBirth && ageNum !== null && actDate && actDate.year)
+    ? (actDate.year - ageNum)
+    : null;
+  const occNorm = _auditNormStr(occStr);
+
   let best = null;
   let bestScore = 0;
+  let bestReasons = [];
 
   // VASE CLOS STRICT : on ne compare qu'aux personnes déjà présentes dans le logiciel (JAMAIS le GEDCOM)
   const appPeople = db.people.filter(isBatchAppNativePerson);
+
   appPeople.forEach(cand => {
     const cmp = _auditCompareNames(cand.lastName, cand.firstName, sLast, sFirst);
     if (cmp.level === 'error' || cmp.level === 'skip') return;
-    let score = (cmp.lastSim * 0.55) + (cmp.firstSim * 0.45);
-    if (cmp.lastLevel === 'exact') score += 0.12;
-    if (cmp.firstLevel === 'exact' || cmp.firstLevel === 'tolerated') score += 0.08;
 
-    const candBirthY = _batchGetAppNativeLifeYear(cand, 'birth');
-    const candDeathY = _batchGetAppNativeLifeYear(cand, 'death');
+    const prof = _batchCollectCandidateNativeProfile(cand);
+    const reasons = [];
+    let corroborations = 0;
 
-    if (candBirthY && actDate && actKey === 'birth') {
-      const diff = Math.abs(candBirthY - actDate.year);
-      if (diff <= 1) score += 0.28;
-      else if (diff <= 3) score += 0.08;
-      else if (diff > 5) score -= 0.40;
-    } else if (candDeathY && actDate && actKey === 'death') {
-      const diff = Math.abs(candDeathY - actDate.year);
-      if (diff <= 1) score += 0.28;
-      else if (diff > 5) score -= 0.40;
-    }
-    if (candDeathY && margDeath) {
-      const diffD = Math.abs(candDeathY - margDeath.year);
-      if (diffD <= 1) score += 0.18;
-      else if (diffD > 5) score -= 0.25;
+    // A. IDENTITÉ (Nom & Prénoms) — Plafonné à 0.56 max (un simple homonyme n'atteint JAMAIS 100 %)
+    let score = (cmp.lastSim * 0.30) + (cmp.firstSim * 0.22);
+    if (cmp.lastLevel === 'exact') score += 0.02;
+    if (cmp.firstLevel === 'exact') score += 0.02;
+    reasons.push(`Identité ${Math.round(((cmp.lastSim + cmp.firstSim) / 2) * 100)}%`);
+
+    // B. SEXE (garde-fou strict)
+    if (sGender && prof.gender) {
+      if (sGender !== prof.gender) {
+        score -= 0.38;
+        reasons.push('Sexe incompatible');
+      } else {
+        score += 0.02;
+      }
     }
 
-    if (score > bestScore) {
-      bestScore = score;
+    // C. DATE DE NAISSANCE EXACTE ou ÂGE ESTIMÉ
+    const candEffectiveBirthY = prof.birthYear || prof.estBirthYear || null;
+    const candBirthIsEst = !prof.birthYear && !!prof.estBirthYear;
+    let hasHardConflict = false;
+    if (exactBirth && candEffectiveBirthY) {
+      const diff = Math.abs(candEffectiveBirthY - exactBirth.year);
+      const exactDayMatch = !!(prof.birthDate && prof.birthDate.day && exactBirth.day &&
+        prof.birthDate.day === exactBirth.day && prof.birthDate.month === exactBirth.month && diff === 0);
+      if (exactDayMatch) {
+        score += 0.26; corroborations += 2;
+        reasons.push(`Naissance exacte (${exactBirth.year})`);
+      } else if (diff <= (candBirthIsEst ? 2 : 1)) {
+        score += candBirthIsEst ? 0.16 : 0.22; corroborations += 1;
+        reasons.push(`Année naissance (${exactBirth.year})`);
+      } else if (diff <= 3) {
+        score += 0.05;
+        reasons.push(`Naissance proche (±${diff} ans)`);
+      } else if (diff <= 5) {
+        score -= 0.22;
+        reasons.push(`Écart naissance (${diff} ans)`);
+      } else {
+        score -= 0.58;
+        hasHardConflict = true;
+        reasons.push(`Naissance contradictoire (${candEffectiveBirthY} ≠ ${exactBirth.year})`);
+      }
+    } else if (estBirthYear && candEffectiveBirthY) {
+      const diff = Math.abs(candEffectiveBirthY - estBirthYear);
+      if (diff <= 1) {
+        score += 0.18; corroborations += 1;
+        reasons.push(`Âge cohérent (~${estBirthYear})`);
+      } else if (diff === 2) {
+        score += 0.11; corroborations += 1;
+        reasons.push(`Âge compatible (~${estBirthYear})`);
+      } else if (diff <= 4) {
+        score += 0.02;
+      } else if (diff <= 7) {
+        score -= 0.22;
+        reasons.push(`Âge douteux (~${estBirthYear} vs ${candEffectiveBirthY})`);
+      } else {
+        score -= 0.52;
+        hasHardConflict = true;
+        reasons.push(`Âge incompatible (~${estBirthYear} vs ${candEffectiveBirthY})`);
+      }
+    }
+
+    // D. DATE DE DÉCÈS (Acte de décès ou mention marginale)
+    if (exactDeath && prof.deathYear) {
+      const diffD = Math.abs(prof.deathYear - exactDeath.year);
+      const exactDayD = !!(prof.deathDate && prof.deathDate.day && exactDeath.day &&
+        prof.deathDate.day === exactDeath.day && prof.deathDate.month === exactDeath.month && diffD === 0);
+      if (exactDayD) {
+        score += 0.20; corroborations += 2;
+        reasons.push(`Décès exact (${exactDeath.year})`);
+      } else if (diffD <= 1) {
+        score += 0.16; corroborations += 1;
+        reasons.push(`Année décès (${exactDeath.year})`);
+      } else if (diffD > 3) {
+        score -= 0.52;
+        reasons.push(`Décès contradictoire (${prof.deathYear} ≠ ${exactDeath.year})`);
+      }
+    }
+
+    // E. CHRONOLOGIE BIOLOGIQUE & LOGIQUE DES ACTES (Garde-fous durs)
+    if (actDate && actDate.year) {
+      // Naissance après le décès connu
+      if (actKey === 'birth' && roleSide === 'subject' && prof.deathYear && actDate.year > prof.deathYear) {
+        score -= 0.78;
+        reasons.push('Chronologie impossible (né après décès)');
+      }
+      // Décès avant naissance connue ou longévité > 115 ans
+      if (actKey === 'death' && roleSide === 'subject' && prof.birthYear) {
+        const span = actDate.year - prof.birthYear;
+        if (span < 0 || span > 115) {
+          score -= 0.78;
+          reasons.push(`Chronologie impossible (${span} ans)`);
+        } else if (ageNum === null && !exactBirth) {
+          score += 0.03;
+        }
+      }
+      // Acte de Mariage : plausibilité de l'âge au mariage & cohérence décès
+      if ((actKey === 'marriage' && (roleSide === 'groom' || roleSide === 'bride')) || (marDate && marDate.year)) {
+        const mY = (marDate && marDate.year) || actDate.year;
+        if (prof.birthYear) {
+          const ageAtMar = mY - prof.birthYear;
+          if (ageAtMar < 12) {
+            score -= 0.78;
+            reasons.push(`Mariage impossible à ${ageAtMar} ans`);
+          } else if (ageAtMar > 85) {
+            score -= 0.35;
+            reasons.push(`Mariage improbable (${ageAtMar} ans)`);
+          } else if (ageAtMar >= 15 && ageAtMar <= 60) {
+            score += 0.04;
+          }
+        }
+        if (prof.deathYear && mY > prof.deathYear) {
+          score -= 0.78;
+          reasons.push('Mariage après décès');
+        }
+        if (prof.marriageYears.some(y => Math.abs(y - mY) <= 1)) {
+          score += 0.14; corroborations += 1;
+          reasons.push(`Année mariage (${mY})`);
+        }
+      }
+      // Parent sur l'acte d'un enfant (roleSide === 'father' | 'mother')
+      if (roleSide === 'father' || roleSide === 'mother') {
+        if (prof.birthYear) {
+          const pAge = actDate.year - prof.birthYear;
+          if (pAge < 12 || (roleSide === 'mother' && pAge > 56 && actKey === 'birth') || pAge > 95) {
+            score -= 0.65;
+            reasons.push(`Âge parental impossible (${pAge} ans)`);
+          } else {
+            score += 0.04;
+          }
+        }
+        if (prof.deathYear && actKey === 'birth') {
+          const limit = roleSide === 'father' ? prof.deathYear + 1 : prof.deathYear;
+          if (actDate.year > limit) {
+            score -= 0.72;
+            reasons.push('Parent déjà décédé à la naissance');
+          }
+        }
+      }
+      // Autre acte : cohérence dans la fenêtre de vie
+      if (actKey === 'other' && roleSide === 'subject') {
+        if (prof.birthYear && actDate.year < prof.birthYear) {
+          score -= 0.68;
+          reasons.push('Acte antérieur à la naissance');
+        } else if (prof.deathYear && actDate.year > prof.deathYear + 1) {
+          score -= 0.55;
+          reasons.push('Acte postérieur au décès');
+        } else if (prof.birthYear) {
+          score += 0.03;
+        }
+      }
+    }
+
+    // F. PARENTS (Père & Mère — discriminant anti-homonyme majeur)
+    let matchedParentsCount = 0;
+    let conflictParentsCount = 0;
+    const evalParentList = (incomingPair, knownList, label) => {
+      if (!incomingPair || (!incomingPair.last && !incomingPair.first) || !knownList.length) return;
+      let bestLvl = 'error';
+      knownList.forEach(kp => {
+        const pc = _auditCompareNames(kp.last, kp.first, incomingPair.last, incomingPair.first);
+        if (pc.level === 'exact') bestLvl = 'exact';
+        else if (pc.level === 'tolerated' && bestLvl !== 'exact') bestLvl = 'tolerated';
+        else if (pc.level === 'warn' && bestLvl === 'error') bestLvl = 'warn';
+      });
+      if (bestLvl === 'exact' || bestLvl === 'tolerated') {
+        score += 0.13;
+        matchedParentsCount++;
+        corroborations += 1;
+        reasons.push(`${label} concordant`);
+      } else if (bestLvl === 'error') {
+        score -= 0.28;
+        conflictParentsCount++;
+        reasons.push(`${label} différent`);
+      }
+    };
+    evalParentList(fatherPair, prof.fathers, 'Père');
+    evalParentList(motherPair, prof.mothers, 'Mère');
+    if (matchedParentsCount === 2) {
+      score += 0.05; // Synergie des deux parents identiques
+    } else if (conflictParentsCount === 2) {
+      score -= 0.15; // Homonyme quasi-certain
+    }
+
+    // G. CONJOINT (Mariage, mention marginale, décès)
+    if (spousePair && (spousePair.last || spousePair.first) && prof.spouses.length > 0) {
+      const spHit = prof.spouses.some(sp => {
+        const sc = _auditCompareNames(sp.last, sp.first, spousePair.last, spousePair.first);
+        return sc.level === 'exact' || sc.level === 'tolerated';
+      });
+      if (spHit) {
+        score += 0.16; corroborations += 1;
+        reasons.push('Conjoint concordant');
+      }
+    }
+
+    // H. LIEUX ATOMIQUES (1 champ = 1 réalité géographique : Naissance / Domicile / Mairie de l'acte)
+    let birthPlaceConflict = false;
+    let resPlaceConflict = false;
+    if (targetBirthCommunes.size > 0 && prof.birthPlaces.size > 0) {
+      const hitB = Array.from(targetBirthCommunes).some(c => prof.birthPlaces.has(c));
+      if (hitB) {
+        score += 0.10; corroborations += 1;
+        reasons.push('Même lieu de naissance');
+      } else {
+        score -= 0.35;
+        birthPlaceConflict = true;
+        hasHardConflict = true;
+        reasons.push('Lieu de naissance contradictoire');
+      }
+    }
+    if (targetResCommunes.size > 0 && prof.residences.size > 0) {
+      const hitR = Array.from(targetResCommunes).some(c => prof.residences.has(c));
+      if (hitR) {
+        score += 0.08; corroborations += 1;
+        reasons.push('Même domicile');
+      } else {
+        resPlaceConflict = true;
+      }
+    }
+    if (targetActCommunes.size > 0 && prof.actPlaces.size > 0) {
+      if (Array.from(targetActCommunes).some(c => prof.actPlaces.has(c))) {
+        score += 0.04;
+        reasons.push('Même mairie');
+      }
+    } else if (targetDepts.size > 0 && prof.deptCodes.size > 0) {
+      if (Array.from(targetDepts).some(td => prof.deptCodes.has(td))) score += 0.03;
+    }
+
+    // I. PROFESSION
+    if (occNorm && prof.occupations.size > 0) {
+      for (const po of prof.occupations) {
+        if (po === occNorm || po.includes(occNorm) || occNorm.includes(po)) {
+          score += 0.03;
+          reasons.push('Même profession');
+          break;
+        }
+      }
+    }
+
+    // J. PLAFOND STRICT ANTI-HOMONYME & ZÉRO-DIFFÉRENCE POUR 100 % :
+    // - Un score de 100 % (et >= 95 % vert) exige 0 différence stricte entre l'acte et la fiche de l'arbre.
+    // - La moindre divergence (particule LE BOULANGER ≠ BOULANGER, 2e prénom manquant, date exacte ≠ âge estimé ~1814,
+    //   commune supplémentaire comme Plouaret vs Plufur, parent/conjoint/profession différent) plafonne le score sous 90 %.
+    let strictDiffs = 0;
+    const normStrictTok = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’\-_,.;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (normStrictTok(cand.lastName) !== normStrictTok(sLast) || normStrictTok(cand.firstName) !== normStrictTok(sFirst)) {
+      strictDiffs++;
+    }
+    if (sGender && prof.gender && sGender !== prof.gender) strictDiffs++;
+    if (exactBirth && candEffectiveBirthY) {
+      const exactDayMatchB = !!(prof.birthDate && prof.birthDate.day && exactBirth.day &&
+        prof.birthDate.day === exactBirth.day && prof.birthDate.month === exactBirth.month && prof.birthDate.year === exactBirth.year);
+      if (!exactDayMatchB) strictDiffs++;
+    } else if (estBirthYear && candEffectiveBirthY) {
+      strictDiffs++; // Date estimée par âge != date exacte prouvée
+    }
+    if (exactDeath && prof.deathYear) {
+      const exactDayMatchD = !!(prof.deathDate && prof.deathDate.day && exactDeath.day &&
+        prof.deathDate.day === exactDeath.day && prof.deathDate.month === exactDeath.month && prof.deathDate.year === exactDeath.year);
+      if (!exactDayMatchD) strictDiffs++;
+    }
+    if (conflictParentsCount > 0) strictDiffs += conflictParentsCount;
+    if (birthPlaceConflict) strictDiffs++;
+    if (resPlaceConflict) strictDiffs++;
+    if (occNorm && prof.occupations.size > 0 && !prof.occupations.has(occNorm)) {
+      strictDiffs++;
+    }
+
+    let maxAllowed = hasHardConflict
+      ? 0.35
+      : (corroborations >= 2 ? 1.0 : (corroborations === 1 ? 0.84 : 0.58));
+    if (strictDiffs > 0 && !hasHardConflict) {
+      const strictCap = Math.max(0.62, 0.94 - strictDiffs * 0.05);
+      maxAllowed = Math.min(maxAllowed, strictCap);
+    }
+    const clampedScore = Math.max(0, Math.min(maxAllowed, score));
+
+    if (clampedScore > bestScore) {
+      bestScore = clampedScore;
       best = cand;
+      bestReasons = reasons;
     }
   });
 
-  return bestScore >= 0.72 ? { person: best, score: Math.min(1, bestScore) } : { person: null, score: bestScore };
+  // Seuil minimum de proposition : 54 % (un nom+prénom exact non contredit est proposé à ~56–58 % en ambre ; un homonyme contredit chute sous 54 % -> 0 %)
+  return bestScore >= 0.54
+    ? { person: best, score: bestScore, reasons: bestReasons }
+    : { person: null, score: 0, reasons: [] };
 }
+
+// ============================================================================
+// EXTRACTION MULTI-PERSONNES (FAMILLE + CERCLE FAN + OFFICIER) & COHÉRENCE 100 %
+// ============================================================================
+function _parseOfficiantPerson(rawStr) {
+  const s = String(rawStr || '').trim();
+  if (!s || s.length < 3) return null;
+  let occupation = 'Maire / Officier';
+  if (/cur[ée]|recteur|pr[êe]tre|abb[ée]|vicaire/i.test(s)) occupation = 'Curé / Prêtre';
+  else if (/notaire/i.test(s)) occupation = 'Notaire';
+  else if (/adjoint/i.test(s)) occupation = 'Adjoint au Maire';
+  else if (/maire/i.test(s)) occupation = "Maire · Officier d'État civil";
+  else if (/officier/i.test(s)) occupation = "Officier d'État civil";
+
+  let namePart = s
+    .replace(/(?:,\s*|\s+)(?:maire|adjoint|officier|cur[ée]|recteur|pr[êe]tre|vicaire|notaire|pasteur|juge|greffier|sous-pr[ée]fet|commissaire)\b[\s\S]*$/i, '')
+    .replace(/^(?:m\.|mr\.?|monsieur|ma[îi]tre|me\.?|abb[ée]|p[èe]re|cur[ée]|docteur|dr\.?|le\s+sieur|sieur)\s+/i, '')
+    .replace(/[,;:()]+$/g, '')
+    .trim();
+
+  if (!namePart || namePart.length < 3) return null;
+  if (/^(?:le\s+)?(?:maire|adjoint|officier|cur[ée]|notaire|pr[êe]tre|inconnu|illisible)$/i.test(namePart)) return null;
+
+  // Préserver les particules bretonnes/françaises ("Guillaume Leffroy", "Yves Le Bris", "GEFFROY Yves")
+  const toks = namePart.split(/\s+/).filter(Boolean);
+  if (toks.length < 2) return null;
+  const sp = _batchSplitFullNameQuick(namePart);
+  let last = sp.last;
+  let first = sp.first;
+  // Si pas de bloc MAJUSCULES et particule présente (ex: "Yves Le Foll")
+  if (toks.every(t => t !== t.toUpperCase())) {
+    const partIdx = toks.findIndex((t, i) => i > 0 && /^(le|la|les|de|du|des|d'|l')$/i.test(t));
+    if (partIdx > 0) {
+      first = toks.slice(0, partIdx).join(' ');
+      last = toks.slice(partIdx).join(' ');
+    }
+  }
+  if (!last || last.length < 2) return null;
+  return {
+    last: last.toLocaleUpperCase('fr-FR'),
+    first: (typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(first) : first,
+    occupation
+  };
+}
+
+function _batchScoreParticipantCandidate(cand, participant, ext, actKey) {
+  const cmp = _auditCompareNames(cand.lastName, cand.firstName, participant.last, participant.first);
+  if (cmp.level === 'error' || cmp.level === 'skip') return { score: 0, reasons: [], conflicts: [] };
+
+  const prof = _batchCollectCandidateNativeProfile(cand);
+  const reasons = [`Identité ${Math.round(((cmp.lastSim + cmp.firstSim) / 2) * 100)}%`];
+  const conflicts = [];
+  let corroborations = 0;
+
+  let score = (cmp.lastSim * 0.30) + (cmp.firstSim * 0.22);
+  if (cmp.lastLevel === 'exact') score += 0.02;
+  if (cmp.firstLevel === 'exact') score += 0.02;
+
+  // Sexe
+  if (participant.gender && prof.gender) {
+    if (participant.gender !== prof.gender) {
+      score -= 0.38;
+      conflicts.push(`Sexe incompatible (${participant.gender} ≠ ${prof.gender})`);
+    } else {
+      score += 0.02;
+    }
+  }
+
+  const actDate = _auditParseDate(ext.date || ext.actDate);
+  const exactBirth = _auditParseDate(participant.birthDate);
+  const ageNum = _batchExtractAgeYears(participant.age);
+  const estBirthYear = (!exactBirth && ageNum !== null && actDate && actDate.year) ? (actDate.year - ageNum) : null;
+  const candBirthY = prof.birthYear || prof.estBirthYear || null;
+
+  if (exactBirth && candBirthY) {
+    const diff = Math.abs(candBirthY - exactBirth.year);
+    if (diff <= 1) {
+      score += 0.24; corroborations += (exactBirth.day && prof.birthDate && prof.birthDate.day === exactBirth.day && prof.birthDate.month === exactBirth.month ? 2 : 1);
+      reasons.push(`Naissance ${exactBirth.year}`);
+    } else if (diff > 5) {
+      score -= 0.55;
+      conflicts.push(`Naissance contradictoire (${candBirthY} ≠ ${exactBirth.year})`);
+    }
+  } else if (estBirthYear && candBirthY) {
+    const diff = Math.abs(candBirthY - estBirthYear);
+    if (diff <= 2) {
+      score += diff <= 1 ? 0.19 : 0.12; corroborations += 1;
+      reasons.push(`Âge cohérent (~${estBirthYear})`);
+    } else if (diff > 6) {
+      score -= 0.52;
+      conflicts.push(`Âge incompatible (~${estBirthYear} vs ${candBirthY})`);
+    }
+  }
+
+  // Chronologie dans l'acte
+  if (actDate && actDate.year) {
+    if (prof.birthYear && actDate.year < prof.birthYear) {
+      score -= 0.72;
+      conflicts.push(`Acte (${actDate.year}) avant naissance (${prof.birthYear})`);
+    }
+    if (prof.deathYear && actDate.year > prof.deathYear + (participant.roleKey === 'father' ? 1 : 0)) {
+      const isDeclaredDead = /dec|d[ée]c[ée]d|feu/i.test(String(participant.aliveChoice || ''));
+      if (!isDeclaredDead) {
+        score -= 0.65;
+        conflicts.push(`Déjà décédé en ${prof.deathYear}`);
+      } else {
+        score += 0.08; corroborations += 1;
+        reasons.push(`Statut décédé cohérent (${prof.deathYear})`);
+      }
+    }
+    if ((participant.roleKey === 'father' || participant.roleKey === 'mother' || participant.roleKey.endsWith('Father') || participant.roleKey.endsWith('Mother')) && prof.birthYear && actKey === 'birth') {
+      const pAge = actDate.year - prof.birthYear;
+      if (pAge < 12 || (participant.gender === 'F' && pAge > 56) || pAge > 90) {
+        score -= 0.65;
+        conflicts.push(`Âge parental impossible (${pAge} ans)`);
+      }
+    }
+  }
+
+  // Conjoint cité dans l'acte (ex: Père <-> Mère sur un acte de naissance)
+  if (participant.spouseLast && prof.spouses.length > 0) {
+    const hit = prof.spouses.some(sp => {
+      const sc = _auditCompareNames(sp.last, sp.first, participant.spouseLast, participant.spouseFirst || '');
+      return sc.level === 'exact' || sc.level === 'tolerated';
+    });
+    if (hit) {
+      score += 0.22; corroborations += 1;
+      reasons.push('Conjoint concordant');
+    }
+  }
+
+  // Lieux atomiques : Naissance / Domicile / Mairie de l'acte
+  const pBirthTok = _batchNormCommuneToken(participant.birthPlace);
+  const pResTok = _batchNormCommuneToken(participant.residence);
+  const pActTok = _batchNormCommuneToken(ext.communeModern || ext.place || ext.communeArrondissement);
+  let pBirthConflict = false;
+  let pResConflict = false;
+  if (pBirthTok && pBirthTok.length >= 2 && prof.birthPlaces.size > 0) {
+    if (prof.birthPlaces.has(pBirthTok)) {
+      score += 0.12; corroborations += 1;
+      reasons.push('Même lieu de naissance');
+    } else {
+      score -= 0.35;
+      pBirthConflict = true;
+      conflicts.push('Lieu de naissance différent');
+    }
+  }
+  if (pResTok && pResTok.length >= 2 && prof.residences.size > 0) {
+    if (prof.residences.has(pResTok)) {
+      score += 0.10; corroborations += 1;
+      reasons.push('Même domicile');
+    } else {
+      pResConflict = true;
+    }
+  }
+  if (pActTok && pActTok.length >= 2 && prof.actPlaces.size > 0 && prof.actPlaces.has(pActTok)) {
+    score += 0.04;
+    reasons.push('Même mairie');
+  }
+
+  // Profession
+  const occNorm = _auditNormStr(participant.occupation);
+  if (occNorm && prof.occupations.size > 0) {
+    for (const po of prof.occupations) {
+      if (po === occNorm || po.includes(occNorm) || occNorm.includes(po)) {
+        score += 0.06; corroborations += (participant.roleKey === 'officiant' ? 1 : 0);
+        reasons.push('Même profession');
+        break;
+      }
+    }
+  }
+
+  // Plafond strict zéro-différence : 100 % uniquement si aucune divergence stricte
+  let strictDiffs = 0;
+  const normStrictTok = (str) => String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’\-_,.;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (normStrictTok(cand.lastName) !== normStrictTok(participant.last) || normStrictTok(cand.firstName) !== normStrictTok(participant.first)) {
+    strictDiffs++;
+  }
+  if (participant.gender && prof.gender && participant.gender !== prof.gender) strictDiffs++;
+  if (exactBirth && candBirthY) {
+    const exactDayB = !!(prof.birthDate && prof.birthDate.day && exactBirth.day &&
+      prof.birthDate.day === exactBirth.day && prof.birthDate.month === exactBirth.month && prof.birthDate.year === exactBirth.year);
+    if (!exactDayB) strictDiffs++;
+  } else if (estBirthYear && candBirthY) {
+    strictDiffs++;
+  }
+  if (pBirthConflict) strictDiffs++;
+  if (pResConflict) strictDiffs++;
+  if (occNorm && prof.occupations.size > 0 && !prof.occupations.has(occNorm)) strictDiffs++;
+
+  let maxAllowed = conflicts.length > 0 ? 0.35 : (corroborations >= 2 ? 1.0 : (corroborations === 1 ? 0.84 : 0.58));
+  if (strictDiffs > 0 && conflicts.length === 0) {
+    maxAllowed = Math.min(maxAllowed, Math.max(0.62, 0.94 - strictDiffs * 0.05));
+  }
+  return { score: Math.max(0, Math.min(maxAllowed, score)), reasons, conflicts };
+}
+
+function _batchFindBestForParticipant(ext, actKey, participant) {
+  if (!participant || (!participant.last && !participant.first)) {
+    return { person: null, score: 0, reasons: [], conflicts: [] };
+  }
+  if (['subject', 'groom', 'bride', 'father', 'mother'].includes(participant.roleKey) && participant.isPrimary) {
+    const m = _batchFindBestPerson(ext, participant.roleKey);
+    return { person: m.person, score: m.score || 0, reasons: m.reasons || [], conflicts: [] };
+  }
+  if (typeof db === 'undefined' || !Array.isArray(db.people)) {
+    return { person: null, score: 0, reasons: [], conflicts: [] };
+  }
+  const appPeople = db.people.filter(isBatchAppNativePerson);
+  let best = null, bestScore = 0, bestReasons = [], bestConflicts = [];
+  appPeople.forEach(cand => {
+    const r = _batchScoreParticipantCandidate(cand, participant, ext, actKey);
+    if (r.score > bestScore) {
+      bestScore = r.score;
+      best = cand;
+      bestReasons = r.reasons;
+      bestConflicts = r.conflicts;
+    }
+  });
+  return bestScore >= 0.54
+    ? { person: best, score: bestScore, reasons: bestReasons, conflicts: bestConflicts }
+    : { person: null, score: 0, reasons: [], conflicts: [] };
+}
+
+function _checkParticipantAttachConflicts(candId, participant, ext, actKey) {
+  if (!candId || candId === '__TEMP__' || typeof db === 'undefined' || !Array.isArray(db.people)) return [];
+  const cand = db.people.find(x => x.id === candId);
+  if (!cand) return [];
+  const r = _batchScoreParticipantCandidate(cand, participant, ext, actKey);
+  const cmp = _auditCompareNames(cand.lastName, cand.firstName, participant.last, participant.first);
+  const out = r.conflicts.slice();
+  if (cmp.level === 'error') {
+    out.unshift(`Nom différent (${cand.lastName || ''} ${cand.firstName || ''} ≠ ${participant.last || ''} ${participant.first || ''})`);
+  }
+  return out;
+}
+
+function _extractAllActParticipants(ext, actKey) {
+  if (!ext || typeof ext !== 'object') return [];
+  const list = [];
+  const cleanL = (v) => String(v || '').trim().toLocaleUpperCase('fr-FR');
+  const cleanF = (v) => {
+    const s = String(v || '').trim();
+    return s && typeof formatEnqueteProperFirstName === 'function' ? formatEnqueteProperFirstName(s) : s;
+  };
+
+  const pushOrMerge = (entry) => {
+    const ln = cleanL(entry.last);
+    const fn = cleanF(entry.first);
+    if (!ln && !fn) return;
+    if (/^(inconnu|inconnue|non\s+renseign|néant|sans|aucun|illisible|\[\?\])$/i.test(`${ln} ${fn}`.trim())) return;
+
+    // Fusionner automatiquement UNIQUEMENT si la MÊME personne apparaît dans un rôle FAN redondant
+    // (ex. Père qui est aussi Déclarant 1 sur l'acte de naissance) — JAMAIS entre sexes différents ni entre époux/parents !
+    const isIncomingFan = entry.category === 'fan';
+    const dup = isIncomingFan ? list.find(x => {
+      if (x.gender && entry.gender && x.gender !== entry.gender) return false;
+      const c = _auditCompareNames(x.last, x.first, ln, fn);
+      if (c.lastSim < 0.94 || c.firstSim < 0.88) return false;
+      // Ne jamais fusionner un nouveau-né avec un comparant/témoin/officier adulte
+      if (x.isPrimary && actKey === 'birth') {
+        const aE = _batchExtractAgeYears(entry.age);
+        if (aE !== null && aE >= 5) return false;
+        if (entry.roleKey.startsWith('witness') || entry.roleKey === 'godfather' || entry.roleKey === 'godmother' || entry.roleKey === 'officiant' || entry.roleKey === 'declarant1' || entry.roleKey === 'declarant2') return false;
+      }
+      const a1 = _batchExtractAgeYears(x.age);
+      const a2 = _batchExtractAgeYears(entry.age);
+      if (a1 !== null && a2 !== null && Math.abs(a1 - a2) > 3) return false;
+      return true;
+    }) : null;
+
+    if (dup) {
+      if (!dup.roles.includes(entry.roleKey)) dup.roles.push(entry.roleKey);
+      if (!dup.roleLabel.includes(entry.roleLabel)) dup.roleLabel = `${dup.roleLabel} · ${entry.roleLabel}`;
+      if (!dup.age && entry.age) dup.age = entry.age;
+      if (!dup.occupation && entry.occupation) dup.occupation = entry.occupation;
+      if (!dup.residence && entry.residence) dup.residence = entry.residence;
+      if (!dup.signature && entry.signature) dup.signature = entry.signature;
+      return;
+    }
+
+    list.push({
+      id: `pt-${list.length}`,
+      roleKey: entry.roleKey,
+      roles: [entry.roleKey],
+      roleLabel: entry.roleLabel,
+      category: entry.category || 'fan', // 'primary' | 'family' | 'fan'
+      isPrimary: !!entry.isPrimary,
+      last: ln,
+      first: fn,
+      gender: entry.gender || '',
+      birthDate: entry.birthDate || '',
+      birthPlace: entry.birthPlace || '',
+      age: entry.age || '',
+      occupation: entry.occupation || '',
+      residence: entry.residence || '',
+      aliveChoice: entry.aliveChoice || '',
+      signature: entry.signature || '',
+      spouseLast: entry.spouseLast || '',
+      spouseFirst: entry.spouseFirst || '',
+      selected: true, // TOUT LE MONDE coché par défaut (y compris Maire/Officier)
+      targetPersonId: '__TEMP__',
+      confidence: 0,
+      matchReasons: [],
+      suggestedPersonId: null,
+      suggestedConfidence: 0,
+      suggestedReasons: []
+    });
+  };
+
+  // 1. PRINCIPAUX
+  if (actKey === 'marriage') {
+    if (ext.groomLastName || ext.groomFirstName) {
+      pushOrMerge({
+        roleKey: 'groom', roleLabel: 'Époux', category: 'primary', isPrimary: true,
+        last: ext.groomLastName, first: ext.groomFirstName, gender: 'M',
+        birthDate: ext.groomBirthDate, birthPlace: ext.groomBirthPlace, age: ext.groomAge,
+        occupation: ext.groomOccupation, residence: ext.groomResidence,
+        spouseLast: ext.brideLastName, spouseFirst: ext.brideFirstName, signature: ext.sigGroom || ext.sigPrimary
+      });
+    }
+    if (ext.brideLastName || ext.brideFirstName) {
+      pushOrMerge({
+        roleKey: 'bride', roleLabel: 'Épouse', category: 'primary', isPrimary: true,
+        last: ext.brideLastName, first: ext.brideFirstName, gender: 'F',
+        birthDate: ext.brideBirthDate, birthPlace: ext.brideBirthPlace, age: ext.brideAge,
+        occupation: ext.brideOccupation, residence: ext.brideResidence,
+        spouseLast: ext.groomLastName, spouseFirst: ext.groomFirstName, signature: ext.sigBride
+      });
+    }
+    // Parents de l'époux
+    pushOrMerge({
+      roleKey: 'groomFather', roleLabel: "Père de l'époux", category: 'family',
+      last: ext.groomFatherLastName || ext.fatherLastName, first: ext.groomFatherFirstName || ext.fatherFirstName, gender: 'M',
+      birthDate: ext.fatherBirthDate, age: ext.fatherAge, occupation: ext.fatherOccupation, residence: ext.fatherResidence,
+      aliveChoice: ext.fatherAliveChoice, spouseLast: ext.groomMotherLastName || ext.motherLastName, spouseFirst: ext.groomMotherFirstName || ext.motherFirstName
+    });
+    pushOrMerge({
+      roleKey: 'groomMother', roleLabel: "Mère de l'époux", category: 'family',
+      last: ext.groomMotherLastName || ext.motherLastName, first: ext.groomMotherFirstName || ext.motherFirstName, gender: 'F',
+      birthDate: ext.motherBirthDate, age: ext.motherAge, occupation: ext.motherOccupation, residence: ext.motherResidence,
+      aliveChoice: ext.motherAliveChoice, spouseLast: ext.groomFatherLastName || ext.fatherLastName, spouseFirst: ext.groomFatherFirstName || ext.fatherFirstName
+    });
+    // Parents de l'épouse
+    pushOrMerge({
+      roleKey: 'brideFather', roleLabel: "Père de l'épouse", category: 'family',
+      last: ext.brideFatherLastName, first: ext.brideFatherFirstName, gender: 'M',
+      birthDate: ext.brideFatherBirthDate, age: ext.brideFatherAge, occupation: ext.brideFatherOccupation, residence: ext.brideFatherResidence,
+      aliveChoice: ext.brideFatherAliveChoice, spouseLast: ext.brideMotherLastName, spouseFirst: ext.brideMotherFirstName
+    });
+    pushOrMerge({
+      roleKey: 'brideMother', roleLabel: "Mère de l'épouse", category: 'family',
+      last: ext.brideMotherLastName, first: ext.brideMotherFirstName, gender: 'F',
+      birthDate: ext.brideMotherBirthDate, age: ext.brideMotherAge, occupation: ext.brideMotherOccupation, residence: ext.brideMotherResidence,
+      aliveChoice: ext.brideMotherAliveChoice, spouseLast: ext.brideFatherLastName, spouseFirst: ext.brideFatherFirstName
+    });
+  } else {
+    const rawG = String(ext.subjectGender || '').trim().toLowerCase();
+    const sGender = /^f/.test(rawG) ? 'F' : (/^(m|h)/.test(rawG) ? 'M' : '');
+    const spRaw = ext.spouseName || ext.marginalMarriageSpouse || '';
+    const spSplit = spRaw ? _batchSplitFullNameQuick(spRaw) : { last: '', first: '' };
+    pushOrMerge({
+      roleKey: 'subject', roleLabel: actKey === 'birth' ? 'Enfant (Sujet)' : (actKey === 'death' ? 'Défunt (Sujet)' : 'Sujet'),
+      category: 'primary', isPrimary: true,
+      last: ext.subjectLastName, first: ext.subjectFirstName, gender: sGender,
+      birthDate: actKey === 'birth' ? (ext.date || ext.actDate) : (ext.deceasedBirthDate || ext.subjectBirthDate),
+      birthPlace: ext.deceasedBirthPlace || ext.subjectBirthPlace || (actKey === 'birth' ? ext.place : ''),
+      age: ext.ageAtDeath || ext.subjectAge,
+      occupation: ext.deceasedOccupation || ext.subjectOccupation || ext.occupation,
+      residence: ext.deceasedResidence || ext.subjectResidence,
+      spouseLast: spSplit.last, spouseFirst: spSplit.first,
+      signature: ext.sigPrimary
+    });
+    // Conjoint cité (décès ou mention marginale de mariage)
+    if (spSplit.last || spSplit.first) {
+      pushOrMerge({
+        roleKey: 'spouse', roleLabel: ext.spouseName ? 'Conjoint(e)' : 'Conjoint(e) (marge)', category: 'family',
+        last: spSplit.last, first: spSplit.first,
+        gender: sGender === 'M' ? 'F' : (sGender === 'F' ? 'M' : ''),
+        spouseLast: ext.subjectLastName, spouseFirst: ext.subjectFirstName
+      });
+    }
+    // Père & Mère
+    pushOrMerge({
+      roleKey: 'father', roleLabel: 'Père', category: 'family',
+      last: ext.fatherLastName, first: ext.fatherFirstName, gender: 'M',
+      birthDate: ext.fatherBirthDate, birthPlace: ext.fatherBirthPlace, age: ext.fatherAge,
+      occupation: ext.fatherOccupation, residence: ext.fatherResidence, aliveChoice: ext.fatherAliveChoice,
+      spouseLast: ext.motherLastName, spouseFirst: ext.motherFirstName
+    });
+    pushOrMerge({
+      roleKey: 'mother', roleLabel: 'Mère', category: 'family',
+      last: ext.motherLastName, first: ext.motherFirstName, gender: 'F',
+      birthDate: ext.motherBirthDate, birthPlace: ext.motherBirthPlace, age: ext.motherAge,
+      occupation: ext.motherOccupation, residence: ext.motherResidence, aliveChoice: ext.motherAliveChoice,
+      spouseLast: ext.fatherLastName, spouseFirst: ext.fatherFirstName
+    });
+  }
+
+  // 2. CERCLE FAN : Déclarants, Parrain/Marraine, Témoins 1-4, Officier/Maire, Autres FAN
+  pushOrMerge({
+    roleKey: 'declarant1', roleLabel: 'Déclarant', category: 'fan',
+    last: ext.declarantLastName, first: ext.declarantFirstName,
+    age: ext.declarantAge, occupation: ext.declarantOccupation, residence: ext.declarantResidence,
+    signature: ext.sigPrimary
+  });
+  pushOrMerge({
+    roleKey: 'declarant2', roleLabel: 'Déclarant 2', category: 'fan',
+    last: ext.declarant2LastName, first: ext.declarant2FirstName,
+    age: ext.declarant2Age, occupation: ext.declarant2Occupation, residence: ext.declarant2Residence
+  });
+  pushOrMerge({
+    roleKey: 'godfather', roleLabel: 'Parrain', category: 'fan',
+    last: ext.godfatherLastName, first: ext.godfatherFirstName, gender: 'M',
+    age: ext.godfatherAge, occupation: ext.godfatherOccupation, residence: ext.godfatherResidence,
+    signature: ext.sigGodfather
+  });
+  pushOrMerge({
+    roleKey: 'godmother', roleLabel: 'Marraine', category: 'fan',
+    last: ext.godmotherLastName, first: ext.godmotherFirstName, gender: 'F',
+    age: ext.godmotherAge, occupation: ext.godmotherOccupation, residence: ext.godmotherResidence,
+    signature: ext.sigGodmother
+  });
+  [1, 2, 3, 4].forEach(n => {
+    pushOrMerge({
+      roleKey: `witness${n}`, roleLabel: `Témoin ${n}`, category: 'fan',
+      last: ext[`witness${n}Name`], first: ext[`witness${n}FirstName`],
+      age: ext[`witness${n}Age`], occupation: ext[`witness${n}Occupation`], residence: ext[`witness${n}Residence`],
+      signature: ext[`sigWitness${n}`]
+    });
+  });
+
+  // Maire / Officier / Curé / Notaire (inclus par défaut ! Supporte champs atomiques + ancien officiantName)
+  const offParsed = (ext.officiantLastName || ext.officiantFirstName)
+    ? {
+        last: String(ext.officiantLastName || '').trim().toLocaleUpperCase('fr-FR'),
+        first: String(ext.officiantFirstName || '').trim(),
+        occupation: String(ext.officiantTitle || "Officier de l'état civil").trim()
+      }
+    : _parseOfficiantPerson(ext.officiantName);
+  if (offParsed && (offParsed.last || offParsed.first)) {
+    pushOrMerge({
+      roleKey: 'officiant', roleLabel: offParsed.occupation, category: 'fan',
+      last: offParsed.last, first: offParsed.first,
+      occupation: offParsed.occupation, residence: ext.place || '',
+      signature: ext.sigOfficial
+    });
+  }
+  const notaryParsed = _parseOfficiantPerson(ext.notaryName);
+  if (notaryParsed) {
+    pushOrMerge({
+      roleKey: 'notary', roleLabel: 'Notaire', category: 'fan',
+      last: notaryParsed.last, first: notaryParsed.first,
+      occupation: 'Notaire', residence: ext.notaryPlace || ext.place || ''
+    });
+  }
+
+  // Autres personnes FAN extraites par l'IA
+  if (Array.isArray(ext.autresPersonnesFAN)) {
+    ext.autresPersonnesFAN.forEach((ap, ai) => {
+      if (!ap || typeof ap !== 'object') return;
+      pushOrMerge({
+        roleKey: `fan_${ai + 1}`,
+        roleLabel: String(ap.role || 'Cercle FAN').trim(),
+        category: 'fan',
+        last: ap.lastName || ap.nom,
+        first: ap.firstName || ap.prenom,
+        age: ap.age || '',
+        occupation: ap.occupation || ap.profession || '',
+        residence: ap.residence || ap.domicile || ''
+      });
+    });
+  }
+
+  // 3. RÈGLE STRICTE ANTI-CONTAMINATION (95 % minimum pour rattachement auto !)
+  // Si score >= 95 % ET 0 conflit -> rattaché auto à la bonne fiche (100 % sûr)
+  // Si score entre 54 % et 94 % -> FICHE TEMPORAIRE SÉPARÉE par défaut + candidat douteux proposé en option pour fusion manuelle !
+  list.forEach(pt => {
+    const m = _batchFindBestForParticipant(ext, actKey, pt);
+    const pct = Math.round((m.score || 0) * 100);
+    pt.confidence = pct;
+    pt.matchReasons = m.reasons || [];
+    if (m.person && pct >= 95 && (!m.conflicts || m.conflicts.length === 0)) {
+      pt.targetPersonId = m.person.id;
+      pt.suggestedPersonId = m.person.id;
+      pt.suggestedConfidence = pct;
+      pt.suggestedReasons = m.reasons || [];
+    } else if (m.person && pct >= 54) {
+      pt.targetPersonId = '__TEMP__'; // Zéro contamination automatique !
+      pt.suggestedPersonId = m.person.id;
+      pt.suggestedConfidence = pct;
+      pt.suggestedReasons = m.reasons || [];
+    } else {
+      pt.targetPersonId = '__TEMP__';
+      pt.suggestedPersonId = null;
+      pt.suggestedConfidence = 0;
+      pt.suggestedReasons = [];
+    }
+  });
+
+  return list;
+}
+
+function evaluatePersonCardCoherence(person) {
+  if (!person) return { isPure100: true, scorePct: 100, docCount: 0, conflicts: [] };
+  const prof = _batchCollectCandidateNativeProfile(person);
+  const conflicts = [];
+  let docCount = 0;
+
+  // Vérifier les actes primaires
+  ['birth', 'marriage', 'death', 'other'].forEach(k => {
+    const verEv = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+      ? (() => { const ev = findEnqueteEvent(person, k); return isEnqueteEventVerified(ev) ? ev : null; })()
+      : null;
+    const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(person.id, k) : null;
+    if (verEv || dr) docCount++;
+  });
+
+  if (prof.birthYear && prof.deathYear) {
+    if (prof.deathYear < prof.birthYear) conflicts.push(`Décès (${prof.deathYear}) avant naissance (${prof.birthYear})`);
+    else if (prof.deathYear - prof.birthYear > 115) conflicts.push(`Durée de vie impossible (${prof.deathYear - prof.birthYear} ans)`);
+  }
+
+  prof.marriageYears.forEach(my => {
+    if (prof.birthYear && my - prof.birthYear < 12) conflicts.push(`Mariage (${my}) avant 12 ans`);
+    if (prof.deathYear && my > prof.deathYear) conflicts.push(`Mariage (${my}) après décès (${prof.deathYear})`);
+  });
+
+  // Vérifier chaque apparition liée contre le profil de la carte
+  const estBirthYears = [];
+  if (Array.isArray(person.linkedAppearances)) {
+    person.linkedAppearances.forEach(app => {
+      if (!app) return;
+      docCount++;
+      const y = Number(app.year) || null;
+      if (y && prof.birthYear && y < prof.birthYear) {
+        conflicts.push(`${app.roleLabel || 'Acte'} (${y}) antérieur à la naissance (${prof.birthYear})`);
+      }
+      if (y && prof.deathYear && y > prof.deathYear + (app.roleKey === 'father' ? 1 : 0)) {
+        if (!/dec|d[ée]c[ée]d|feu/i.test(String(app.aliveChoice || ''))) {
+          conflicts.push(`${app.roleLabel || 'Acte'} (${y}) postérieur au décès (${prof.deathYear})`);
+        }
+      }
+      if (y && app.ageInAct) {
+        const a = _batchExtractAgeYears(app.ageInAct);
+        if (a !== null && a > 0) {
+          const estB = y - a;
+          estBirthYears.push({ estB, label: `${app.roleLabel} (${y})` });
+          if (prof.birthYear && Math.abs(estB - prof.birthYear) > 5) {
+            conflicts.push(`Âge sur ${app.roleLabel} (${y} → ~${estB}) ≠ naissance (${prof.birthYear})`);
+          }
+        }
+      }
+    });
+  }
+
+  // Vérifier la cohérence des âges entre apparitions multiples même sans acte de naissance
+  if (!prof.birthYear && estBirthYears.length >= 2) {
+    const years = estBirthYears.map(x => x.estB);
+    const spread = Math.max(...years) - Math.min(...years);
+    if (spread > 6) {
+      conflicts.push(`Écart d'âge entre documents (~${Math.min(...years)} à ~${Math.max(...years)})`);
+    }
+  }
+
+  // Intégrer les erreurs graves de l'audit intra-fiche s'il existe
+  if (typeof runIntraFicheAudit === 'function') {
+    try {
+      const audit = runIntraFicheAudit(person);
+      if (audit && Array.isArray(audit.checks)) {
+        audit.checks.forEach(ck => {
+          if (ck.status === 'error' && ck.title) conflicts.push(ck.title);
+        });
+      }
+    } catch (_) {}
+  }
+
+  const uniqueConflicts = Array.from(new Set(conflicts));
+  return {
+    isPure100: uniqueConflicts.length === 0,
+    scorePct: uniqueConflicts.length === 0 ? 100 : Math.max(20, 100 - uniqueConflicts.length * 30),
+    docCount,
+    conflicts: uniqueConflicts
+  };
+}
+window.evaluatePersonCardCoherence = evaluatePersonCardCoherence;
 
 function _batchReadFileAsDataUrl(file) {
   return new Promise((resolve) => {
@@ -14843,21 +16070,110 @@ async function handleBatchFilesInput(inputEl, kind) {
   if (scrollEl) handleBatchSheetScroll(scrollEl);
 }
 
+function _isScanFilePdf(f) {
+  if (!f) return false;
+  const t = String(f.type || '').toLowerCase();
+  const n = String(f.name || '');
+  const u = String(f.dataUrl || f.url || '');
+  return t.includes('pdf') || /\.pdf(\?|$)/i.test(n) || /^data:application\/pdf/i.test(u);
+}
+
+function getHighlightScanIndex(files) {
+  if (!Array.isArray(files) || files.length <= 1) return 0;
+  // 1. Choix explicite de l'utilisateur (sauvegardé sur le fichier)
+  const explicitIdx = files.findIndex(f => f && f.isHighlightView === true);
+  if (explicitIdx >= 0) return explicitIdx;
+  // 2. Mot-clé explicite dans le nom du fichier zoom/recadrage
+  const zoomKwIdx = files.findIndex(f => f && /(zoom|detail|détail|agrand|crop|recadr|focus|zone|extrait)/i.test(String(f.name || '')));
+  if (zoomKwIdx >= 0) return zoomKwIdx;
+  // 3. Mix PDF (Archive complète) + Image (capture recadrée de l'acte) -> l'image est automatiquement la vue Surlignage
+  const hasPdf = files.some(_isScanFilePdf);
+  const firstImgIdx = files.findIndex(f => f && !_isScanFilePdf(f));
+  if (hasPdf && firstImgIdx >= 0) return firstImgIdx;
+  // 4. Si un fichier est explicitement nommé "entier/archive/complet", prendre l'autre
+  const fullKwIdx = files.findIndex(f => f && /(entier|entière|full|complet|registre|archive|global)/i.test(String(f.name || '')));
+  if (fullKwIdx >= 0) {
+    const otherIdx = files.findIndex((f, i) => f && i !== fullKwIdx);
+    if (otherIdx >= 0) return otherIdx;
+  }
+  // 5. Par défaut avec 2+ fichiers du même type : le dernier ajouté (Archive d'abord, Zoom ensuite)
+  return files.length - 1;
+}
+
+function getScanViewRole(files, idx) {
+  const list = Array.isArray(files) ? files : [];
+  const f = list[idx] || null;
+  if (list.length <= 1) {
+    return { isHighlight: true, badge: '', tabLabel: 'Vue 1' };
+  }
+  const hlIdx = getHighlightScanIndex(list);
+  if (idx === hlIdx) {
+    return { isHighlight: true, badge: 'Surlignage', tabLabel: 'Zoom' };
+  }
+  const isPdf = _isScanFilePdf(f);
+  return {
+    isHighlight: false,
+    badge: isPdf ? 'Archive PDF' : 'Page entière',
+    tabLabel: isPdf ? 'Archive PDF' : 'Page entière'
+  };
+}
+
+function setBatchHighlightScanIdx(scanIdx) {
+  const scans = Array.isArray(batchImportState.scans) ? batchImportState.scans : [];
+  if (scanIdx < 0 || scanIdx >= scans.length) return;
+  scans.forEach((s, i) => { if (s) s.isHighlightView = (i === scanIdx); });
+  if (Array.isArray(batchImportState.items)) {
+    batchImportState.items.forEach(it => {
+      if (!it || !Array.isArray(it.scans) || it.scans.length <= 1) return;
+      const targetScan = scans[scanIdx];
+      const matchIdx = it.scans.findIndex(sc => sc && targetScan && sc.name === targetScan.name && (sc.size || 0) === (targetScan.size || 0));
+      it.scans.forEach((sc, i) => { if (sc) sc.isHighlightView = (i === (matchIdx >= 0 ? matchIdx : scanIdx)); });
+      const nextIdx = matchIdx >= 0 ? matchIdx : Math.min(scanIdx, it.scans.length - 1);
+      it.activeScanIdx = nextIdx;
+      it.scan = it.scans[nextIdx] || it.scans[0] || null;
+    });
+  }
+  updateBatchImportedFilesLabel();
+  if (batchImportState.verifyMode && typeof renderBatchVerifyBody === 'function') {
+    renderBatchVerifyBody();
+  }
+}
+window.getHighlightScanIndex = getHighlightScanIndex;
+window.getScanViewRole = getScanViewRole;
+window.setBatchHighlightScanIdx = setBatchHighlightScanIdx;
+
 function updateBatchImportedFilesLabel() {
   const lbl = document.getElementById('batch-imported-files-label');
   if (!lbl) return;
   const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
-  const names = [
-    ...(batchImportState.scans || []).map(f => f.name),
-    ...(batchImportState.jsons || []).map(f => f.name)
-  ].filter(Boolean);
-  if (names.length === 0) {
+  const scans = Array.isArray(batchImportState.scans) ? batchImportState.scans : [];
+  const jsons = Array.isArray(batchImportState.jsons) ? batchImportState.jsons : [];
+  if (scans.length === 0 && jsons.length === 0) {
     lbl.innerHTML = '';
     lbl.classList.add('is-hidden');
-  } else {
-    lbl.innerHTML = names.map(n => `<div class="batch-imported-file-line truncate">${esc(n)}</div>`).join('');
-    lbl.classList.remove('is-hidden');
+    return;
   }
+  const hasMultiScans = scans.length > 1;
+  const scanLines = scans.map((f, idx) => {
+    const nm = String((f && f.name) || '');
+    if (!nm) return '';
+    if (!hasMultiScans) {
+      return `<div class="batch-imported-file-line truncate">${esc(nm)}</div>`;
+    }
+    const role = getScanViewRole(scans, idx);
+    const pillTitle = role.isHighlight
+      ? 'Vue utilisée par Google IA pour le surlignage'
+      : 'Cliquer pour définir ce fichier comme vue de surlignage';
+    return `
+      <div class="batch-imported-file-line is-multi">
+        <span class="batch-imported-file-name truncate">${esc(nm)}</span>
+        <button type="button" onclick="setBatchHighlightScanIdx(${idx})" class="batch-scan-role-pill ${role.isHighlight ? 'is-highlight' : 'is-archive'}" title="${esc(pillTitle)}">${esc(role.badge)}</button>
+      </div>
+    `;
+  }).filter(Boolean);
+  const jsonLines = jsons.map(f => f && f.name ? `<div class="batch-imported-file-line truncate">${esc(f.name)}</div>` : '').filter(Boolean);
+  lbl.innerHTML = [...scanLines, ...jsonLines].join('');
+  lbl.classList.remove('is-hidden');
 }
 
 function analyzeBatchImportItems() {
@@ -14944,6 +16260,9 @@ function analyzeBatchImportItems() {
       if (flat.brideLastName) flat.brideLastName = String(flat.brideLastName).trim().toLocaleUpperCase('fr-FR');
       if (flat.brideFirstName && typeof formatEnqueteProperFirstName === 'function') {
         flat.brideFirstName = formatEnqueteProperFirstName(flat.brideFirstName);
+      }
+      if (typeof _upgradeAtomicExtractionFields === 'function') {
+        _upgradeAtomicExtractionFields(flat, _batchMapActKey(actTypeLabel || flat.documentNature || ''));
       }
 
       const parseBoxVal = (val) => {
@@ -15041,21 +16360,43 @@ function analyzeBatchImportItems() {
       else if (batchImportState.scans.length > 0) attachedScans = batchImportState.scans.slice();
     }
     const actKey = _batchMapActKey(entry.actTypeHint || entry.ext.documentNature || entry.ext.actType || entry.ext.type);
-    const match = _batchFindBestPerson(entry.ext);
+    const participants = _extractAllActParticipants(entry.ext, actKey);
+    let defaultRole = 'subject';
+    let match = null;
+    if (actKey === 'marriage' && (entry.ext.groomLastName || entry.ext.brideLastName)) {
+      const mGroom = (entry.ext.groomLastName || entry.ext.groomFirstName) ? _batchFindBestPerson(entry.ext, 'groom') : { person: null, score: 0, reasons: [] };
+      const mBride = (entry.ext.brideLastName || entry.ext.brideFirstName) ? _batchFindBestPerson(entry.ext, 'bride') : { person: null, score: 0, reasons: [] };
+      if (mBride.score > mGroom.score) {
+        defaultRole = 'bride';
+        match = mBride;
+      } else {
+        defaultRole = (entry.ext.groomLastName || entry.ext.groomFirstName) ? 'groom' : 'bride';
+        match = mGroom;
+      }
+    } else {
+      match = _batchFindBestPerson(entry.ext, 'subject');
+    }
     const confPct = Math.round((match.score || 0) * 100);
+    // RÈGLE STRICTE 95 % ANTI-CONTAMINATION : auto-rattachement UNIQUEMENT si >= 95 % (prouvé), sinon Fiche temporaire séparée + suggestion manuelle
+    const autoTargetId = (match.person && confPct >= 95) ? match.person.id : '__TEMP__';
+    const hlIdx = getHighlightScanIndex(attachedScans);
     items.push({
       id: `bi-${idx}`,
       selected: false,
-      expanded: confPct > 0,
-      roleSide: 'subject',
+      expanded: confPct > 0 || participants.length > 1,
+      roleSide: defaultRole,
       ext: entry.ext,
       rawPayload: entry.rawPayload || entry.ext,
-      scan: attachedScans[0] || null,
+      scan: attachedScans[hlIdx] || attachedScans[0] || null,
       scans: attachedScans,
-      activeScanIdx: 0,
+      activeScanIdx: hlIdx,
       actKey,
-      targetPersonId: match.person ? match.person.id : '__TEMP__',
-      confidence: confPct
+      targetPersonId: autoTargetId,
+      confidence: confPct,
+      matchReasons: Array.isArray(match.reasons) ? match.reasons : [],
+      suggestedPersonId: (match.person && confPct >= 54 && confPct < 95) ? match.person.id : null,
+      suggestedConfidence: (match.person && confPct >= 54 && confPct < 95) ? confPct : 0,
+      participants
     });
   });
 
@@ -15078,6 +16419,14 @@ function analyzeBatchImportItems() {
 
   batchImportState.items = items;
   renderBatchImportPreview();
+  // Enrichissement & géocodage officiel automatique (communes + hameaux/lieux-dits) en arrière-plan
+  if (typeof autoEnrichBatchItemPlace === 'function') {
+    items.forEach((it, i) => {
+      if (it && it.ext && (it.ext.place || it.ext.exactAddress || it.ext.communeInseeCode)) {
+        autoEnrichBatchItemPlace(i, false).catch(() => {});
+      }
+    });
+  }
 }
 
 function toggleBatchItemSelected(idx) {
@@ -15118,19 +16467,44 @@ function updateBatchItemRoleSide(idx, side) {
   if (!it) return;
   it.roleSide = side;
   const ext = it.ext || {};
-  let probeLast = ext.subjectLastName || '';
-  let probeFirst = ext.subjectFirstName || '';
-  if (side === 'groom') { probeLast = ext.groomLastName || ''; probeFirst = ext.groomFirstName || ''; }
-  else if (side === 'bride') { probeLast = ext.brideLastName || ''; probeFirst = ext.brideFirstName || ''; }
-  else if (side === 'father') { probeLast = ext.fatherLastName || ''; probeFirst = ext.fatherFirstName || ''; }
-  else if (side === 'mother') { probeLast = ext.motherLastName || ''; probeFirst = ext.motherFirstName || ''; }
-  if (probeLast || probeFirst) {
-    const match = _batchFindBestPerson({ ...ext, subjectLastName: probeLast, subjectFirstName: probeFirst });
-    it.targetPersonId = match.person ? match.person.id : '__TEMP__';
-    it.confidence = Math.round((match.score || 0) * 100);
-  }
+  const match = _batchFindBestPerson(ext, side);
+  const pct = Math.round((match.score || 0) * 100);
+  it.targetPersonId = (match.person && pct >= 95) ? match.person.id : '__TEMP__';
+  it.confidence = pct;
+  it.matchReasons = Array.isArray(match.reasons) ? match.reasons : [];
+  it.suggestedPersonId = (match.person && pct >= 54 && pct < 95) ? match.person.id : null;
+  it.suggestedConfidence = (match.person && pct >= 54 && pct < 95) ? pct : 0;
   renderBatchImportPreview();
 }
+
+function toggleBatchParticipantSelected(itemIdx, ptId) {
+  const it = (batchImportState.items || [])[itemIdx];
+  if (!it || !Array.isArray(it.participants)) return;
+  const pt = it.participants.find(x => x.id === ptId);
+  if (!pt) return;
+  pt.selected = !pt.selected;
+  renderBatchImportPreview();
+}
+window.toggleBatchParticipantSelected = toggleBatchParticipantSelected;
+
+function updateBatchParticipantTarget(itemIdx, ptId, val) {
+  const it = (batchImportState.items || [])[itemIdx];
+  if (!it || !Array.isArray(it.participants)) return;
+  const pt = it.participants.find(x => x.id === ptId);
+  if (!pt) return;
+  pt.targetPersonId = val || '__TEMP__';
+  pt.attachConflicts = (val && val !== '__TEMP__') ? _checkParticipantAttachConflicts(val, pt, it.ext, it.actKey) : [];
+  renderBatchImportPreview();
+}
+window.updateBatchParticipantTarget = updateBatchParticipantTarget;
+
+function selectBatchSuggestedPrimary(itemIdx, personId) {
+  const it = (batchImportState.items || [])[itemIdx];
+  if (!it || !personId) return;
+  it.targetPersonId = personId;
+  renderBatchImportPreview();
+}
+window.selectBatchSuggestedPrimary = selectBatchSuggestedPrimary;
 
 function updateBatchItemTarget(idx, val) {
   if (batchImportState.items[idx]) batchImportState.items[idx].targetPersonId = val;
@@ -15284,8 +16658,20 @@ function renderBatchImportPreview() {
     const dateStr = ext.actDate || ext.subjectBirthDate || '';
     const isChecked = it.selected === true;
     const isExpanded = it.expanded === true;
-    const isZeroMatch = (it.confidence || 0) === 0;
-    const badgeCls = isZeroMatch ? 'is-unverified' : (it.targetPersonId === '__TEMP__' ? 'is-draft' : 'is-verified');
+    const conf = it.confidence || 0;
+    const isZeroMatch = conf === 0;
+    const badgeCls = isZeroMatch ? 'is-unverified' : (conf >= 95 ? 'is-verified' : 'is-draft');
+    const matchTooltip = Array.isArray(it.matchReasons) && it.matchReasons.length ? it.matchReasons.join(' · ') : '';
+    const compareTargetId = (it.targetPersonId && it.targetPersonId !== '__TEMP__')
+      ? it.targetPersonId
+      : (it.suggestedPersonId || '');
+    const canCompareMatch = !!(compareTargetId && conf > 0);
+    const primaryConflicts = (it.targetPersonId && it.targetPersonId !== '__TEMP__')
+      ? (() => {
+          const pPt = Array.isArray(it.participants) ? it.participants.find(x => x.roleKey === it.roleSide) : null;
+          return pPt ? _checkParticipantAttachConflicts(it.targetPersonId, pPt, ext, it.actKey) : [];
+        })()
+      : [];
     const roleOptions = [
       (ext.subjectLastName || ext.subjectFirstName) ? { val: 'subject', label: `Sujet : ${ext.subjectFirstName || ''} ${ext.subjectLastName || ''}`.trim() } : null,
       (ext.groomLastName || ext.groomFirstName) ? { val: 'groom', label: `Époux : ${ext.groomFirstName || ''} ${ext.groomLastName || ''}`.trim() } : null,
@@ -15315,7 +16701,13 @@ function renderBatchImportPreview() {
           </button>
           <button type="button" onclick="toggleBatchItemExpanded(${idx})" class="batch-head-main-btn">
             <span class="batch-head-title truncate">Acte ${idx + 1} · ${esc(subj)}${dateStr ? ` · ${esc(dateStr)}` : ''}</span>
-            <span class="fiche-lineage-badge ${badgeCls} shrink-0">Match ${it.confidence || 0}%</span>
+          </button>
+          ${canCompareMatch ? `
+            <button type="button" onclick="event.stopPropagation(); openBatchPrimaryCompareSheet(${idx})" class="fiche-lineage-badge ${badgeCls} batch-match-pill-btn shrink-0" title="Comparer l'acte avec la fiche de l'arbre${matchTooltip ? ` · ${esc(matchTooltip)}` : ''}">Match ${conf}%</button>
+          ` : `
+            <span class="fiche-lineage-badge ${badgeCls} shrink-0">Match ${conf}%</span>
+          `}
+          <button type="button" onclick="toggleBatchItemExpanded(${idx})" class="batch-head-chev-btn" aria-label="Déplier l'acte">
             <span class="batch-expand-chev ${isExpanded ? 'is-open' : ''}" aria-hidden="true">
               <svg width="7" height="11" viewBox="0 0 7 11" fill="none"><path d="M1.25 1.25L5.5 5.5L1.25 9.75" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
@@ -15348,6 +16740,10 @@ function renderBatchImportPreview() {
                   <option value="other" ${it.actKey === 'other' ? 'selected' : ''}>Autres actes</option>
                 </select>
               </div>
+
+              ${primaryConflicts.length > 0 ? `
+                <div class="batch-conflict-warn">Conflit détecté : ${esc(primaryConflicts.join(' · '))}</div>
+              ` : ''}
             </div>
           </div>
         </div>
@@ -15371,25 +16767,124 @@ async function commitBatchImportItems() {
   const items = (batchImportState.items || []).filter(x => x.selected !== false);
   if (items.length === 0 || typeof db === 'undefined') return;
 
+  // 0. BOUCLIER COHÉRENCE 100 % : bloquer/confirmer avant de rattacher tout document contradictoire sur une carte existante
+  const isDirectEditEarly = !!(batchImportState && batchImportState.directEditMode);
+  if (!isDirectEditEarly) {
+    const conflictMsgs = [];
+    items.forEach((it, idx) => {
+      const ext = it.ext || {};
+      const pts = Array.isArray(it.participants) ? it.participants : [];
+      if (it.targetPersonId && it.targetPersonId !== '__TEMP__') {
+        const pPt = pts.find(x => x.roleKey === it.roleSide);
+        if (pPt) {
+          const cf = _checkParticipantAttachConflicts(it.targetPersonId, pPt, ext, it.actKey);
+          if (cf.length) conflictMsgs.push(`Acte ${idx + 1} (${pPt.last} ${pPt.first}) : ${cf.join(', ')}`);
+        }
+      }
+      pts.forEach(pt => {
+        if (!pt || pt.selected === false || pt.roleKey === it.roleSide) return;
+        if (pt.targetPersonId && pt.targetPersonId !== '__TEMP__') {
+          const cf = _checkParticipantAttachConflicts(pt.targetPersonId, pt, ext, it.actKey);
+          if (cf.length) conflictMsgs.push(`${pt.roleLabel} (${pt.last} ${pt.first}) : ${cf.join(', ')}`);
+        }
+      });
+    });
+    if (conflictMsgs.length > 0 && typeof appleConfirm === 'function') {
+      const ok = await appleConfirm(
+        `Des incohérences ont été détectées avant rattachement :\n\n• ${conflictMsgs.slice(0, 5).join('\n• ')}\n\nPour garantir 100 % de fiabilité sur chaque carte, veux-tu vraiment forcer ce rattachement ?`,
+        { title: 'Vérification cohérence 100 %', confirmText: 'Forcer quand même', cancelText: 'Corriger', destructive: true }
+      );
+      if (!ok) return;
+    }
+  }
+
   let tempCreated = 0;
   let attached = 0;
+  let linkedCount = 0;
   const importedEntries = [];
   const uploadedUrlCache = new Map();
 
+  const linkSpousesBidirectional = (a, b) => {
+    if (!a || !b || a.id === b.id) return;
+    if (!Array.isArray(a.spouseIds)) a.spouseIds = [];
+    if (!Array.isArray(b.spouseIds)) b.spouseIds = [];
+    if (!a.spouseIds.includes(b.id)) a.spouseIds.push(b.id);
+    if (!b.spouseIds.includes(a.id)) b.spouseIds.push(a.id);
+  };
+
+  const attachDraftAndScansToPerson = (targetP, actKey, it, sharedDocId, sharedFileRecs) => {
+    const dr = ensureEnqueteDraft(targetP, actKey);
+    if (!dr) return null;
+    const prevSourceFiles = Array.isArray(dr.sourceFiles) ? dr.sourceFiles.slice() : [];
+    const payloadObj = it.rawPayload || it.ext;
+    if (payloadObj && typeof applyEnqueteAiJsonToDraft === 'function') {
+      applyEnqueteAiJsonToDraft(targetP, actKey, JSON.stringify(payloadObj), true);
+    }
+    if (it.ext && typeof it.ext === 'object') {
+      if (it.ext.date || it.ext.actDate) {
+        const dStr = it.ext.date || it.ext.actDate;
+        const parsedD = (typeof parseEnqueteDateInput === 'function') ? parseEnqueteDateInput(dStr) : { storedDate: dStr, year: null };
+        dr.date = parsedD.storedDate || dStr;
+        if (parsedD.year) dr.year = parsedD.year;
+      }
+      if (it.ext.place || it.ext.communeModern || it.ext.exactAddress || it.ext.communeArrondissement) {
+        dr.place = it.ext.place || it.ext.communeModern || it.ext.exactAddress || it.ext.communeArrondissement;
+      }
+      if (it.ext.cote) dr.sources = it.ext.cote;
+      if (it.ext.gpsVerdict) dr.gpsVerdict = it.ext.gpsVerdict;
+      dr.extraction = Object.assign({}, dr.extraction || {}, it.ext);
+      if (typeof autoEnrichExtractionPlace === 'function' && (!dr.extraction.communeModern || !Number.isFinite(Number(dr.extraction.placeLat)))) {
+        autoEnrichExtractionPlace(dr.extraction, { force: false }).then(changed => {
+          if (changed) {
+            if (targetP && targetP.isTemporary && actKey === 'birth' && dr.extraction.communeModern && (!targetP.birthPlace || targetP.birthPlace === dr.extraction.place)) {
+              targetP.birthPlace = dr.extraction.communeModern;
+            }
+            if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+          }
+        }).catch(() => {});
+      }
+    }
+    dr.docId = sharedDocId;
+    dr.sourceFiles = prevSourceFiles;
+    sharedFileRecs.forEach(fr => {
+      if (!dr.sourceFiles.some(sf => sf && sf.name === fr.name && (sf.size || 0) === (fr.size || 0))) {
+        dr.sourceFiles.push({ ...fr });
+      }
+    });
+    dr._manualMode = true;
+    return dr;
+  };
+
   for (let idx = 0; idx < items.length; idx++) {
     const it = items[idx];
+    const ext = it.ext || {};
+    const sharedDocId = `doc-${Date.now()}-${idx}`;
+    const actDateNorm = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(ext.actDate || ext.date || '') : (ext.actDate || '');
+    const actYearMatch = String(ext.date || ext.actDate || '').match(/\b(1[5-9]\d{2}|20\d{2})\b/);
+    const actYearNum = actYearMatch ? parseInt(actYearMatch[1], 10) : null;
+    const actLblMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Autres' };
+    const actLabel = actLblMap[it.actKey] || 'Acte';
+
+    // 1. Créer / résoudre la personne principale ciblée par le wheel picker
     let person = null;
     if (it.targetPersonId === '__TEMP__') {
-      const rawLast = it.ext.subjectLastName || it.ext.groomLastName || it.ext.brideLastName || 'INCONNU';
-      const rawFirst = it.ext.subjectFirstName || it.ext.groomFirstName || it.ext.brideFirstName || 'À identifier';
+      let rawLast = ext.subjectLastName || ext.groomLastName || ext.brideLastName || 'INCONNU';
+      let rawFirst = ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || 'À identifier';
+      let normGender = '';
+      if (it.roleSide === 'groom') { rawLast = ext.groomLastName || rawLast; rawFirst = ext.groomFirstName || rawFirst; normGender = 'M'; }
+      else if (it.roleSide === 'bride') { rawLast = ext.brideLastName || rawLast; rawFirst = ext.brideFirstName || rawFirst; normGender = 'F'; }
+      else if (it.roleSide === 'father') { rawLast = ext.fatherLastName || rawLast; rawFirst = ext.fatherFirstName || rawFirst; normGender = 'M'; }
+      else if (it.roleSide === 'mother') { rawLast = ext.motherLastName || rawLast; rawFirst = ext.motherFirstName || rawFirst; normGender = 'F'; }
+      else {
+        const rawGender = String(ext.subjectGender || '').trim().toLowerCase();
+        normGender = /^f/.test(rawGender) ? 'F' : (/^(m|h)/.test(rawGender) ? 'M' : '');
+      }
       const sLast = String(rawLast).trim().toLocaleUpperCase('fr-FR');
       const sFirst = (typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(rawFirst) : String(rawFirst).trim();
-      const rawGender = String(it.ext.subjectGender || '').trim().toLowerCase();
-      const normGender = /^f/.test(rawGender) ? 'F' : (/^(m|h)/.test(rawGender) ? 'M' : '');
-      const actDateNorm = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(it.ext.actDate || it.ext.date || '') : (it.ext.actDate || '');
-      const explicitBirth = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(it.ext.subjectBirthDate || it.ext.deceasedBirthDate || '') : '';
+      const explicitBirthRaw = it.roleSide === 'groom' ? ext.groomBirthDate : (it.roleSide === 'bride' ? ext.brideBirthDate : (ext.subjectBirthDate || ext.deceasedBirthDate || ''));
+      const explicitBirth = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(explicitBirthRaw) : '';
       // RÈGLE ABSOLUE : ne jamais déduire une date de naissance à partir d'un âge
-      const safeBirthDate = it.actKey === 'birth'
+      const safeBirthDate = (it.actKey === 'birth' && it.roleSide === 'subject')
         ? actDateNorm
         : (/^\d{2}\/\d{2}\/\d{4}$/.test(explicitBirth) ? explicitBirth : '');
       const newId = `temp-${Date.now()}-${idx}`;
@@ -15399,13 +16894,15 @@ async function commitBatchImportItems() {
         firstName: sFirst,
         gender: normGender,
         birthDate: safeBirthDate,
-        birthPlace: it.actKey === 'birth' ? (it.ext.communeArrondissement || it.ext.exactAddress || it.ext.place || '') : (it.ext.subjectBirthPlace || it.ext.deceasedBirthPlace || ''),
-        deathDate: it.actKey === 'death' ? actDateNorm : '',
+        birthPlace: (it.actKey === 'birth' && it.roleSide === 'subject') ? (ext.communeModern || ext.place || ext.exactAddress || ext.communeArrondissement || '') : (ext.subjectBirthPlace || ext.deceasedBirthPlace || ext.groomBirthPlace || ext.brideBirthPlace || ''),
+        deathDate: (it.actKey === 'death' && it.roleSide === 'subject') ? actDateNorm : '',
         isTemporary: true,
         quarantined: true,
         dataOrigin: 'USER_UNVERIFIED',
         dataSource: 'QUARANTINE_TEMP',
         provenance: 'QUARANTINE',
+        spouseIds: [],
+        linkedAppearances: [],
         events: []
       };
       db.people.push(person);
@@ -15415,45 +16912,19 @@ async function commitBatchImportItems() {
     }
     if (!person) continue;
 
-    const draft = ensureEnqueteDraft(person, it.actKey);
-    if (!draft) continue;
-    const prevSourceFiles = Array.isArray(draft.sourceFiles) ? draft.sourceFiles.slice() : [];
-    const payloadObj = it.rawPayload || it.ext;
-    if (payloadObj && typeof applyEnqueteAiJsonToDraft === 'function') {
-      applyEnqueteAiJsonToDraft(person, it.actKey, JSON.stringify(payloadObj), true);
-    }
-    // Appliquer prioritairement les champs éventuellement corrigés dans "Vérifier l'extraction"
-    if (it.ext && typeof it.ext === 'object') {
-      if (it.ext.date || it.ext.actDate) {
-        const dStr = it.ext.date || it.ext.actDate;
-        const parsedD = (typeof parseEnqueteDateInput === 'function') ? parseEnqueteDateInput(dStr) : { storedDate: dStr, year: null };
-        draft.date = parsedD.storedDate || dStr;
-        if (parsedD.year) draft.year = parsedD.year;
-      }
-      if (it.ext.place || it.ext.communeArrondissement || it.ext.exactAddress) {
-        draft.place = it.ext.place || it.ext.communeArrondissement || it.ext.exactAddress;
-      }
-      if (it.ext.cote) {
-        draft.sources = it.ext.cote;
-      }
-      if (it.ext.gpsVerdict) draft.gpsVerdict = it.ext.gpsVerdict;
-      draft.extraction = Object.assign({}, draft.extraction || {}, it.ext);
-    }
-    draft.sourceFiles = prevSourceFiles;
-    draft._manualMode = true;
-    if (!(batchImportState && batchImportState.directEditMode)) {
+    // 2. Uploader chaque scan/PDF UNE SEULE FOIS (zéro duplication binaire entre toutes les personnes de l'acte !)
+    const sharedFileRecs = [];
+    if (!isDirectEditEarly) {
       const scansToAttach = (Array.isArray(it.scans) && it.scans.length > 0)
         ? it.scans
         : (it.scan ? [it.scan] : []);
       const defaultTypeLbl = (typeof ENQUETE_PILL_META !== 'undefined' && ENQUETE_PILL_META[it.actKey])
         ? ENQUETE_PILL_META[it.actKey].defaultType
-        : (draft.type || 'Autre');
+        : actLabel;
+      const hlIdxForSave = getHighlightScanIndex(scansToAttach);
       for (let sIdx = 0; sIdx < scansToAttach.length; sIdx++) {
         const sc = scansToAttach[sIdx];
         if (!sc || !sc.dataUrl) continue;
-        const alreadyIn = draft.sourceFiles.some(sf => sf && sf.name === sc.name && (sf.size || 0) === (sc.size || 0));
-        if (alreadyIn) continue;
-
         let finalUrl = sc.dataUrl;
         let keepDataUrl = sc.dataUrl;
         const isPdfScan = String(sc.type || '').toLowerCase().includes('pdf') || /\.pdf$/i.test(sc.name || '');
@@ -15464,9 +16935,9 @@ async function commitBatchImportItems() {
         } else if (typeof StorageAPI !== 'undefined' && typeof StorageAPI.uploadMedia === 'function') {
           try {
             const upJson = await StorageAPI.uploadMedia(sc.dataUrl, {
-              year: draft.year || '',
-              place: draft.place || '',
-              type: draft.type || defaultTypeLbl,
+              year: actYearNum || '',
+              place: ext.place || '',
+              type: defaultTypeLbl,
               names: `${person.lastName || ''} ${person.firstName || ''}`.trim(),
               originalName: sc.name || '',
               mimeType: sc.type || ''
@@ -15478,7 +16949,6 @@ async function commitBatchImportItems() {
             }
           } catch (_) {}
         }
-
         const fileRec = {
           id: `sf-${Date.now()}-${idx}-${sIdx}`,
           name: sc.name,
@@ -15486,12 +16956,19 @@ async function commitBatchImportItems() {
           size: sc.size,
           url: finalUrl
         };
+        if (scansToAttach.length > 1) {
+          fileRec.isHighlightView = (sIdx === hlIdxForSave);
+        }
         if (keepDataUrl) fileRec.dataUrl = keepDataUrl;
-        draft.sourceFiles.push(fileRec);
+        sharedFileRecs.push(fileRec);
       }
     }
+
+    const draft = attachDraftAndScansToPerson(person, it.actKey, it, sharedDocId, sharedFileRecs);
+    if (!draft) continue;
+
     // En mode édition directe sur un acte déjà vérifié GPS, synchroniser aussi l'événement officiel
-    if (batchImportState && batchImportState.directEditMode && typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function') {
+    if (isDirectEditEarly && typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function') {
       const offEv = findEnqueteEvent(person, it.actKey);
       if (offEv && isEnqueteEventVerified(offEv)) {
         if (draft.date) offEv.date = draft.date;
@@ -15502,9 +16979,23 @@ async function commitBatchImportItems() {
         offEv.extraction = Object.assign({}, offEv.extraction || {}, draft.extraction || {});
       }
     }
+
     attached++;
     importedEntries.push({ personId: person.id, actKey: it.actKey });
+    if (!isDirectEditEarly) {
+      if (!batchImportState._postCommitQueue) batchImportState._postCommitQueue = [];
+      batchImportState._postCommitQueue.push({
+        person,
+        actKey: it.actKey,
+        draft,
+        citedReviewed: !!it._citedReviewed,
+        citedList: Array.isArray(it._citedList) ? it._citedList : null
+      });
+    }
   }
+
+  const postCommitList = Array.isArray(batchImportState._postCommitQueue) ? batchImportState._postCommitQueue.slice() : [];
+  batchImportState._postCommitQueue = [];
 
   if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
   if (typeof syncDataToBackend === 'function') syncDataToBackend();
@@ -15523,9 +17014,23 @@ async function commitBatchImportItems() {
     Futur3DEngine.animateIncomingDocuments(importedEntries);
   } else {
     closeBatchImportModal(false);
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
   }
   if (typeof showToast === 'function') {
-    showToast(`${attached} acte(s) importé(s) en quarantaine${tempCreated ? ` · ${tempCreated} fiche(s) temporaire(s) créée(s)` : ''}`);
+    showToast(`${attached} acte(s) importé(s)${tempCreated ? ` · ${tempCreated} fiche(s) temporaire(s)` : ''}`);
+  }
+  // Proposer la distribution des personnes citées :
+  // - Si l'utilisateur vient de l'étape 6 (Famille & Cercle FAN) dans Vérifier l'extraction, distribuer directement sans popup !
+  // - Sinon (import rapide direct depuis l'étape 3), ouvrir la sheet post-import (sans Liquid Glass).
+  if (postCommitList.length > 0) {
+    const firstItem = postCommitList[0];
+    if (firstItem.citedReviewed && Array.isArray(firstItem.citedList) && firstItem.citedList.length > 0 && typeof window.commitCitedPeopleListDirect === 'function') {
+      window.commitCitedPeopleListDirect(firstItem.person, firstItem.actKey, firstItem.draft, firstItem.citedList);
+    } else if (typeof window.openPostGpsCitedPeopleSheet === 'function') {
+      setTimeout(() => {
+        openPostGpsCitedPeopleSheet(firstItem.person, firstItem.actKey, firstItem.draft);
+      }, isOnFutur ? 780 : 320);
+    }
   }
 }
 
@@ -15543,14 +17048,16 @@ function openEditExtractionModal(personId, actKey) {
 
   const files = (ev && Array.isArray(ev.sourceFiles)) ? ev.sourceFiles : [];
   const scansList = files
-    .map(f => f ? { name: f.name || 'Document', type: f.type || 'image/jpeg', size: f.size || 0, dataUrl: f.url || f.dataUrl || '' } : null)
+    .map(f => f ? { name: f.name || 'Document', type: f.type || 'image/jpeg', size: f.size || 0, dataUrl: f.url || f.dataUrl || '', isHighlightView: !!f.isHighlightView } : null)
     .filter(s => s && s.dataUrl);
-  const scanObj = scansList[0] || null;
+  const directHlIdx = getHighlightScanIndex(scansList);
+  const scanObj = scansList[directHlIdx] || scansList[0] || null;
 
   openBatchImportModal();
   batchImportState.directEditMode = true;
   batchImportState.items = [{
     id: `edit-${p.id}-${key}`,
+    docId: (ev && ev.docId) || '',
     selected: true,
     expanded: true,
     roleSide: 'subject',
@@ -15558,7 +17065,7 @@ function openEditExtractionModal(personId, actKey) {
     rawPayload: null,
     scan: scanObj,
     scans: scansList,
-    activeScanIdx: 0,
+    activeScanIdx: directHlIdx,
     actKey: key,
     targetPersonId: p.id,
     confidence: 100
@@ -15608,7 +17115,16 @@ function downloadBatchAiPrompt() {
 }
 
 async function copyBatchAiPrompt(openGoogle = false) {
-  const shortInstruction = 'Applique intégralement toutes les règles du fichier prompt joint (Empreinte_Prompt_Extraction.txt) au(x) document(s) joint(s), sans aucune hallucination. OBLIGATOIRE : (1) omets toutes les clés vides ("", [], {}) ; (2) dans "zonesSurlignage", renseigne 100 % DES CHAMPS EXTRAITS visibles sur l\'acte (nom, prénoms, date, heure, lieu, sexe, filiation, parents, âges, professions, domiciles, déclarant, officier, témoins, mentions marginales, n° d\'acte) en chaîne entre guillemets "y1,x1,y2,x2" (JAMAIS entre crochets [ ]) ; (3) affiche le JSON complet dans un bloc de code copiable dans la boîte de dialogue ET fournis aussi ce JSON en fichier .json téléchargeable si ta plateforme le permet.';
+  const scans = Array.isArray(batchImportState.scans) ? batchImportState.scans : [];
+  let multiViewRule = '';
+  if (scans.length > 1) {
+    const hlIdx = getHighlightScanIndex(scans);
+    const hlName = (scans[hlIdx] && scans[hlIdx].name) || 'la vue zoomée';
+    const archiveNames = scans.filter((_, i) => i !== hlIdx).map(s => s && s.name).filter(Boolean);
+    const archPart = archiveNames.length ? ` (archive complète : "${archiveNames.join('", "')}")` : '';
+    multiViewRule = ` (2b) MULTI-VUES : utilise la page complète${archPart} pour extraire la cote, le lien/permalien, le folio et le contexte, MAIS calcule EXCLUSIVEMENT les coordonnées "zonesSurlignage" dans le repère de la vue zoomée "${hlName}" (JAMAIS sur la page complète avec marges blanches) ;`;
+  }
+  const shortInstruction = `Applique intégralement toutes les règles du fichier prompt joint (Empreinte_Prompt_Extraction.txt) au(x) document(s) joint(s), sans aucune hallucination. OBLIGATOIRE : (1) omets toutes les clés vides ("", [], {}) ; (2) dans "zonesSurlignage", renseigne 100 % DES CHAMPS EXTRAITS visibles sur l'acte (nom, prénoms, date, heure, lieu, sexe, filiation, parents, âges, professions, domiciles, déclarant, officier, témoins, mentions marginales, n° d'acte) en chaîne entre guillemets "y1,x1,y2,x2" (JAMAIS entre crochets [ ]) ;${multiViewRule} (3) affiche le JSON complet dans un bloc de code copiable dans la boîte de dialogue ET fournis aussi ce JSON en fichier .json téléchargeable si ta plateforme le permet.`;
   const textToCopy = openGoogle ? shortInstruction : buildBatchGenericAiPrompt();
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -15630,7 +17146,8 @@ const BATCH_VERIFY_SECTIONS = [
   { key: 'main',      title: "Champs principaux de l'acte",     shortTitle: 'Principal' },
   { key: 'filiation', title: 'Filiation & Parents',             shortTitle: 'Parents' },
   { key: 'context',   title: 'Champs secondaires & Contextuels',shortTitle: 'Contexte' },
-  { key: 'gps',       title: 'Analyse GPS & Conflits détectés', shortTitle: 'Verdict GPS' }
+  { key: 'gps',       title: 'Analyse GPS & Conflits détectés', shortTitle: 'Verdict GPS' },
+  { key: 'fan',       title: 'Personnes citées & Cercle FAN',   shortTitle: 'Famille & FAN' }
 ];
 
 function _batchVerifySectionFilled(it, secKey) {
@@ -15652,8 +17169,135 @@ function _batchVerifySectionFilled(it, secKey) {
   if (secKey === 'gps') {
     return !!(ext.gpsVerdict && String(ext.gpsVerdict).trim().length >= 15);
   }
+  if (secKey === 'fan') {
+    return !!(it && it._citedReviewed);
+  }
   return false;
 }
+
+function _syncBatchItemCitedPeople(it) {
+  if (!it || !it.ext || typeof _extractAllActParticipants !== 'function') return [];
+  const actKey = it.actKey || 'other';
+  const allPts = _extractAllActParticipants(it.ext, actKey);
+  const subjId = (it.targetPersonId && it.targetPersonId !== '__TEMP__') ? it.targetPersonId : null;
+  const subjPerson = (subjId && typeof db !== 'undefined' && Array.isArray(db.people))
+    ? db.people.find(x => x.id === subjId)
+    : null;
+  const prevChoices = it._citedChoices || {};
+  const nativePeople = (typeof db !== 'undefined' && Array.isArray(db.people))
+    ? db.people.filter(p => (typeof isBatchAppNativePerson === 'function' ? isBatchAppNativePerson(p) : true) && p.id !== subjId)
+    : [];
+
+  const cited = allPts.filter(pt => {
+    if (actKey !== 'marriage' && pt.roleKey === 'subject') return false;
+    if (actKey === 'marriage' && pt.roleKey === (it.roleSide || 'groom')) return false;
+    if (subjPerson && (pt.roleKey === 'groom' || pt.roleKey === 'bride') && typeof _auditCompareNames === 'function') {
+      const c = _auditCompareNames(subjPerson.lastName, subjPerson.firstName, pt.last, pt.first);
+      if (c.level === 'exact' || c.level === 'tolerated') return false;
+    }
+    return true;
+  });
+
+  cited.forEach(pt => {
+    // Score > 0 % parmi TOUTES les fiches natives -> proposer la comparaison
+    let bestP = null;
+    let bestPct = 0;
+    if (typeof _batchScoreParticipantCandidate === 'function') {
+      nativePeople.forEach(cand => {
+        const sc = _batchScoreParticipantCandidate(cand, pt, it.ext, actKey);
+        const pct = Math.round((sc.score || 0) * 100);
+        if (pct > bestPct) { bestPct = pct; bestP = cand; }
+      });
+    }
+    if (pt.targetPersonId === subjId) pt.targetPersonId = '__TEMP__';
+    if (bestP && bestPct > 0) {
+      pt.bestMatchPersonId = bestP.id;
+      pt.bestMatchPct = bestPct;
+      if (bestPct >= 95 && !prevChoices[pt.roleKey]) {
+        pt.targetPersonId = bestP.id;
+      }
+      if (!pt.suggestedPersonId || pt.suggestedPersonId === subjId) {
+        pt.suggestedPersonId = bestP.id;
+        pt.suggestedConfidence = bestPct;
+      }
+    } else {
+      pt.bestMatchPersonId = null;
+      pt.bestMatchPct = 0;
+    }
+    if (Object.prototype.hasOwnProperty.call(prevChoices, pt.roleKey)) {
+      pt.targetPersonId = prevChoices[pt.roleKey];
+    } else if (!pt.targetPersonId) {
+      pt.targetPersonId = '__TEMP__';
+    }
+  });
+
+  it._citedList = cited;
+  it._citedReviewed = true;
+  return cited;
+}
+
+function updateBatchVerifyCitedTarget(cIdx, val) {
+  const it = (batchImportState.items || [])[batchImportState.verifyItemIdx];
+  if (!it || !Array.isArray(it._citedList) || !it._citedList[cIdx]) return;
+  const pt = it._citedList[cIdx];
+  if (!it._citedChoices) it._citedChoices = {};
+  pt.targetPersonId = val || '__TEMP__';
+  it._citedChoices[pt.roleKey] = pt.targetPersonId;
+  renderBatchVerifyPage(false);
+}
+window.updateBatchVerifyCitedTarget = updateBatchVerifyCitedTarget;
+
+function openBatchVerifyCitedCompare(cIdx) {
+  const it = (batchImportState.items || [])[batchImportState.verifyItemIdx];
+  if (!it || !Array.isArray(it._citedList) || !it._citedList[cIdx]) return;
+  const pt = it._citedList[cIdx];
+  const targetId = (pt.targetPersonId && pt.targetPersonId !== '__TEMP__' && pt.targetPersonId !== '__SKIP__')
+    ? pt.targetPersonId
+    : (pt.bestMatchPersonId || pt.suggestedPersonId);
+  const treePerson = (targetId && typeof db !== 'undefined' && Array.isArray(db.people))
+    ? db.people.find(x => x.id === targetId)
+    : null;
+  if (!treePerson || typeof window.openExtractVsTreeCompareSheet !== 'function') return;
+
+  const scans = (Array.isArray(it.scans) && it.scans.length) ? it.scans : (it.scan ? [it.scan] : []);
+  const hlIdx = (typeof getHighlightScanIndex === 'function') ? getHighlightScanIndex(scans) : 0;
+  const bestSc = scans[hlIdx] || scans[0] || null;
+  const scanSrc = bestSc ? (bestSc.dataUrl || bestSc.url || '') : '';
+  const isPdf = bestSc ? (String(bestSc.type || '').toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(bestSc.name || scanSrc) || /^data:application\/pdf/i.test(scanSrc)) : false;
+  const docs = scans.map((sc, sIdx) => {
+    const sUrl = String(sc.dataUrl || sc.url || '');
+    const sIsPdf = String(sc.type || '').toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(sc.name || sUrl) || /^data:application\/pdf/i.test(sUrl);
+    const sView = (typeof getEnqueteViewableUrl === 'function') ? getEnqueteViewableUrl(sUrl, sIsPdf ? 'application/pdf' : (sc.type || '')) : sUrl;
+    const role = (typeof getScanViewRole === 'function') ? getScanViewRole(scans, sIdx) : { tabLabel: `Vue ${sIdx + 1}` };
+    return { src: sView, title: sc.name || `Document ${sIdx + 1}`, label: role.tabLabel || `Vue ${sIdx + 1}`, isPdf: sIsPdf, hasHighlights: scans.length <= 1 || sIdx === hlIdx };
+  });
+
+  window.openExtractVsTreeCompareSheet({
+    ext: it.ext,
+    actKey: it.actKey,
+    participant: pt,
+    treePerson,
+    matchPct: pt.bestMatchPct || pt.suggestedConfidence || pt.confidence || 0,
+    extScanSrc: scanSrc,
+    extIsPdf: isPdf,
+    extDocs: docs,
+    extActiveDocIdx: hlIdx,
+    extBoxes: (it.ext && it.ext.aiHighlightBoxes) || {},
+    onChooseTemp: () => {
+      if (!it._citedChoices) it._citedChoices = {};
+      pt.targetPersonId = '__TEMP__';
+      it._citedChoices[pt.roleKey] = '__TEMP__';
+      renderBatchVerifyPage(false);
+    },
+    onChooseTree: () => {
+      if (!it._citedChoices) it._citedChoices = {};
+      pt.targetPersonId = treePerson.id;
+      it._citedChoices[pt.roleKey] = treePerson.id;
+      renderBatchVerifyPage(false);
+    }
+  });
+}
+window.openBatchVerifyCitedCompare = openBatchVerifyCitedCompare;
 
 function syncBatchVerifyHeaderValider() {
   const commitBtn = document.getElementById('batch-import-commit-btn');
@@ -15732,6 +17376,534 @@ function toggleBatchVerifyExpertMode() {
   }
 }
 
+function toggleBatchVerifySplitMode() {
+  const items = batchImportState.items || [];
+  const it = items[batchImportState.verifyItemIdx || 0];
+  const scans = it ? ((Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : (it.scan ? [it.scan] : [])) : [];
+  if (!scans.length && !batchImportState.splitMode) return;
+  batchImportState.splitMode = !batchImportState.splitMode;
+  const page = document.getElementById('batch-verify-page');
+  const btn = document.getElementById('batch-verify-split-btn');
+  if (page) page.classList.toggle('is-split-view', !!batchImportState.splitMode);
+  if (btn) {
+    btn.classList.toggle('is-active', !!batchImportState.splitMode);
+    btn.setAttribute('aria-pressed', batchImportState.splitMode ? 'true' : 'false');
+  }
+  if (batchImportState.splitMode) {
+    renderBatchSplitViewer(true);
+  }
+}
+window.toggleBatchVerifySplitMode = toggleBatchVerifySplitMode;
+
+let _batchSplitZoomState = { scale: 1, tx: 0, ty: 0, renderedKey: '', focusedField: '', showHighlights: true };
+const _batchSplitPdf4kCache = new Map();
+
+function toggleBatchSplitHighlights() {
+  _batchSplitZoomState.showHighlights = !_batchSplitZoomState.showHighlights;
+  const btn = document.getElementById('batch-split-hl-btn');
+  if (btn) {
+    btn.classList.toggle('is-active', _batchSplitZoomState.showHighlights);
+    btn.setAttribute('aria-pressed', _batchSplitZoomState.showHighlights ? 'true' : 'false');
+  }
+  document.querySelectorAll('#batch-verify-split-pane .batch-verify-hl-layer').forEach(layer => {
+    layer.classList.toggle('is-hl-off', !_batchSplitZoomState.showHighlights);
+  });
+}
+window.toggleBatchSplitHighlights = toggleBatchSplitHighlights;
+
+function clearBatchSplitFieldFocus() {
+  if (_batchSplitZoomState.focusedField) {
+    highlightBatchSplitField('');
+  }
+}
+window.clearBatchSplitFieldFocus = clearBatchSplitFieldFocus;
+
+if (!window._batchSplitBlurClearBound) {
+  window._batchSplitBlurClearBound = true;
+  document.addEventListener('pointerdown', (e) => {
+    if (!_batchSplitZoomState.focusedField) return;
+    if (e.target && e.target.closest && e.target.closest('.batch-verify-row-input, .batch-verify-row-select, .batch-verify-textarea, .enquete-place-ac-menu')) return;
+    highlightBatchSplitField('');
+  }, { passive: true });
+}
+
+function _applyBatchSplitStageTransform(animate = false) {
+  const stage = document.getElementById('batch-split-media-stage');
+  if (!stage) return;
+  const s = _batchSplitZoomState;
+  stage.style.transition = animate
+    ? 'opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)'
+    : 'opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+  stage.style.transform = `translate3d(${s.tx.toFixed(1)}px, ${s.ty.toFixed(1)}px, 0) scale(${s.scale.toFixed(3)})`;
+}
+
+function highlightBatchSplitField(field) {
+  const f = String(field || '').trim();
+  _batchSplitZoomState.focusedField = f;
+  // Alias intelligents pour champs atomiques (ex. officier / bans -> boîte globale si JSON ancien)
+  const aliases = [f];
+  if (/^officiant(LastName|FirstName|Title)$/.test(f)) aliases.push('officiantName');
+  if (/^bannsDate[12]$/.test(f)) aliases.push('bansDates');
+  if (f === 'sigGroom') aliases.push('sigPrimary');
+  if (f === 'sigBride') aliases.push('sigSecondary');
+
+  document.querySelectorAll('#batch-verify-split-pane .batch-verify-hl-layer, #batch-verify-body .batch-verify-hl-layer').forEach(layer => {
+    const boxes = layer.querySelectorAll('.batch-verify-hl-box');
+    let matchedAny = false;
+    boxes.forEach(bx => {
+      const bf = bx.getAttribute('data-hl-field') || '';
+      const isHit = !!f && aliases.includes(bf);
+      bx.classList.toggle('is-focused', isHit);
+      if (isHit) matchedAny = true;
+    });
+    layer.classList.toggle('has-focus-hl', matchedAny);
+  });
+}
+window.highlightBatchSplitField = highlightBatchSplitField;
+
+async function _renderSplitPdf4K(canvas, pdfUrl) {
+  if (!canvas || !pdfUrl) return;
+  const cacheKey = `${pdfUrl.slice(0, 80)}::${pdfUrl.length}`;
+  let cached = _batchSplitPdf4kCache.get(cacheKey);
+  if (!cached && typeof pdfjsLib !== 'undefined') {
+    try {
+      if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdfjs/pdf.worker.min.js?v=3.11.174';
+      }
+      const doc = await pdfjsLib.getDocument(pdfUrl).promise;
+      const page = await doc.getPage(1);
+      const vp1 = page.getViewport({ scale: 1 });
+      // Rendu 4K ultra-net (~3840px sur le grand côté) pour zoom rasoir
+      const targetMax = document.documentElement.classList.contains('platform-mobile') ? 2880 : 3840;
+      const scale = Math.max(2.6, Math.min(4.8, targetMax / Math.max(1, Math.max(vp1.width, vp1.height))));
+      const vp = page.getViewport({ scale });
+      const off = document.createElement('canvas');
+      off.width = Math.max(1, Math.round(vp.width));
+      off.height = Math.max(1, Math.round(vp.height));
+      const octx = off.getContext('2d', { alpha: false });
+      octx.fillStyle = '#FFFFFF';
+      octx.fillRect(0, 0, off.width, off.height);
+      await page.render({ canvasContext: octx, viewport: vp }).promise;
+      if (_batchSplitPdf4kCache.size >= 4) {
+        const oldest = _batchSplitPdf4kCache.keys().next().value;
+        _batchSplitPdf4kCache.delete(oldest);
+      }
+      _batchSplitPdf4kCache.set(cacheKey, off);
+      cached = off;
+    } catch (_) {}
+  }
+  if (cached && document.body.contains(canvas)) {
+    canvas.width = cached.width;
+    canvas.height = cached.height;
+    const ctx = canvas.getContext('2d', { alpha: false });
+    if (ctx) ctx.drawImage(cached, 0, 0);
+  } else if (typeof window.hydrateDocumentPreviews === 'function') {
+    await window.hydrateDocumentPreviews(canvas.parentElement || canvas);
+  }
+}
+
+function _bindBatchSplitInteractions(viewportEl) {
+  if (!viewportEl || viewportEl.dataset.splitInteractive === '1') return;
+  viewportEl.dataset.splitInteractive = '1';
+  let dragging = false, sx = 0, sy = 0, stx = 0, sty = 0;
+  let pinching = false, pinchStartDist = 1, pinchStartScale = 1;
+  let swiping = false, swipeStartT = 0;
+
+  viewportEl.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+    const next = Math.max(1, Math.min(6, _batchSplitZoomState.scale * factor));
+    _batchSplitZoomState.scale = next;
+    if (next <= 1.02) { _batchSplitZoomState.scale = 1; _batchSplitZoomState.tx = 0; _batchSplitZoomState.ty = 0; }
+    _applyBatchSplitStageTransform(false);
+  }, { passive: false });
+
+  viewportEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    dragging = true;
+    swiping = false;
+    swipeStartT = performance.now();
+    sx = e.clientX; sy = e.clientY;
+    stx = _batchSplitZoomState.tx; sty = _batchSplitZoomState.ty;
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (_batchSplitZoomState.scale > 1.02) {
+      _batchSplitZoomState.tx = stx + dx;
+      _batchSplitZoomState.ty = sty + dy;
+      _applyBatchSplitStageTransform(false);
+    } else if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      swiping = true;
+      const stage = document.getElementById('batch-split-media-stage');
+      if (stage) stage.style.transform = `translate3d(${(dx * 0.65).toFixed(1)}px, 0, 0) scale(1)`;
+    }
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (!dragging) return;
+    dragging = false;
+    if (swiping) {
+      swiping = false;
+      const dx = e.clientX - sx;
+      const dt = Math.max(16, performance.now() - swipeStartT);
+      const items = batchImportState.items || [];
+      const it = items[batchImportState.verifyItemIdx || 0];
+      const scans = it ? ((Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : []) : [];
+      const curIdx = Number(it && it.activeScanIdx) || 0;
+      if (scans.length > 1 && (Math.abs(dx) > 56 || Math.abs(dx) / dt > 0.42)) {
+        if (dx < 0 && curIdx < scans.length - 1) { setBatchSplitScanIdx(curIdx + 1); return; }
+        if (dx > 0 && curIdx > 0) { setBatchSplitScanIdx(curIdx - 1); return; }
+      }
+      _applyBatchSplitStageTransform(true);
+    }
+  });
+
+  // Tactile mobile (1 doigt pan/swipe + 2 doigts pinch-zoom 120fps)
+  viewportEl.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      pinching = true; dragging = false; swiping = false;
+      const t0 = e.touches[0], t1 = e.touches[1];
+      pinchStartDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+      pinchStartScale = _batchSplitZoomState.scale;
+    } else if (e.touches.length === 1) {
+      dragging = true; swiping = false;
+      swipeStartT = performance.now();
+      sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+      stx = _batchSplitZoomState.tx; sty = _batchSplitZoomState.ty;
+    }
+  }, { passive: true });
+  viewportEl.addEventListener('touchmove', (e) => {
+    if (pinching && e.touches.length === 2) {
+      e.preventDefault();
+      const t0 = e.touches[0], t1 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+      _batchSplitZoomState.scale = Math.max(1, Math.min(6, pinchStartScale * (dist / pinchStartDist)));
+      if (_batchSplitZoomState.scale <= 1.02) { _batchSplitZoomState.tx = 0; _batchSplitZoomState.ty = 0; }
+      _applyBatchSplitStageTransform(false);
+    } else if (dragging && e.touches.length === 1) {
+      const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+      if (_batchSplitZoomState.scale > 1.02) {
+        e.preventDefault();
+        _batchSplitZoomState.tx = stx + dx;
+        _batchSplitZoomState.ty = sty + dy;
+        _applyBatchSplitStageTransform(false);
+      } else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        e.preventDefault();
+        swiping = true;
+        const stage = document.getElementById('batch-split-media-stage');
+        if (stage) stage.style.transform = `translate3d(${(dx * 0.65).toFixed(1)}px, 0, 0) scale(1)`;
+      }
+    }
+  }, { passive: false });
+  viewportEl.addEventListener('touchend', (e) => {
+    if (pinching && e.touches.length < 2) { pinching = false; return; }
+    if (dragging && e.touches.length === 0) {
+      dragging = false;
+      if (swiping) {
+        swiping = false;
+        const t = e.changedTouches && e.changedTouches[0];
+        const dx = t ? (t.clientX - sx) : 0;
+        const dt = Math.max(16, performance.now() - swipeStartT);
+        const items = batchImportState.items || [];
+        const it = items[batchImportState.verifyItemIdx || 0];
+        const scans = it ? ((Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : []) : [];
+        const curIdx = Number(it && it.activeScanIdx) || 0;
+        if (scans.length > 1 && (Math.abs(dx) > 48 || Math.abs(dx) / dt > 0.38)) {
+          if (dx < 0 && curIdx < scans.length - 1) { setBatchSplitScanIdx(curIdx + 1); return; }
+          if (dx > 0 && curIdx > 0) { setBatchSplitScanIdx(curIdx - 1); return; }
+        }
+        _applyBatchSplitStageTransform(true);
+      }
+    }
+  }, { passive: true });
+
+  viewportEl.addEventListener('dblclick', () => {
+    if (_batchSplitZoomState.scale > 1.2) {
+      _batchSplitZoomState.scale = 1; _batchSplitZoomState.tx = 0; _batchSplitZoomState.ty = 0;
+    } else {
+      _batchSplitZoomState.scale = 2.6;
+    }
+    _applyBatchSplitStageTransform(true);
+  });
+}
+
+function _syncSplitSwitcherThumb(switcherEl, activeIdx, animate = true) {
+  if (!switcherEl) return;
+  const thumb = switcherEl.querySelector('.batch-split-switch-thumb');
+  const btns = switcherEl.querySelectorAll('.batch-split-switch-pill');
+  const target = btns[activeIdx];
+  if (!thumb || !target) return;
+  thumb.style.transition = animate ? 'transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+  thumb.style.width = `${target.offsetWidth}px`;
+  thumb.style.transform = `translate3d(${target.offsetLeft - 4}px, 0, 0)`;
+}
+
+function _bindSplitSwitcherDrag(switcherEl, count) {
+  if (!switcherEl || count < 2 || switcherEl.dataset.dragBound === '1') return;
+  switcherEl.dataset.dragBound = '1';
+  let active = false, moved = false, startX = 0;
+  const resolveIdxFromX = (clientX) => {
+    const btns = Array.from(switcherEl.querySelectorAll('.batch-split-switch-pill'));
+    let best = 0, bestDist = Infinity;
+    btns.forEach((b, i) => {
+      const r = b.getBoundingClientRect();
+      const d = Math.abs(clientX - (r.left + r.width / 2));
+      if (d < bestDist) { bestDist = d; best = i; }
+    });
+    return best;
+  };
+  const onMove = (clientX) => {
+    if (!active) return;
+    if (Math.abs(clientX - startX) > 6) moved = true;
+    const thumb = switcherEl.querySelector('.batch-split-switch-thumb');
+    const btns = Array.from(switcherEl.querySelectorAll('.batch-split-switch-pill'));
+    if (!thumb || !btns.length) return;
+    const sr = switcherEl.getBoundingClientRect();
+    const minL = btns[0].offsetLeft - 4;
+    const lastB = btns[btns.length - 1];
+    const maxL = lastB.offsetLeft - 4;
+    const curW = thumb.offsetWidth || btns[0].offsetWidth;
+    const relX = Math.max(minL, Math.min(maxL, clientX - sr.left - curW / 2 - 4));
+    thumb.style.transition = 'none';
+    thumb.style.transform = `translate3d(${relX.toFixed(1)}px, 0, 0)`;
+  };
+  const onEnd = (clientX) => {
+    if (!active) return;
+    active = false;
+    const nextIdx = resolveIdxFromX(clientX);
+    if (moved) {
+      setBatchSplitScanIdx(nextIdx);
+    } else {
+      const items = batchImportState.items || [];
+      const it = items[batchImportState.verifyItemIdx || 0];
+      _syncSplitSwitcherThumb(switcherEl, Number(it && it.activeScanIdx) || 0, true);
+    }
+  };
+  switcherEl.addEventListener('pointerdown', (e) => {
+    active = true; moved = false; startX = e.clientX;
+    try { switcherEl.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  switcherEl.addEventListener('pointermove', (e) => { if (active) onMove(e.clientX); });
+  switcherEl.addEventListener('pointerup', (e) => { if (active) onEnd(e.clientX); });
+  switcherEl.addEventListener('pointercancel', (e) => { if (active) onEnd(e.clientX); });
+}
+
+function setBatchSplitScanIdx(scanIdx) {
+  const items = batchImportState.items || [];
+  const it = items[batchImportState.verifyItemIdx || 0];
+  if (!it) return;
+  const scans = (Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : (it.scan ? [it.scan] : []);
+  if (!scans.length) return;
+  const nextIdx = Math.max(0, Math.min(scans.length - 1, Number(scanIdx) || 0));
+  if (nextIdx === (Number(it.activeScanIdx) || 0)) return;
+  it.activeScanIdx = nextIdx;
+  it.scan = scans[nextIdx];
+  renderBatchSplitViewer(true, true);
+  // Synchroniser discrètement les pilules inline de la section Archive sans rebâtir tout le formulaire
+  document.querySelectorAll('.batch-verify-doc-pill').forEach((p, idx) => {
+    const act = idx === nextIdx;
+    p.classList.toggle('is-active', act);
+    p.setAttribute('aria-selected', act ? 'true' : 'false');
+  });
+}
+window.setBatchSplitScanIdx = setBatchSplitScanIdx;
+
+function renderBatchSplitViewer(withFade = true, forceRebuild = false) {
+  const stageWrap = document.getElementById('batch-split-stage-wrap');
+  const switcherEl = document.getElementById('batch-split-doc-switcher');
+  if (!stageWrap || !switcherEl) return;
+
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  const items = batchImportState.items || [];
+  const itemIdx = batchImportState.verifyItemIdx || 0;
+  const it = items[itemIdx];
+  const itemScans = it ? ((Array.isArray(it.scans) && it.scans.length > 0) ? it.scans : (it.scan ? [it.scan] : [])) : [];
+
+  if (!it || !itemScans.length) {
+    _batchSplitZoomState.renderedKey = '';
+    stageWrap.innerHTML = `<div class="batch-split-empty">Aucun document associé</div>`;
+    switcherEl.classList.add('hidden');
+    switcherEl.innerHTML = '';
+    return;
+  }
+
+  const activeScanIdx = Math.max(0, Math.min(itemScans.length - 1, Number(it.activeScanIdx) || 0));
+  const renderKey = `${itemIdx}::${activeScanIdx}`;
+  // PRÉSERVATION DU ZOOM : si le même document/vue est déjà affiché (changement de section 1->2->3->4->5), ne rien détruire !
+  if (!forceRebuild && _batchSplitZoomState.renderedKey === renderKey && document.getElementById('batch-split-media-stage')) {
+    if (_batchSplitZoomState.focusedField) highlightBatchSplitField(_batchSplitZoomState.focusedField);
+    return;
+  }
+  const prevItemIdx = _batchSplitZoomState.renderedKey ? _batchSplitZoomState.renderedKey.split('::')[0] : '';
+  if (prevItemIdx !== String(itemIdx)) {
+    // Nouveau document différent -> réinitialiser le zoom à 1 ; sinon conserver le zoom actuel !
+    _batchSplitZoomState.scale = 1;
+    _batchSplitZoomState.tx = 0;
+    _batchSplitZoomState.ty = 0;
+  }
+  _batchSplitZoomState.renderedKey = renderKey;
+
+  const activeScan = itemScans[activeScanIdx];
+  const ext = it.ext || {};
+  const hlScanIdx = (typeof getHighlightScanIndex === 'function') ? getHighlightScanIndex(itemScans) : 0;
+  const isHlView = (itemScans.length <= 1 || activeScanIdx === hlScanIdx);
+  const hlBoxes = (ext.aiHighlightBoxes && typeof ext.aiHighlightBoxes === 'object') ? ext.aiHighlightBoxes : {};
+  const activeBoxes = isHlView ? hlBoxes : {};
+
+  const scanSrc = String(activeScan.dataUrl || activeScan.url || '');
+  const scanType = String(activeScan.type || '');
+  const scanName = String(activeScan.name || 'Document');
+  const isPdfScan = scanType.toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(scanName) || /^data:application\/pdf/i.test(scanSrc);
+  const viewableUrl = (typeof getEnqueteViewableUrl === 'function')
+    ? getEnqueteViewableUrl(scanSrc, isPdfScan ? 'application/pdf' : scanType)
+    : scanSrc;
+
+  const labelForScan = (sc, sIdx) => {
+    const role = (typeof getScanViewRole === 'function') ? getScanViewRole(itemScans, sIdx) : null;
+    if (role && role.tabLabel && itemScans.length > 1) return role.tabLabel;
+    return `Vue ${sIdx + 1}`;
+  };
+
+  const qlDocs = itemScans.map((sc, sIdx) => {
+    const sUrl = String(sc.dataUrl || sc.url || '');
+    const sType = String(sc.type || '');
+    const sName = String(sc.name || `Document ${sIdx + 1}`);
+    const sIsPdf = sType.toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(sName) || /^data:application\/pdf/i.test(sUrl);
+    const sView = (typeof getEnqueteViewableUrl === 'function') ? getEnqueteViewableUrl(sUrl, sIsPdf ? 'application/pdf' : sType) : sUrl;
+    return {
+      src: sView,
+      title: sName,
+      label: labelForScan(sc, sIdx),
+      isPdf: sIsPdf,
+      hasHighlights: (itemScans.length <= 1 || sIdx === hlScanIdx)
+    };
+  });
+
+  const qlCtxId = `batch-split-${itemIdx}-${activeScanIdx}`;
+  if (typeof window.registerQuickLookContext === 'function') {
+    window.registerQuickLookContext(qlCtxId, {
+      boxes: hlBoxes,
+      ext: ext,
+      isPdf: isPdfScan,
+      openUrl: viewableUrl,
+      docs: qlDocs,
+      activeDocIdx: activeScanIdx
+    });
+  }
+
+  const hlHtml = Object.keys(activeBoxes).map((fk) => {
+    const b = activeBoxes[fk];
+    if (!Array.isArray(b) || b.length !== 4) return '';
+    const [y1, x1, y2, x2] = b.map(Number);
+    if ([y1, x1, y2, x2].some(n => !Number.isFinite(n))) return '';
+    const top = Math.max(0, Math.min(100, y1 / 10));
+    const left = Math.max(0, Math.min(100, x1 / 10));
+    const height = Math.max(1.2, Math.min(100 - top, (y2 - y1) / 10));
+    const width = Math.max(1.5, Math.min(100 - left, (x2 - x1) / 10));
+    return `<span class="batch-verify-hl-box" data-hl-field="${esc(fk)}" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+  }).join('');
+
+  const hlLayerCls = `batch-verify-hl-layer${_batchSplitZoomState.showHighlights ? '' : ' is-hl-off'}`;
+  const mediaHtml = isPdfScan
+    ? `<div id="batch-split-media-stage" class="batch-split-media-stage ${withFade ? 'is-fading-in' : 'is-visible'}" data-pdf-preview-stage="1">
+         <canvas id="batch-split-pdf-canvas" class="batch-split-pdf-canvas"></canvas>
+         ${hlHtml ? `<div class="${hlLayerCls}">${hlHtml}</div>` : ''}
+       </div>`
+    : `<div id="batch-split-media-stage" class="batch-split-media-stage ${withFade ? 'is-fading-in' : 'is-visible'}">
+         <img src="${esc(viewableUrl)}" alt="${esc(scanName)}" class="batch-split-img" draggable="false" />
+         ${hlHtml ? `<div class="${hlLayerCls}">${hlHtml}</div>` : ''}
+       </div>`;
+
+  const splitHlBtn = document.getElementById('batch-split-hl-btn');
+  if (splitHlBtn) {
+    const hasHl = hlHtml.length > 0;
+    splitHlBtn.classList.toggle('is-hidden-anim', !hasHl);
+    splitHlBtn.classList.toggle('is-active', hasHl && _batchSplitZoomState.showHighlights);
+    splitHlBtn.setAttribute('aria-pressed', _batchSplitZoomState.showHighlights ? 'true' : 'false');
+    splitHlBtn.setAttribute('aria-hidden', hasHl ? 'false' : 'true');
+    splitHlBtn.tabIndex = hasHl ? 0 : -1;
+  }
+
+  stageWrap.innerHTML = `
+    <div id="batch-split-viewport" class="batch-split-viewport"
+         data-quicklook-src="${esc(viewableUrl)}"
+         data-quicklook-title="${esc(scanName)}"
+         data-quicklook-ctx="${esc(qlCtxId)}"
+         ${isPdfScan ? 'data-quicklook-is-pdf="1"' : ''}
+         title="Molette / pincement pour zoomer · Glisser pour changer de vue · Appui long pour Coup d'œil 4K">
+      ${mediaHtml}
+    </div>
+  `;
+
+  const vp = document.getElementById('batch-split-viewport');
+  _bindBatchSplitInteractions(vp);
+  _applyBatchSplitStageTransform(false);
+
+  if (isPdfScan) {
+    const pdfCv = document.getElementById('batch-split-pdf-canvas');
+    _renderSplitPdf4K(pdfCv, viewableUrl).finally(() => {
+      const stg = document.getElementById('batch-split-media-stage');
+      if (stg) { stg.classList.remove('is-fading-in'); stg.classList.add('is-visible'); }
+      if (_batchSplitZoomState.focusedField) highlightBatchSplitField(_batchSplitZoomState.focusedField);
+    });
+  } else {
+    requestAnimationFrame(() => {
+      const stg = document.getElementById('batch-split-media-stage');
+      if (stg) { stg.classList.remove('is-fading-in'); stg.classList.add('is-visible'); }
+      if (_batchSplitZoomState.focusedField) highlightBatchSplitField(_batchSplitZoomState.focusedField);
+    });
+  }
+
+  // Bouton Switcher Apple HIG iOS 27 Liquid Glass draggable au doigt (120fps)
+  if (itemScans.length > 1) {
+    switcherEl.classList.remove('hidden');
+    if (switcherEl.querySelectorAll('.batch-split-switch-pill').length !== itemScans.length) {
+      switcherEl.dataset.dragBound = '';
+      switcherEl.innerHTML = `
+        <span class="batch-split-switch-thumb" aria-hidden="true"></span>
+        ${itemScans.map((sc, sIdx) => {
+          const isAct = sIdx === activeScanIdx;
+          const lbl = labelForScan(sc, sIdx);
+          return `<button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" title="${esc(sc.name || lbl)}" onclick="setBatchSplitScanIdx(${sIdx})" class="batch-split-switch-pill ${isAct ? 'is-active' : ''}">${esc(lbl)}</button>`;
+        }).join('')}
+      `;
+      _bindSplitSwitcherDrag(switcherEl, itemScans.length);
+      requestAnimationFrame(() => _syncSplitSwitcherThumb(switcherEl, activeScanIdx, false));
+    } else {
+      switcherEl.querySelectorAll('.batch-split-switch-pill').forEach((btn, sIdx) => {
+        const isAct = sIdx === activeScanIdx;
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+      });
+      requestAnimationFrame(() => _syncSplitSwitcherThumb(switcherEl, activeScanIdx, true));
+    }
+  } else {
+    switcherEl.classList.add('hidden');
+    switcherEl.innerHTML = '';
+  }
+}
+window.renderBatchSplitViewer = renderBatchSplitViewer;
+
+function toggleBatchVerifySectionDisclosure(groupKey, firstBlockKey = '') {
+  if (!batchImportState.verifyDisclosed) batchImportState.verifyDisclosed = {};
+  if (!batchImportState.verifyOpenBlocks) batchImportState.verifyOpenBlocks = {};
+  const itemIdx = batchImportState.verifyItemIdx || 0;
+  const gk = `${itemIdx}::${groupKey}`;
+  const currentlyOpen = batchImportState.verifyDisclosed[gk] === true;
+  if (currentlyOpen) {
+    batchImportState.verifyDisclosed[gk] = false;
+  } else {
+    batchImportState.verifyDisclosed[gk] = true;
+    if (firstBlockKey) {
+      const bk = `${itemIdx}::${firstBlockKey}`;
+      batchImportState.verifyOpenBlocks[bk] = true;
+      batchImportState._justOpenedBlock = firstBlockKey;
+    }
+  }
+  renderBatchVerifyPage(false);
+}
+window.toggleBatchVerifySectionDisclosure = toggleBatchVerifySectionDisclosure;
+
 function toggleBatchVerifyOptionalBlock(blockKey) {
   if (!batchImportState.verifyOpenBlocks) batchImportState.verifyOpenBlocks = {};
   const k = `${batchImportState.verifyItemIdx || 0}::${blockKey}`;
@@ -15804,10 +17976,14 @@ function openBatchVerifyExtractionView() {
   if (scrollEl) scrollEl.classList.add('is-under-verify');
   syncBatchVerifyHeaderValider();
   if (verifyPage) {
-    verifyPage.classList.remove('hidden', 'is-expert-mode');
+    batchImportState.splitMode = false;
+    verifyPage.classList.remove('hidden', 'is-expert-mode', 'is-split-view');
     renderBatchVerifyPage();
     void verifyPage.offsetWidth;
     verifyPage.classList.add('is-open');
+  }
+  if (typeof autoEnrichBatchItemPlace === 'function') {
+    autoEnrichBatchItemPlace(firstSelIdx, false).catch(() => {});
   }
 }
 
@@ -15824,7 +18000,8 @@ function closeBatchVerifyExtractionView() {
   }
   syncBatchVerifyHeaderValider();
   if (verifyPage) {
-    verifyPage.classList.remove('is-open');
+    batchImportState.splitMode = false;
+    verifyPage.classList.remove('is-open', 'is-split-view');
     setTimeout(() => {
       if (!batchImportState.verifyMode && verifyPage) verifyPage.classList.add('hidden');
     }, 360);
@@ -15851,6 +18028,9 @@ function setBatchVerifyItem(itemIdx) {
   batchImportState.verifySectionIdx = 0;
   syncBatchVerifyHeaderValider();
   renderBatchVerifyPage();
+  if (typeof autoEnrichBatchItemPlace === 'function') {
+    autoEnrichBatchItemPlace(itemIdx, false).catch(() => {});
+  }
 }
 
 function setBatchVerifySection(secIdx) {
@@ -15889,14 +18069,42 @@ function updateBatchVerifyField(field, rawValue, isBlur = false, rerenderAfter =
 
 function handleBatchVerifyFieldInput(el, field) {
   if (!el) return;
-  if (typeof ENQUETE_DATE_FIELDS !== 'undefined' && ENQUETE_DATE_FIELDS.has(field) && typeof formatEnqueteDateLiveInput === 'function') {
-    formatEnqueteDateLiveInput(el);
-  } else if (field === 'eventTime' && typeof formatEnqueteTimeLiveInput === 'function') {
-    formatEnqueteTimeLiveInput(el);
+  if (typeof ENQUETE_LASTNAME_FIELDS !== 'undefined' && ENQUETE_LASTNAME_FIELDS.has(field)) {
+    const up = String(el.value || '').toLocaleUpperCase('fr-FR');
+    if (el.value !== up) {
+      const pos = el.selectionStart;
+      el.value = up;
+      try { if (typeof pos === 'number') el.setSelectionRange(pos, pos); } catch (_) {}
+    }
+  } else if (typeof ENQUETE_DATE_FIELDS !== 'undefined' && ENQUETE_DATE_FIELDS.has(field)) {
+    // Strictement chiffres & '/' (JJ/MM/AAAA) : aucune lettre tolérée
+    const rawDigits = String(el.value || '').replace(/[^\d]/g, '').slice(0, 8);
+    let fmt = rawDigits;
+    if (rawDigits.length > 4) fmt = `${rawDigits.slice(0, 2)}/${rawDigits.slice(2, 4)}/${rawDigits.slice(4)}`;
+    else if (rawDigits.length > 2) fmt = `${rawDigits.slice(0, 2)}/${rawDigits.slice(2)}`;
+    if (el.value !== fmt) el.value = fmt;
+  } else if (field === 'eventTime') {
+    const rawDigits = String(el.value || '').replace(/[^\d]/g, '').slice(0, 4);
+    const fmt = rawDigits.length > 2 ? `${rawDigits.slice(0, 2)}:${rawDigits.slice(2)}` : rawDigits;
+    if (el.value !== fmt) el.value = fmt;
+  } else if (typeof ENQUETE_AGE_FIELDS !== 'undefined' && ENQUETE_AGE_FIELDS.has(field)) {
+    const digits = String(el.value || '').replace(/[^\d]/g, '').slice(0, 3);
+    if (el.value !== digits) el.value = digits;
+  } else if (typeof ENQUETE_STRICT_INT_FIELDS !== 'undefined' && ENQUETE_STRICT_INT_FIELDS.has(field)) {
+    const maxLen = field === 'communePostalCode' ? 5 : (field === 'censusYear' || field === 'militaryClass' ? 4 : 8);
+    const digits = String(el.value || '').replace(/[^\d]/g, '').slice(0, maxLen);
+    if (el.value !== digits) el.value = digits;
+  } else if (field === 'communeInseeCode') {
+    const cleaned = String(el.value || '').toUpperCase().replace(/[^0-9AB]/g, '').slice(0, 5);
+    if (el.value !== cleaned) el.value = cleaned;
   }
   updateBatchVerifyField(field, el.value, false);
-  if (typeof ENQUETE_PLACE_FIELDS !== 'undefined' && ENQUETE_PLACE_FIELDS.has(field) && typeof handleEnquetePlaceAutocompleteInput === 'function') {
+  const isPlaceField = field === 'place' || (typeof ENQUETE_PLACE_FIELD_RE !== 'undefined' && ENQUETE_PLACE_FIELD_RE.test(field));
+  if (isPlaceField && typeof handleEnquetePlaceAutocompleteInput === 'function') {
     handleEnquetePlaceAutocompleteInput(el, 'batch', field);
+  }
+  if (typeof ENQUETE_PROFESSION_FIELD_RE !== 'undefined' && ENQUETE_PROFESSION_FIELD_RE.test(field) && typeof handleEnqueteProfessionAutocompleteInput === 'function') {
+    handleEnqueteProfessionAutocompleteInput(el, field);
   }
 }
 
@@ -15907,6 +18115,22 @@ function handleBatchVerifyFieldBlur(el, field) {
     if (norm !== el.value) el.value = norm;
   }
   updateBatchVerifyField(field, el.value, true);
+  setTimeout(() => {
+    if (typeof _enquetePlaceAcState !== 'undefined' && _enquetePlaceAcState.inputEl === el && typeof closeEnquetePlaceAutocomplete === 'function') {
+      closeEnquetePlaceAutocomplete();
+    }
+    if (typeof _enqueteProfAcState !== 'undefined' && _enqueteProfAcState.inputEl === el && typeof closeEnqueteProfessionAutocomplete === 'function') {
+      closeEnqueteProfessionAutocomplete();
+    }
+  }, 180);
+  if (field === 'place' || field === 'exactAddress' || field === 'communeInseeCode' || field === 'communePostalCode') {
+    const it = (batchImportState.items || [])[batchImportState.verifyItemIdx];
+    if (it && it.ext && typeof autoEnrichBatchItemPlace === 'function') {
+      const sig = `${it.ext.place || ''}|${it.ext.exactAddress || ''}|${it.ext.communeInseeCode || ''}|${it.ext.communePostalCode || ''}`;
+      const changedPlace = field === 'place' && !!it.ext._lastGeoSig && it.ext._lastGeoSig !== sig;
+      autoEnrichBatchItemPlace(batchImportState.verifyItemIdx, changedPlace).catch(() => {});
+    }
+  }
 }
 
 function renderBatchVerifyPage(animateSection = true) {
@@ -15930,6 +18154,9 @@ function renderBatchVerifyPage(animateSection = true) {
   const it = items[itemIdx];
   const ext = it.ext || {};
   const actKey = it.actKey || 'birth';
+  if (typeof _upgradeAtomicExtractionFields === 'function') {
+    _upgradeAtomicExtractionFields(ext, actKey);
+  }
   const secIdx = Math.max(0, Math.min(BATCH_VERIFY_SECTIONS.length - 1, batchImportState.verifySectionIdx || 0));
   const curSec = BATCH_VERIFY_SECTIONS[secIdx];
   const isExpert = !!batchImportState.expertMode;
@@ -15955,11 +18182,17 @@ function renderBatchVerifyPage(animateSection = true) {
       </div>
       <div class="batch-verify-seg-meta">
         <span id="batch-verify-seg-title" class="batch-verify-seg-title truncate"></span>
-        <button type="button" id="batch-verify-expert-btn" onclick="toggleBatchVerifyExpertMode()" aria-pressed="false" class="batch-verify-expert-btn">
-          <span>Mode Expert</span>
-        </button>
+        <div class="batch-verify-meta-actions">
+          <button type="button" id="batch-verify-split-btn" onclick="toggleBatchVerifySplitMode()" aria-pressed="false" class="batch-verify-split-btn" title="Scinder la vue : formulaire à gauche, document à droite" aria-label="Scinder la vue">
+            <i data-lucide="panel-left"></i>
+          </button>
+          <button type="button" id="batch-verify-expert-btn" onclick="toggleBatchVerifyExpertMode()" aria-pressed="false" class="batch-verify-expert-btn">
+            <span>Mode Expert</span>
+          </button>
+        </div>
       </div>
     `;
+    if (window.lucide) { try { lucide.createIcons({ root: progEl }); } catch (_) {} }
   }
   progEl.querySelectorAll('.batch-verify-seg-btn').forEach((btn) => {
     const si = Number(btn.getAttribute('data-seg-idx'));
@@ -15976,6 +18209,16 @@ function renderBatchVerifyPage(animateSection = true) {
     expBtnEl.classList.toggle('is-active', isExpert);
     expBtnEl.setAttribute('aria-pressed', isExpert ? 'true' : 'false');
   }
+  const hasAnyScanForSplit = (Array.isArray(it.scans) && it.scans.length > 0) || !!(it.scan && (it.scan.dataUrl || it.scan.url));
+  const splitBtnEl = document.getElementById('batch-verify-split-btn');
+  if (splitBtnEl) {
+    splitBtnEl.classList.toggle('hidden', !hasAnyScanForSplit);
+    splitBtnEl.classList.toggle('is-active', !!batchImportState.splitMode && hasAnyScanForSplit);
+    splitBtnEl.setAttribute('aria-pressed', (batchImportState.splitMode && hasAnyScanForSplit) ? 'true' : 'false');
+  }
+  if (batchImportState.splitMode && hasAnyScanForSplit) {
+    renderBatchSplitViewer(false);
+  }
 
   // Helper 1 champ = 1 ligne : retourne { html, filled } pour filtrage intelligent + dépliage doux en Mode Expert
   const mkRow = (label, field, placeholder = '', opts = null, rerenderOnChange = false, forceVisible = false) => {
@@ -15983,18 +18226,41 @@ function renderBatchVerifyPage(animateSection = true) {
     const val = (rawVal && typeof normalizeEnqueteFieldValue === 'function') ? normalizeEnqueteFieldValue(field, rawVal) : rawVal;
     const filled = val.trim().length > 0;
     const isDate = typeof ENQUETE_DATE_FIELDS !== 'undefined' && ENQUETE_DATE_FIELDS.has(field);
+    const isAge = typeof ENQUETE_AGE_FIELDS !== 'undefined' && ENQUETE_AGE_FIELDS.has(field);
+    const isStrictInt = typeof ENQUETE_STRICT_INT_FIELDS !== 'undefined' && ENQUETE_STRICT_INT_FIELDS.has(field);
     const isTime = field === 'eventTime';
-    const ph = placeholder || (isDate ? 'JJ/MM/AAAA' : (isTime ? 'HH:MM' : 'Non renseigné'));
+    const isNumericMode = isDate || isAge || isStrictInt || isTime;
+    const ph = placeholder || (isDate ? 'JJ/MM/AAAA' : (isTime ? 'HH:MM' : (isAge ? 'Ex. 26' : 'Non renseigné')));
     const fSafe = esc(field);
 
     let innerHtml = '';
-    if (Array.isArray(opts)) {
+  const isProfField = typeof ENQUETE_PROFESSION_FIELD_RE !== 'undefined' && ENQUETE_PROFESSION_FIELD_RE.test(field);
+  if (isProfField) {
+      const kdAttr = ` onkeydown="handleEnqueteProfessionAutocompleteKeydown(event, this, '${fSafe}')"`;
+      innerHtml = `
+        <div class="batch-verify-row">
+          <label class="batch-verify-row-label" title="${esc(label)}">${esc(label)}</label>
+          <div class="batch-verify-prof-wrap">
+            <input type="text" data-batch-field="${fSafe}" value="${esc(val)}" placeholder="Choisir ou saisir…"
+                   onfocus="highlightBatchSplitField('${fSafe}'); handleEnqueteProfessionAutocompleteInput(this, '${fSafe}', true)"
+                   onclick="handleEnqueteProfessionAutocompleteInput(this, '${fSafe}', true)"
+                   oninput="handleBatchVerifyFieldInput(this, '${fSafe}')"${kdAttr}
+                   onblur="handleBatchVerifyFieldBlur(this, '${fSafe}')"
+                   class="batch-verify-row-input is-prof-input" />
+            <button type="button" tabindex="-1" class="batch-verify-prof-chev" aria-label="Choisir une profession"
+                    onmousedown="event.preventDefault(); const inp=this.previousElementSibling; if(inp){ inp.focus(); handleEnqueteProfessionAutocompleteInput(inp, '${fSafe}', true); }">
+              <i data-lucide="chevron-down" class="w-3.5 h-3.5 stroke-[2.2]"></i>
+            </button>
+          </div>
+        </div>
+      `;
+    } else if (Array.isArray(opts)) {
       const hasMatch = !val || opts.some(o => o.value === val || (o.aliases && o.aliases.includes(val)));
       const effOpts = hasMatch ? opts : [...opts, { value: val, label: val }];
       innerHtml = `
         <div class="batch-verify-row">
           <label class="batch-verify-row-label" title="${esc(label)}">${esc(label)}</label>
-          <select onchange="updateBatchVerifyField('${fSafe}', this.value, true, ${rerenderOnChange ? 'true' : 'false'})" class="batch-verify-row-select">
+          <select onfocus="highlightBatchSplitField('${fSafe}')" onblur="clearBatchSplitFieldFocus()" onchange="updateBatchVerifyField('${fSafe}', this.value, true, ${rerenderOnChange ? 'true' : 'false'})" class="batch-verify-row-select">
             ${effOpts.map(o => {
               const isSel = o.value === val || (o.aliases && o.aliases.includes(val));
               return `<option value="${esc(o.value)}" ${isSel ? 'selected' : ''}>${esc(o.label)}</option>`;
@@ -16003,13 +18269,18 @@ function renderBatchVerifyPage(animateSection = true) {
         </div>
       `;
     } else {
+      const isPlaceField = field === 'place' || (typeof ENQUETE_PLACE_FIELD_RE !== 'undefined' && ENQUETE_PLACE_FIELD_RE.test(field));
+      const isLastNameField = typeof ENQUETE_LASTNAME_FIELDS !== 'undefined' && ENQUETE_LASTNAME_FIELDS.has(field);
+      const kdAttr = isPlaceField ? ` onkeydown="handleEnquetePlaceAutocompleteKeydown(event, this, 'batch', '${fSafe}')"` : '';
+      const inputModeAttr = isNumericMode ? ' inputmode="numeric"' : '';
       innerHtml = `
         <div class="batch-verify-row">
           <label class="batch-verify-row-label" title="${esc(label)}">${esc(label)}</label>
-          <input type="text" value="${esc(val)}" placeholder="${esc(ph)}"
-                 oninput="handleBatchVerifyFieldInput(this, '${fSafe}')"
+          <input type="text"${inputModeAttr} data-batch-field="${fSafe}" value="${esc(val)}" placeholder="${esc(ph)}"
+                 onfocus="highlightBatchSplitField('${fSafe}')"
+                 oninput="handleBatchVerifyFieldInput(this, '${fSafe}')"${kdAttr}
                  onblur="handleBatchVerifyFieldBlur(this, '${fSafe}')"
-                 class="batch-verify-row-input" />
+                 class="batch-verify-row-input${isLastNameField ? ' is-surname-input' : ''}" />
         </div>
       `;
     }
@@ -16101,6 +18372,32 @@ function renderBatchVerifyPage(animateSection = true) {
         </div>
       `
     };
+  };
+
+  const renderDisclosureHead = (title, groupKey, firstBlockKey, isOpen, plusKey = '', plusTitle = 'Ajouter', hideWhenEssentialEmpty = false) => {
+    const showPlus = isOpen && !!plusKey;
+    const inner = `
+      <div class="batch-verify-sub-head is-disclosure" onclick="toggleBatchVerifySectionDisclosure('${esc(groupKey)}', '${esc(firstBlockKey)}')">
+        <span class="batch-verify-sub-label">${esc(title)}</span>
+        <div class="batch-verify-head-actions">
+          <button type="button" onclick="event.stopPropagation(); ${plusKey ? `toggleBatchVerifyOptionalBlock('${esc(plusKey)}')` : ''}"
+                  title="${esc(plusTitle)}" aria-label="${esc(plusTitle)}"
+                  class="batch-verify-plus-btn is-disclosure-plus ${showPlus ? 'is-visible' : 'is-hidden-anim'}"
+                  tabindex="${showPlus ? '0' : '-1'}" aria-hidden="${showPlus ? 'false' : 'true'}">
+            <i data-lucide="plus" class="w-4 h-4 stroke-[2.2]"></i>
+          </button>
+          <button type="button" onclick="event.stopPropagation(); toggleBatchVerifySectionDisclosure('${esc(groupKey)}', '${esc(firstBlockKey)}')"
+                  aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="${isOpen ? 'Replier' : 'Ouvrir'} ${esc(title)}"
+                  class="batch-verify-disclosure-arrow ${isOpen ? 'is-open' : ''}">
+            <i data-lucide="chevron-down" class="w-4 h-4 stroke-[2.2]"></i>
+          </button>
+        </div>
+      </div>
+    `;
+    if (hideWhenEssentialEmpty) {
+      return `<div class="batch-verify-group-slot is-empty-hidden"><div class="batch-verify-group-slot-inner">${inner}</div></div>`;
+    }
+    return inner;
   };
 
   const renderSubHeadOnly = (title, plusKey = '', plusTitle = 'Ajouter', minusKey = '', minusTitle = 'Retirer', hideWhenEssentialEmpty = false) => {
@@ -16232,6 +18529,19 @@ function renderBatchVerifyPage(animateSection = true) {
     { value: 'Mort subite (sans sacrement)', label: 'Sans sacrement' },
     { value: 'Ondoiement', label: 'Ondoiement' }
   ];
+  const hasMarriageContractOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Aucun contrat', label: 'Aucun contrat' },
+    { value: 'Contrat notarié', label: 'Contrat notarié', aliases: ['Oui (contrat notarié)', 'Oui'] }
+  ];
+  const marriageRegimeOpts = [
+    { value: '', label: 'Non précisé' },
+    { value: 'Communauté légale', label: 'Communauté légale' },
+    { value: 'Communauté réduite aux acquêts', label: 'Réduite aux acquêts' },
+    { value: 'Séparation de biens', label: 'Séparation de biens' },
+    { value: 'Régime dotal', label: 'Régime dotal' },
+    { value: 'Communauté universelle', label: 'Communauté universelle' }
+  ];
   const parentalConsentOpts = [
     { value: '', label: 'Non précisé' },
     { value: 'Présents et consentants', label: 'Présents & consentants' },
@@ -16340,15 +18650,20 @@ function renderBatchVerifyPage(animateSection = true) {
         || /^data:image\//i.test(scanSrc)
         || /\.(png|jpe?g|webp|gif|avif|bmp)(\?|$)/i.test(scanName || scanSrc)
       );
+      const hlScanIdx = getHighlightScanIndex(itemScans);
+      const isHighlightViewActive = (itemScans.length <= 1 || activeScanIdx === hlScanIdx);
       const hlBoxes = (ext.aiHighlightBoxes && typeof ext.aiHighlightBoxes === 'object') ? ext.aiHighlightBoxes : {};
+      const activePreviewBoxes = isHighlightViewActive ? hlBoxes : {};
       const viewableUrl = (typeof getEnqueteViewableUrl === 'function')
         ? getEnqueteViewableUrl(scanSrc, isPdfScan ? 'application/pdf' : scanType)
         : scanSrc;
 
       const labelForScan = (sc, sIdx) => {
+        const role = getScanViewRole(itemScans, sIdx);
+        if (role && role.tabLabel && itemScans.length > 1) return role.tabLabel;
         const nm = String((sc && sc.name) || '');
         if (/(zoom|detail|détail|agrand|crop|focus|zone)/i.test(nm)) return 'Zoom';
-        if (/(entier|entière|full|complet|page|registre|global)/i.test(nm)) return 'Page entière';
+        if (/(entier|entière|full|complet|page|registre|global)/i.test(nm)) return 'Archive PDF';
         return `Vue ${sIdx + 1}`;
       };
 
@@ -16358,7 +18673,13 @@ function renderBatchVerifyPage(animateSection = true) {
         const sName = String(sc.name || `Document ${sIdx + 1}`);
         const sIsPdf = sType.toLowerCase().includes('pdf') || /\.pdf(\?|$)/i.test(sName) || /^data:application\/pdf/i.test(sUrl);
         const sView = (typeof getEnqueteViewableUrl === 'function') ? getEnqueteViewableUrl(sUrl, sIsPdf ? 'application/pdf' : sType) : sUrl;
-        return { src: sView, title: sName, label: labelForScan(sc, sIdx), isPdf: sIsPdf };
+        return {
+          src: sView,
+          title: sName,
+          label: labelForScan(sc, sIdx),
+          isPdf: sIsPdf,
+          hasHighlights: (itemScans.length <= 1 || sIdx === hlScanIdx)
+        };
       });
 
       const qlCtxId = `batch-verify-${itemIdx}-${activeScanIdx}`;
@@ -16374,8 +18695,8 @@ function renderBatchVerifyPage(animateSection = true) {
       }
       if (isImgScan) {
         sectionHasVisibleEssential = true;
-        const hlHtml = Object.keys(hlBoxes).map((fk) => {
-          const b = hlBoxes[fk];
+        const hlHtml = Object.keys(activePreviewBoxes).map((fk) => {
+          const b = activePreviewBoxes[fk];
           if (!Array.isArray(b) || b.length !== 4) return '';
           const [y1, x1, y2, x2] = b.map(Number);
           if ([y1, x1, y2, x2].some(n => !Number.isFinite(n))) return '';
@@ -16383,7 +18704,7 @@ function renderBatchVerifyPage(animateSection = true) {
           const left = Math.max(0, Math.min(100, x1 / 10));
           const height = Math.max(1.2, Math.min(100 - top, (y2 - y1) / 10));
           const width = Math.max(1.5, Math.min(100 - left, (x2 - x1) / 10));
-          return `<span class="batch-verify-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+          return `<span class="batch-verify-hl-box" data-hl-field="${esc(fk)}" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
         }).join('');
         blocks.push(`
           <div class="batch-verify-scan-preview" data-quicklook-src="${esc(viewableUrl)}" data-quicklook-title="${esc(scanName)}" data-quicklook-ctx="${esc(qlCtxId)}" title="Appui prolongé pour ouvrir en Coup d'œil HD">
@@ -16395,8 +18716,8 @@ function renderBatchVerifyPage(animateSection = true) {
         `);
       } else if (isPdfScan && viewableUrl) {
         sectionHasVisibleEssential = true;
-        const hlHtmlPdf = Object.keys(hlBoxes).map((fk) => {
-          const b = hlBoxes[fk];
+        const hlHtmlPdf = Object.keys(activePreviewBoxes).map((fk) => {
+          const b = activePreviewBoxes[fk];
           if (!Array.isArray(b) || b.length !== 4) return '';
           const [y1, x1, y2, x2] = b.map(Number);
           if ([y1, x1, y2, x2].some(n => !Number.isFinite(n))) return '';
@@ -16404,13 +18725,13 @@ function renderBatchVerifyPage(animateSection = true) {
           const left = Math.max(0, Math.min(100, x1 / 10));
           const height = Math.max(1.2, Math.min(100 - top, (y2 - y1) / 10));
           const width = Math.max(1.5, Math.min(100 - left, (x2 - x1) / 10));
-          return `<span class="batch-verify-hl-box" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
+          return `<span class="batch-verify-hl-box" data-hl-field="${esc(fk)}" style="top:${top.toFixed(2)}%;left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;height:${height.toFixed(2)}%;"></span>`;
         }).join('');
         blocks.push(`
           <div class="batch-verify-scan-preview is-pdf" data-quicklook-src="${esc(viewableUrl)}" data-quicklook-title="${esc(scanName)}" data-quicklook-ctx="${esc(qlCtxId)}" data-quicklook-is-pdf="1" title="Appui prolongé pour ouvrir le PDF en Coup d'œil HD">
             <div class="batch-verify-scan-stage" data-pdf-preview-stage="1">
               <canvas class="batch-verify-pdf-canvas" data-pdf-preview-src="${esc(viewableUrl)}" data-pdf-preview-ctx="${esc(qlCtxId)}"></canvas>
-              <div class="batch-verify-hl-layer">${hlHtmlPdf}</div>
+              ${hlHtmlPdf ? `<div class="batch-verify-hl-layer">${hlHtmlPdf}</div>` : ''}
             </div>
             <span class="batch-verify-pdf-badge">PDF · Coup d'œil HD</span>
           </div>
@@ -16484,14 +18805,17 @@ function renderBatchVerifyPage(animateSection = true) {
         mkRow('Ancien conjoint', 'bridePriorSpouse')
       ], { stackedContinuation: true }));
       pushGroup(renderGroup('Contrat de mariage', [
+        mkRow('Contrat', 'hasMarriageContract', '', hasMarriageContractOpts),
+        mkRow('Régime', 'contractDowryRegime', '', marriageRegimeOpts),
         mkRow('Date contrat', 'contractDate'),
         mkRow('Notaire', 'contractNotaryName'),
-        mkRow('Étude notaire', 'contractNotaryPlace'),
-        mkRow('Dot / Régime', 'contractDowryRegime')
+        mkRow('Étude notaire', 'contractNotaryPlace')
       ]));
       pushGroup(renderGroup('Bans & Autorisations', [
-        mkRow('Dates bans', 'bansDates'),
-        mkRow('Lieux bans', 'bansPlaces'),
+        mkRow('1er ban', 'bannsDate1'),
+        mkRow('2e ban', 'bannsDate2'),
+        mkRow('3e ban', 'bannsDate3'),
+        mkRow('Lieu bans', 'bansPlaces'),
         mkRow('Dispense', 'dispensationInfo', '', dispensationOpts),
         mkRow('Consentement', 'parentalConsent', '', parentalConsentOpts),
         mkRow('Légitimation', 'childrenLegitimation')
@@ -16678,22 +19002,37 @@ function renderBatchVerifyPage(animateSection = true) {
       pushParentGroup("Mère de l'épouse", 'brideMother');
     }
   } else if (curSec.key === 'context') {
+    const isDisclosed = (gk, hasDataDefault) => {
+      if (!batchImportState.verifyDisclosed) batchImportState.verifyDisclosed = {};
+      const fullK = `${itemIdx}::${gk}`;
+      if (Object.prototype.hasOwnProperty.call(batchImportState.verifyDisclosed, fullK)) {
+        return batchImportState.verifyDisclosed[fullK] === true;
+      }
+      return !!hasDataDefault;
+    };
+
     const decl1HasData = hasVal(ext.declarantLastName, ext.declarantFirstName, ext.declarantAge, ext.declarantOccupation, ext.declarantResidence, ext.declarantRelation);
-    const showDecl1 = decl1HasData || isBlkOpen('declarant1');
     const decl2HasData = hasVal(ext.declarant2LastName, ext.declarant2FirstName, ext.declarant2Age, ext.declarant2Occupation, ext.declarant2Residence, ext.declarant2Relation);
-    const showDecl2 = decl2HasData || isBlkOpen('declarant2');
-    const nextDeclKey = !showDecl1 ? 'declarant1' : (!showDecl2 ? 'declarant2' : '');
+    const declSectionOpen = isDisclosed('declarants', decl1HasData || decl2HasData || isBlkOpen('declarant1') || isBlkOpen('declarant2'));
+    const showDecl1 = declSectionOpen && (decl1HasData || isBlkOpen('declarant1') || !decl2HasData);
+    const showDecl2 = declSectionOpen && (decl2HasData || isBlkOpen('declarant2'));
+    const nextDeclKey = !showDecl2 ? 'declarant2' : '';
 
     const gpHasData = hasVal(ext.godfatherLastName, ext.godfatherFirstName, ext.godfatherAge, ext.godfatherOccupation, ext.godfatherResidence, ext.godfatherRelation, ext.godmotherLastName, ext.godmotherFirstName, ext.godmotherAge, ext.godmotherOccupation, ext.godmotherResidence, ext.godmotherRelation);
-    const showGodparents = gpHasData || isBlkOpen('godparents');
+    const showGodparents = isDisclosed('godparents', gpHasData || isBlkOpen('godparents'));
 
-    const visibleWitnesses = [];
+    const dataWitnesses = [];
+    const openWitnesses = [];
     let nextWitnessIdx = null;
     [1, 2, 3, 4].forEach(wi => {
-      const hasW = hasVal(ext[`witness${wi}Name`], ext[`witness${wi}FirstName`], ext[`witness${wi}Age`], ext[`witness${wi}Occupation`], ext[`witness${wi}Residence`], ext[`witness${wi}Relation`]) || isBlkOpen(`witness${wi}`);
-      if (hasW) visibleWitnesses.push(wi);
+      const hasWData = hasVal(ext[`witness${wi}Name`], ext[`witness${wi}FirstName`], ext[`witness${wi}Age`], ext[`witness${wi}Occupation`], ext[`witness${wi}Residence`], ext[`witness${wi}Relation`]);
+      if (hasWData) dataWitnesses.push(wi);
+      if (hasWData || isBlkOpen(`witness${wi}`)) openWitnesses.push(wi);
       else if (nextWitnessIdx === null) nextWitnessIdx = wi;
     });
+    const witnessSectionOpen = isDisclosed('witnesses', dataWitnesses.length > 0 || openWitnesses.length > 0);
+    const visibleWitnesses = witnessSectionOpen ? (openWitnesses.length ? openWitnesses : [1]) : [];
+    if (witnessSectionOpen && !openWitnesses.length) nextWitnessIdx = 2;
 
     const margDefs = [
       { key: 'margMarriage', label: 'Mention mariage', fields: [['Date', 'marginalMarriageDate', null], ['Lieu', 'marginalMarriagePlace', null], ['Conjoint', 'marginalMarriageSpouse', null]] },
@@ -16702,37 +19041,55 @@ function renderBatchVerifyPage(animateSection = true) {
       { key: 'margDivorce',  label: 'Mention divorce', fields: [['Date', 'marginalDivorceDate', null], ['Lieu', 'marginalDivorcePlace', null], ['Type', 'marginalDivorceType', divorceTypeOpts]] },
       { key: 'margOther',    label: 'Autre mention',   fields: [['Mention', 'marginalOther', null]] }
     ];
-    const visibleMargs = [];
+    const openMargs = [];
     let nextMargKey = '';
     margDefs.forEach(md => {
       const hasM = hasVal(...md.fields.map(f => ext[f[1]])) || isBlkOpen(md.key);
-      if (hasM) visibleMargs.push(md);
+      if (hasM) openMargs.push(md);
       else if (!nextMargKey) nextMargKey = md.key;
     });
+    const margSectionOpen = isDisclosed('marginals', openMargs.length > 0);
+    const visibleMargs = margSectionOpen ? (openMargs.length ? openMargs : [margDefs[0]]) : [];
+    if (margSectionOpen && !openMargs.length) nextMargKey = margDefs[1].key;
 
-    const hasW3 = visibleWitnesses.includes(3);
-    const hasW4 = visibleWitnesses.includes(4);
+    const hasW3 = visibleWitnesses.includes(3) || hasVal(ext.sigWitness3);
+    const hasW4 = visibleWitnesses.includes(4) || hasVal(ext.sigWitness4);
 
-    // 1. Déclarants : en-tête fixe ancré (zéro glitch au clic sur +) ; Déclarant 1 puis Déclarant 2 (6 champs chacun)
-    blocks.push(renderSubHeadOnly(
-      'Déclarants',
+    const officiantTitleOpts = [
+      { value: '', label: 'Non renseigné' },
+      { value: "Maire, officier de l'état civil", label: "Maire, officier d'état civil", aliases: ['Maire et officier de l’état civil', "Maire et officier de l'état civil"] },
+      { value: "Adjoint au maire, officier de l'état civil", label: "Adjoint, officier d'état civil" },
+      { value: 'Conseiller municipal (délégué)', label: 'Conseiller délégué' },
+      { value: 'Maire', label: 'Maire' },
+      { value: "Officier de l'état civil", label: "Officier d'état civil" },
+      { value: 'Curé / Recteur', label: 'Curé / Recteur' },
+      { value: 'Vicaire', label: 'Vicaire' },
+      { value: 'Notaire', label: 'Notaire' },
+      { value: 'Greffier', label: 'Greffier' },
+      { value: 'Autre', label: 'Autre' }
+    ];
+
+    // 1. Déclarant(s) : flèche de base ; le bouton + apparaît une fois ouvert pour ajouter un 2e déclarant
+    blocks.push(renderDisclosureHead(
+      showDecl2 ? 'Déclarants' : 'Déclarant',
+      'declarants',
+      'declarant1',
+      declSectionOpen,
       nextDeclKey,
-      nextDeclKey === 'declarant1' ? 'Ajouter Déclarant 1' : 'Ajouter Déclarant 2',
-      '',
-      '',
-      !showDecl1 && !showDecl2
+      'Ajouter un 2e déclarant',
+      !decl1HasData && !decl2HasData && !declSectionOpen
     ));
     if (showDecl1) {
       sectionHasVisibleEssential = true;
-      const forceD1 = isBlkOpen('declarant1');
-      blocks.push(wrapExpandable('declarant1', renderGroup('Déclarant 1', [
+      const forceD1 = isBlkOpen('declarant1') || !decl1HasData;
+      blocks.push(wrapExpandable('declarant1', renderGroup(showDecl2 ? 'Déclarant 1' : '', [
         mkRow('Nom', 'declarantLastName', '', null, false, forceD1),
         mkRow('Prénoms', 'declarantFirstName', '', null, false, forceD1),
         mkRow('Âge', 'declarantAge', '', null, false, forceD1),
         mkRow('Profession', 'declarantOccupation', '', null, false, forceD1),
         mkRow('Domicile', 'declarantResidence', '', null, false, forceD1),
         mkRow('Lien', 'declarantRelation', '', relationOpts, false, forceD1)
-      ], { forceVisible: true, minusBlockKey: 'declarant1', minusTitle: 'Retirer Déclarant 1' }).html));
+      ], { forceVisible: true }).html));
     }
     if (showDecl2) {
       sectionHasVisibleEssential = true;
@@ -16747,24 +19104,27 @@ function renderBatchVerifyPage(animateSection = true) {
       ], { forceVisible: true, minusBlockKey: 'declarant2', minusTitle: 'Retirer Déclarant 2' }).html));
     }
 
-    // 1b. Officier & Présentation (carte dédiée 2 champs)
+    // 1b. Officier & Présentation (1 information = 1 champ : Nom, Prénoms, Fonction, Présentation)
     pushGroup(renderGroup('Officier & Présentation', [
-      mkRow('Officier', 'officiantName'),
+      mkRow('Nom', 'officiantLastName'),
+      mkRow('Prénoms', 'officiantFirstName'),
+      mkRow('Fonction', 'officiantTitle', '', officiantTitleOpts),
       mkRow('Présentation', 'physicalPresentation', '', presentationOpts)
     ]));
 
-    // 2. Parrain & Marraine : en-tête fixe ancré (+ ouvre sans glitch, - retire)
-    blocks.push(renderSubHeadOnly(
+    // 2. Parrain & Marraine : flèche de dépliage simple
+    blocks.push(renderDisclosureHead(
       'Parrain & Marraine',
-      !showGodparents ? 'godparents' : '',
-      'Ajouter Parrain & Marraine',
-      showGodparents ? 'godparents' : '',
-      'Retirer Parrain & Marraine',
-      !showGodparents
+      'godparents',
+      'godparents',
+      showGodparents,
+      '',
+      '',
+      !gpHasData && !showGodparents
     ));
     if (showGodparents) {
       sectionHasVisibleEssential = true;
-      const forceGp = isBlkOpen('godparents');
+      const forceGp = isBlkOpen('godparents') || !gpHasData;
       const gpInner = `
         ${renderGroup('Parrain', [
           mkRow('Nom', 'godfatherLastName', '', null, false, forceGp),
@@ -16786,29 +19146,57 @@ function renderBatchVerifyPage(animateSection = true) {
       blocks.push(wrapExpandable('godparents', gpInner));
     }
 
-    // 3. Témoins : en-tête fixe ancré (+ ajoute 1 -> 2 -> 3 -> 4, - retire chaque témoin ; 6 champs chacun)
-    blocks.push(renderSubHeadOnly('Témoins', nextWitnessIdx ? `witness${nextWitnessIdx}` : '', `Ajouter Témoin ${nextWitnessIdx || ''}`, '', '', visibleWitnesses.length === 0));
-    visibleWitnesses.forEach(wi => {
+    // 3. Témoins : flèche de base ; pas de sous-titre "Témoin 1" tant qu'il n'y en a qu'un ; bouton + apparaît une fois ouvert pour ajouter Témoin 2/3/4
+    blocks.push(renderDisclosureHead(
+      'Témoins',
+      'witnesses',
+      'witness1',
+      witnessSectionOpen,
+      nextWitnessIdx ? `witness${nextWitnessIdx}` : '',
+      `Ajouter Témoin ${nextWitnessIdx || ''}`,
+      dataWitnesses.length === 0 && !witnessSectionOpen
+    ));
+    const multiWitnesses = visibleWitnesses.length > 1;
+    visibleWitnesses.forEach((wi, wPos) => {
       sectionHasVisibleEssential = true;
-      const forceW = isBlkOpen(`witness${wi}`);
-      const wCard = renderGroup(`Témoin ${wi}`, [
+      const forceW = isBlkOpen(`witness${wi}`) || !dataWitnesses.includes(wi);
+      const wCard = renderGroup(multiWitnesses ? `Témoin ${wi}` : '', [
         mkRow('Nom', `witness${wi}Name`, '', null, false, forceW),
         mkRow('Prénoms', `witness${wi}FirstName`, '', null, false, forceW),
         mkRow('Âge', `witness${wi}Age`, '', null, false, forceW),
         mkRow('Profession', `witness${wi}Occupation`, '', null, false, forceW),
         mkRow('Domicile', `witness${wi}Residence`, '', null, false, forceW),
         mkRow('Lien', `witness${wi}Relation`, '', relationOpts, false, forceW)
-      ], { forceVisible: true, minusBlockKey: `witness${wi}`, minusTitle: `Retirer Témoin ${wi}` });
+      ], {
+        forceVisible: true,
+        minusBlockKey: (multiWitnesses && wPos > 0) ? `witness${wi}` : '',
+        minusTitle: `Retirer Témoin ${wi}`
+      });
       blocks.push(wrapExpandable(`witness${wi}`, wCard.html));
     });
 
-    // 4. Signatures découpées en 2 groupes ≤ 6 champs
-    pushGroup(renderGroup('Signatures principales', [
-      mkRow('Père / Décl.', 'sigPrimary', '', signatureOpts),
-      mkRow('Mère / Épouse', 'sigSecondary', '', signatureOpts),
-      mkRow('Officier / Curé', 'sigOfficial', '', signatureOpts),
-      mkRow('Ne sait signer', 'unableToSign')
-    ]));
+    // 4. Signatures complètes (sans ligne redondante "Ne sait signer" : chaque signataire a son propre sélecteur)
+    if (actKey === 'marriage') {
+      pushGroup(renderGroup('Signatures des époux & officier', [
+        mkRow('Époux', 'sigGroom', '', signatureOpts),
+        mkRow('Épouse', 'sigBride', '', signatureOpts),
+        mkRow('Officier / Curé', 'sigOfficial', '', signatureOpts)
+      ]));
+      pushGroup(renderGroup('Signatures des parents', [
+        mkRow("Père de l'époux", 'sigGroomFather', '', signatureOpts),
+        mkRow("Mère de l'époux", 'sigGroomMother', '', signatureOpts),
+        mkRow("Père de l'épouse", 'sigBrideFather', '', signatureOpts),
+        mkRow("Mère de l'épouse", 'sigBrideMother', '', signatureOpts)
+      ]));
+    } else {
+      pushGroup(renderGroup('Signatures principales', [
+        mkRow('Déclarant', 'sigPrimary', '', signatureOpts),
+        showDecl2 ? mkRow('Déclarant 2', 'sigDeclarant2', '', signatureOpts) : null,
+        mkRow('Père', 'sigFather', '', signatureOpts),
+        mkRow('Mère', 'sigMother', '', signatureOpts),
+        mkRow('Officier / Curé', 'sigOfficial', '', signatureOpts)
+      ]));
+    }
     pushGroup(renderGroup('Signatures témoins & parrains', [
       mkRow('Témoin 1', 'sigWitness1', '', signatureOpts),
       mkRow('Témoin 2', 'sigWitness2', '', signatureOpts),
@@ -16818,19 +19206,27 @@ function renderBatchVerifyPage(animateSection = true) {
       showGodparents ? mkRow('Marraine', 'sigGodmother', '', signatureOpts) : null
     ]));
 
-    // 5. Mentions marginales : en-tête fixe ancré (+ ajoute dans l'ordre, - retire)
-    blocks.push(renderSubHeadOnly('Mentions marginales', nextMargKey, 'Ajouter une mention marginale', '', '', visibleMargs.length === 0));
-    visibleMargs.forEach(md => {
+    // 5. Mentions marginales : flèche de base + bouton + qui apparaît une fois ouvert
+    blocks.push(renderDisclosureHead(
+      'Mentions marginales',
+      'marginals',
+      'margMarriage',
+      margSectionOpen,
+      nextMargKey,
+      'Ajouter une mention marginale',
+      openMargs.length === 0 && !margSectionOpen
+    ));
+    visibleMargs.forEach((md, mPos) => {
       sectionHasVisibleEssential = true;
-      const forceM = isBlkOpen(md.key);
+      const forceM = isBlkOpen(md.key) || mPos === 0;
       const mCard = renderGroup(md.label, md.fields.map(f => mkRow(f[0], f[1], '', f[2], false, forceM)), {
         forceVisible: true,
-        minusBlockKey: md.key,
+        minusBlockKey: (visibleMargs.length > 1 || openMargs.length > 0) ? md.key : '',
         minusTitle: `Retirer ${md.label}`
       });
       blocks.push(wrapExpandable(md.key, mCard.html));
     });
-  } else {
+  } else if (curSec.key === 'gps') {
     // Section 5 : Verdict GPS toujours visible ; bouton "Remplir" affiché uniquement si le verdict n'a pas déjà été rempli par l'IA
     sectionHasVisibleEssential = true;
     const hasVerdictAlready = !!(ext.gpsVerdict && String(ext.gpsVerdict).trim().length > 0);
@@ -16841,6 +19237,66 @@ function renderBatchVerifyPage(animateSection = true) {
       </button>
     ` : '';
     pushGroup(renderTextarea('Verdict GPS', 'gpsVerdict', "Analyse critique GPS générée par l'IA ou rédigée manuellement…", 6, true, autoFillBtnHtml));
+  } else if (curSec.key === 'fan') {
+    // Section 6 : Personnes citées & Cercle FAN intégrées directement dans la feuille d'extraction
+    sectionHasVisibleEssential = true;
+    const citedList = _syncBatchItemCitedPeople(it);
+    const subjId = (it.targetPersonId && it.targetPersonId !== '__TEMP__') ? it.targetPersonId : null;
+    const nativePeople = (typeof db !== 'undefined' && Array.isArray(db.people))
+      ? db.people.filter(p => (typeof isBatchAppNativePerson === 'function' ? isBatchAppNativePerson(p) : true) && p.id !== subjId)
+      : [];
+    const fmtYears = (p) => {
+      const by = (typeof _batchExtractYearOnly === 'function') ? _batchExtractYearOnly(p.birthDate) : '';
+      const dy = (typeof _batchExtractYearOnly === 'function') ? _batchExtractYearOnly(p.deathDate) : '';
+      if (by || dy) return ` (${by || '?'} – ${dy || '?'})`;
+      return '';
+    };
+    const actLblMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Acte' };
+    const subjNameTxt = `${String(ext.subjectLastName || ext.groomLastName || '').toUpperCase()} ${ext.subjectFirstName || ext.groomFirstName || ''}`.trim();
+
+    if (!citedList.length) {
+      blocks.push(`<div class="batch-verify-empty-hint"><span>Aucune autre personne citée dans cet acte. Tu peux valider.</span></div>`);
+    } else {
+      const cardsHtml = citedList.map((pt, cIdx) => {
+        const pLast = String(pt.last || '').trim().toLocaleUpperCase('fr-FR');
+        const pFirst = (pt.first && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(pt.first) : String(pt.first || '').trim();
+        const fullNm = `${pLast} ${pFirst}`.trim() || 'INCONNU';
+        const situationParts = [
+          pt.roleLabel || 'Personne citée',
+          pt.age ? `${pt.age} ans` : '',
+          pt.occupation ? pt.occupation : '',
+          subjNameTxt ? `${actLblMap[actKey] || 'Acte'} de ${subjNameTxt}` : ''
+        ].filter(Boolean);
+        const matchPct = pt.bestMatchPct || 0;
+        const hasMatch = !!(pt.bestMatchPersonId && matchPct > 0);
+        const pillCls = matchPct >= 95 ? 'is-strong' : (matchPct >= 54 ? 'is-doubt' : 'is-low');
+        const selVal = pt.targetPersonId || '__TEMP__';
+        return `
+          <div class="batch-verify-fan-card">
+            <div class="batch-verify-fan-top">
+              <div class="batch-verify-fan-id">
+                <div class="batch-verify-fan-name">${esc(fullNm)}</div>
+                <div class="batch-verify-fan-situation">${esc(situationParts.join(' · '))}</div>
+              </div>
+              ${hasMatch ? `
+                <button type="button" onclick="openBatchVerifyCitedCompare(${cIdx})" class="post-gps-match-btn ${pillCls}" title="Comparer avec la fiche existante (${matchPct}%)">
+                  Match ${matchPct}%
+                </button>
+              ` : ''}
+            </div>
+            <select onchange="updateBatchVerifyCitedTarget(${cIdx}, this.value)" class="post-gps-person-select">
+              <option value="__TEMP__" ${selVal === '__TEMP__' ? 'selected' : ''}>Créer une nouvelle fiche temp.</option>
+              ${nativePeople.map(np => {
+                const nm = `${String(np.lastName || '').toUpperCase()} ${np.firstName || ''}`.trim() + fmtYears(np);
+                return `<option value="${esc(np.id)}" ${selVal === np.id ? 'selected' : ''}>${esc(nm)}</option>`;
+              }).join('')}
+              <option value="__SKIP__" ${selVal === '__SKIP__' ? 'selected' : ''}>Ignorer cette personne</option>
+            </select>
+          </div>
+        `;
+      }).join('');
+      blocks.push(`<div class="batch-verify-fan-stack">${cardsHtml}</div>`);
+    }
   }
 
   const emptySectionHintHtml = !sectionHasVisibleEssential ? `
@@ -16857,13 +19313,16 @@ function renderBatchVerifyPage(animateSection = true) {
       ${blocks.join('')}
       ${emptySectionHintHtml}
     </div>
-    ${!isLast ? `
-      <div class="batch-verify-nav-footer">
+    <div class="batch-verify-nav-footer">
+      <button type="button" onclick="deleteCurrentBatchVerifyDocument()" class="batch-verify-delete-btn">
+        Supprimer
+      </button>
+      ${!isLast ? `
         <button type="button" onclick="setBatchVerifySection(${secIdx + 1})" class="batch-verify-next-icon-btn liquid-glass" title="Section suivante" aria-label="Section suivante">
           <i data-lucide="chevron-right" class="w-5 h-5 stroke-[2.3]"></i>
         </button>
-      </div>
-    ` : ''}
+      ` : '<span></span>'}
+    </div>
   `;
   if (window.lucide) { try { lucide.createIcons({ root: bodyEl }); } catch (_) {} }
   if (typeof window.hydrateDocumentPreviews === 'function') {
@@ -16975,6 +19434,13 @@ function openBatchImportModal() {
         </div>
         <div id="batch-verify-scroll" class="batch-verify-scroll">
           <div id="batch-verify-body" class="batch-verify-body"></div>
+        </div>
+        <div id="batch-verify-split-pane" class="batch-verify-split-pane" aria-label="Document de référence">
+          <button type="button" id="batch-split-hl-btn" onclick="toggleBatchSplitHighlights()" class="batch-split-hl-btn is-hidden-anim" title="Afficher / masquer le surlignage" aria-label="Afficher ou masquer le surlignage" aria-pressed="true">
+            <i data-lucide="highlighter"></i>
+          </button>
+          <div id="batch-split-stage-wrap" class="batch-split-stage-wrap"></div>
+          <div id="batch-split-doc-switcher" class="batch-split-doc-switcher hidden" role="tablist" aria-label="Changer de fichier"></div>
         </div>
       </div>
 
@@ -18389,6 +20855,36 @@ function renderPersonFiche() {
 
   const progressData = computePersonFicheProgress(p);
   const relatedDocsCount = typeof collectPersonRelatedDocKeys === 'function' ? collectPersonRelatedDocKeys(p).size : 0;
+  const linkedApps = Array.isArray(p.linkedAppearances) ? p.linkedAppearances : [];
+  const coh = (typeof evaluatePersonCardCoherence === 'function') ? evaluatePersonCardCoherence(p) : { isPure100: true, conflicts: [], docCount: 0 };
+  const totalDocsCount = relatedDocsCount + linkedApps.length;
+
+  const linkedAppsHtml = linkedApps.length > 0 ? `
+    <div class="fiche-widget-card">
+      <div class="fiche-widget-head">
+        <span class="fiche-widget-title">Apparaît aussi dans (${linkedApps.length})</span>
+        ${coh.isPure100
+          ? `<span class="fiche-coherence-pill is-pure" title="Tous les documents de cette fiche sont cohérents à 100 %">✓ 100 %</span>`
+          : `<span class="fiche-coherence-pill is-conflict" title="${esc(coh.conflicts.join(' · '))}">⚠ Conflit</span>`}
+      </div>
+      <div class="fiche-settings-group" style="margin:0;">
+        ${linkedApps.map(app => {
+          const targetId = app.subjectPersonId || p.id;
+          const targetKey = app.actKey || 'other';
+          const metaSub = [app.actLabel || 'Acte', app.subjectName || '', app.date || '', app.place || ''].filter(Boolean).join(' · ');
+          return `
+            <button type="button" onclick="openEnqueteFromFiche('${esc(targetId)}', '${esc(targetKey)}')" class="fiche-linked-app-row">
+              <div class="min-w-0 flex-1">
+                <div class="text-[13.5px] font-semibold truncate" style="color:var(--apple-label-1);">${esc(app.roleLabel || 'Mention')}</div>
+                <div class="text-[12px] truncate" style="color:var(--apple-label-2);">${esc(metaSub)}</div>
+              </div>
+              ${appleChevron}
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  ` : '';
 
   container.innerHTML = `
     <div class="fiche-v2-shell">
@@ -18409,6 +20905,8 @@ function renderPersonFiche() {
           </div>
         `).join('')}
       </div>
+
+      ${linkedAppsHtml}
 
       <div class="fiche-settings-group" data-fiche-target="sub:details">
         ${ctx.details.detailFields.map(f => `
@@ -18461,7 +20959,7 @@ function renderPersonFiche() {
           <button type="button" data-fiche-target="sources" onclick="openSourcesForPerson('${esc(p.id)}')" class="fiche-settings-row cursor-pointer">
             <span class="fiche-settings-row-title">Documents</span>
             <span class="fiche-settings-row-right">
-              <span class="fiche-settings-row-count">${relatedDocsCount}</span>
+              <span class="fiche-settings-row-count">${totalDocsCount}</span>
               ${appleChevron}
             </span>
           </button>
@@ -18508,6 +21006,7 @@ async function deletePersonFromFiche(personId) {
     if (other.fatherId === personId) other.fatherId = null;
     if (other.motherId === personId) other.motherId = null;
     if (Array.isArray(other.spouseIds)) other.spouseIds = other.spouseIds.filter(id => id !== personId);
+    if (Array.isArray(other.linkedAppearances)) other.linkedAppearances = other.linkedAppearances.filter(a => a && a.subjectPersonId !== personId);
   });
   if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
   if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
@@ -19568,6 +22067,13 @@ function saveEnqueteDraftsToStorage() {
 
 function getEnqueteDraftKey(personId, key) {
   return `${personId}::${key}`;
+}
+
+function getEnqueteDraft(personOrId, key) {
+  if (!personOrId || !key || typeof enqueteDrafts === 'undefined' || !enqueteDrafts) return null;
+  const pid = (typeof personOrId === 'object') ? personOrId.id : personOrId;
+  if (!pid) return null;
+  return enqueteDrafts[getEnqueteDraftKey(pid, key)] || null;
 }
 
 function hasEnqueteDraft(person, key) {
@@ -20805,6 +23311,7 @@ async function promoteEnqueteDraft(event, key) {
   officialEv.proof = 'DIRECT';
   officialEv.verificationLevel = 'VERIFIED';
   officialEv.promotedAt = new Date().toISOString();
+  officialEv.docId = draft.docId || officialEv.docId || `doc-${Date.now()}`;
   p.dataOrigin = 'VERIFIED';
   p.gpsVerified = true;
   if (typeof assignVerifiedPersonIdIfMissing === 'function') assignVerifiedPersonIdIfMissing(p);
@@ -20948,6 +23455,11 @@ async function promoteEnqueteDraft(event, key) {
   updateEnqueteDots(p);
   renderEnqueteExtractionSummary(p);
   showToast('Acte validé (GPS) et promu dans l’Arbre Officiel');
+
+  // Après validation GPS : proposer la vérification des personnes citées (Famille & Cercle FAN)
+  if (typeof openPostGpsCitedPeopleSheet === 'function') {
+    setTimeout(() => openPostGpsCitedPeopleSheet(p, key, officialEv), 260);
+  }
 }
 
 function ensureEnqueteEvent(person, key) {
@@ -22276,17 +24788,435 @@ function switchPhotoIndicationsPeriod(periodKey) {
 const ENQUETE_DATE_FIELDS = new Set([
   '__date', 'date', 'actDate', 'baptismDate', 'burialDate', 'deceasedBirthDate', 'subjectBirthDate',
   'transcriptionDate', 'probateDate', 'contractDate', 'notaryRegistryDate',
+  'bannsDate1', 'bannsDate2', 'bannsDate3',
   'groomBirthDate', 'brideBirthDate',
   'fatherBirthDate', 'fatherDeathDate', 'motherBirthDate', 'motherDeathDate',
   'brideFatherBirthDate', 'brideFatherDeathDate', 'brideMotherBirthDate', 'brideMotherDeathDate',
   'marginalMarriageDate', 'marginalPacsDate', 'marginalDivorceDate', 'marginalDeathDate'
 ]);
 
+const ENQUETE_AGE_FIELDS = new Set([
+  'subjectAge', 'ageAtDeath',
+  'fatherAge', 'motherAge',
+  'groomAge', 'brideAge',
+  'groomFatherAge', 'groomMotherAge', 'brideFatherAge', 'brideMotherAge',
+  'declarantAge', 'declarant2Age',
+  'godfatherAge', 'godmotherAge',
+  'witness1Age', 'witness2Age', 'witness3Age', 'witness4Age'
+]);
+
+const ENQUETE_STRICT_INT_FIELDS = new Set([
+  ...ENQUETE_AGE_FIELDS,
+  'actNumber', 'censusYear', 'censusHouseNumber', 'censusHouseholdNumber', 'militaryClass', 'communePostalCode'
+]);
+
+const ENQUETE_PROFESSION_FIELD_RE = /(?:Occupation|^occupation)$/;
+
+const ENQUETE_PROFESSIONS_CANON = [
+  'Laboureur', 'Cultivateur', 'Cultivatrice', 'Ménagère', 'Journalier', 'Journalière',
+  'Domestique', 'Servante', 'Valet de ferme', 'Fermier', 'Fermière', 'Métayer', 'Propriétaire',
+  'Tisserand', 'Tisserande', 'Fileuse', 'Couturière', "Tailleur d'habits", 'Brodeuse', 'Lingère', 'Blanchisseuse',
+  'Menuisier', 'Charpentier', 'Forgeron', 'Maréchal-ferrant', 'Sabotier', 'Cordonnier', 'Charron', 'Tonnelier',
+  'Maçon', 'Tailleur de pierre', 'Couvreur', 'Plâtrier', 'Serrurier', 'Peintre', 'Plombier',
+  'Meunier', 'Boulanger', 'Boulangère', 'Boucher', 'Charcutier', 'Épicier', 'Épicière',
+  'Aubergiste', 'Cabaretier', 'Débitant de boissons', 'Commerçant', 'Commerçante', 'Marchand', 'Marchande', 'Négociant',
+  'Marin', 'Marin-pêcheur', 'Pêcheur', 'Matelot', 'Capitaine au long cours', 'Douanier',
+  'Vigneron', 'Berger', 'Jardinier', 'Bûcheron', 'Charbonnier', 'Carrier', 'Mineur', 'Ouvrier', 'Ouvrière',
+  'Instituteur', 'Institutrice', 'Notaire', 'Médecin', 'Pharmacien', 'Sage-femme', 'Avocat', 'Huissier', 'Greffier',
+  'Maire', 'Curé', 'Recteur', 'Prêtre', 'Soldat', 'Militaire', 'Gendarme', 'Facteur', 'Employé', 'Employée',
+  'Rentier', 'Rentière', 'Sans profession'
+];
+
+function _normProfKey(s) {
+  return String(s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().trim()
+    .replace(/\s+/g, ' ');
+}
+
+function getEnqueteProfessionDictionary() {
+  const map = new Map();
+  const add = (raw) => {
+    const clean = String(raw || '').trim();
+    if (!clean || clean.length < 2) return;
+    const k = _normProfKey(clean);
+    if (!map.has(k)) map.set(k, clean);
+  };
+  ENQUETE_PROFESSIONS_CANON.forEach(add);
+  if (typeof db !== 'undefined' && Array.isArray(db.people)) {
+    db.people.forEach(p => {
+      if (p && p.occupation) add(p.occupation);
+      if (p && Array.isArray(p.events)) {
+        p.events.forEach(ev => {
+          const ex = ev && ev.extraction;
+          if (!ex) return;
+          Object.keys(ex).forEach(fk => {
+            if (ENQUETE_PROFESSION_FIELD_RE.test(fk) && ex[fk]) add(ex[fk]);
+          });
+        });
+      }
+    });
+  }
+  return Array.from(map.values());
+}
+
+function normalizeEnqueteAgeNumber(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  const m = s.match(/\d{1,3}/);
+  if (!m) return '';
+  const num = parseInt(m[0], 10);
+  if (!Number.isFinite(num) || num < 0 || num > 130) return '';
+  return String(num);
+}
+
+function normalizeEnqueteProfession(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s{2,}/g, ' ');
+  if (!s) return '';
+  const dict = getEnqueteProfessionDictionary();
+  const key = _normProfKey(s);
+  const keySing = key.endsWith('s') && key.length > 4 ? key.slice(0, -1) : (key.endsWith('x') && key.length > 4 ? key.slice(0, -1) : key);
+  // 1. Correspondance exacte ou singulier (ex. "menageres" -> "Ménagère", "laboureurs" -> "Laboureur")
+  for (let i = 0; i < dict.length; i++) {
+    const dk = _normProfKey(dict[i]);
+    if (dk === key || dk === keySing) return dict[i];
+  }
+  // 2. Tolérance faute de frappe d'1 lettre (distance de Levenshtein <= 1 sur mots >= 5 lettres)
+  if (keySing.length >= 5) {
+    const lev1 = (a, b) => {
+      if (Math.abs(a.length - b.length) > 1) return 2;
+      let i = 0, j = 0, diffs = 0;
+      while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) { i++; j++; }
+        else {
+          diffs++;
+          if (diffs > 1) return 2;
+          if (a.length > b.length) i++;
+          else if (b.length > a.length) j++;
+          else { i++; j++; }
+        }
+      }
+      if (i < a.length || j < b.length) diffs++;
+      return diffs;
+    };
+    for (let i = 0; i < dict.length; i++) {
+      if (lev1(keySing, _normProfKey(dict[i])) <= 1) return dict[i];
+    }
+  }
+  return s.charAt(0).toLocaleUpperCase('fr-FR') + s.slice(1);
+}
+
+function normalizeEnqueteEnumField(field, raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  const low = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  if (field === 'parentalConsent') {
+    if (/notari|authentique|procuration/.test(low)) return 'Consentement notarié';
+    if (/respectueux|sommation/.test(low)) return 'Acte respectueux';
+    if (/conseil|aieu|tuteur/.test(low)) return 'Conseil de famille / Aïeux';
+    if (/present|consent|assist/.test(low)) return 'Présents et consentants';
+    if (/deced|mort/.test(low)) return 'Parents décédés';
+    if (/majeur|dispens|sans consent/.test(low)) return 'Majeur (dispensé)';
+    return 'Présents et consentants';
+  }
+  if (field === 'hasMarriageContract') {
+    if (/aucun|sans contrat|pas ete fait|n.a pas|negati|non/.test(low)) return 'Aucun contrat';
+    if (/oui|notaire|contrat|passe|devant|etude/.test(low)) return 'Contrat notarié';
+    return '';
+  }
+  if (field === 'contractDowryRegime') {
+    if (/acquet/.test(low)) return 'Communauté réduite aux acquêts';
+    if (/separation/.test(low)) return 'Séparation de biens';
+    if (/dotal|\bdot\b/.test(low)) return 'Régime dotal';
+    if (/universel/.test(low)) return 'Communauté universelle';
+    if (/communaute|legale|sans contrat|aucun contrat|pas ete fait|negati/.test(low)) return 'Communauté légale';
+    return '';
+  }
+  if (field === 'officiantTitle') {
+    if (/adjoint/.test(low)) return "Adjoint au maire, officier de l'état civil";
+    if (/conseiller/.test(low)) return 'Conseiller municipal (délégué)';
+    if (/maire/.test(low) && /officier|etat civil/.test(low)) return "Maire, officier de l'état civil";
+    if (/maire/.test(low)) return "Maire, officier de l'état civil";
+    if (/cure|recteur|pretre|abbe/.test(low)) return 'Curé / Recteur';
+    if (/vicaire/.test(low)) return 'Vicaire';
+    if (/notaire/.test(low)) return 'Notaire';
+    if (/greffier/.test(low)) return 'Greffier';
+    if (/officier|etat civil/.test(low)) return "Officier de l'état civil";
+    return s;
+  }
+  if (field === 'physicalPresentation') {
+    if (/sans vie|mort[- ]ne/.test(low)) return 'Présenté sans vie';
+    if (/domicile|maison|transporte/.test(low)) return 'Constaté à domicile';
+    if (/present|reconnu|sexe|officier/.test(low)) return "Enfant présenté à l'officier";
+    return '';
+  }
+  if (field === 'dispensationInfo') {
+    if (/aucun|neant|sans/.test(low)) return '';
+    if (/2e|second|deuxieme/.test(low) && /consang/.test(low)) return 'Consanguinité (2e degré)';
+    if (/3e|troisieme/.test(low) && /consang/.test(low)) return 'Consanguinité (3e degré)';
+    if (/4e|quatrieme/.test(low) && /consang/.test(low)) return 'Consanguinité (4e degré)';
+    if (/affinit/.test(low)) return 'Affinité';
+    if (/temps clos|avent|careme/.test(low)) return 'Temps clos (Avent / Carême)';
+    if (/ban|publication/.test(low)) return 'Publication de bans';
+    return s;
+  }
+  if (field === 'filiationStatus') {
+    if (/legitime.*mariage|subsequent/.test(low)) return 'Légitimé par mariage subséquent';
+    if (/legitime/.test(low)) return 'Légitime';
+    if (/trouve|abandon/.test(low)) return 'Enfant trouvé / Abandonné';
+    if (/adopte/.test(low)) return 'Adopté';
+    if (/reconnu/.test(low) && /pere/.test(low) && /mere/.test(low)) return 'Naturel reconnu (les deux parents)';
+    if (/reconnu/.test(low) && /pere/.test(low)) return 'Naturel reconnu (père)';
+    if (/reconnu/.test(low) && /mere/.test(low)) return 'Naturel reconnu (mère)';
+    if (/naturel|illegitime/.test(low)) return 'Naturel (non reconnu)';
+    return s;
+  }
+  if (field === 'groomPriorStatus' || field === 'bridePriorStatus' || field === 'maritalStatusAtDeath') {
+    if (/celibataire|fille majeure|garcon/.test(low)) return 'Célibataire';
+    if (/veuf|veuve/.test(low)) return 'Veuf / Veuve';
+    if (/divorce/.test(low)) return 'Divorcé(e)';
+    if (/pacse/.test(low)) return 'Pacsé(e)';
+    if (/separe/.test(low)) return 'Séparé(e)';
+    if (/marie|epoux|epouse/.test(low)) return 'Marié(e)';
+    return s;
+  }
+  if (field === 'groomMajority') {
+    if (/emancipe/.test(low)) return 'Mineur émancipé';
+    if (/mineur/.test(low)) return 'Mineur';
+    if (/majeur/.test(low)) return 'Majeur';
+    return s;
+  }
+  if (field === 'brideMajority') {
+    if (/emancipe/.test(low)) return 'Mineure émancipée';
+    if (/mineur/.test(low)) return 'Mineure';
+    if (/majeur/.test(low)) return 'Majeure';
+    return s;
+  }
+  if (/^sig[A-Z]/.test(field)) {
+    if (/ne sait|illettr|sait pas/.test(low)) return 'Ne sait signer';
+    if (/ne peut|empeche|infirm/.test(low)) return 'Ne peut signer';
+    if (/marque|croix/.test(low)) return 'Marque / Croix';
+    if (/absent/.test(low)) return 'Absent(e)';
+    if (/illisible/.test(low)) return 'Illisible';
+    if (/oui|signe/.test(low)) return 'Oui (signé)';
+    return '';
+  }
+  return s;
+}
+
+function _upgradeAtomicExtractionFields(ext, actKey = '') {
+  if (!ext || typeof ext !== 'object') return ext;
+  // 1. Âges -> chiffres purs (zéro "ans")
+  ENQUETE_AGE_FIELDS.forEach(fk => {
+    if (ext[fk] != null && String(ext[fk]).trim()) {
+      const num = normalizeEnqueteAgeNumber(ext[fk]);
+      if (num) ext[fk] = num;
+    }
+  });
+  // 2. Professions -> normalisation singulier / orthographe canonique
+  Object.keys(ext).forEach(fk => {
+    if (ENQUETE_PROFESSION_FIELD_RE.test(fk) && ext[fk]) {
+      ext[fk] = normalizeEnqueteProfession(ext[fk]);
+    }
+  });
+  // 3. Dates des bans -> jusqu'à 3 dates atomiques (bannsDate1, bannsDate2, bannsDate3)
+  if (ext.bansDates && !ext.bannsDate1) {
+    const rawB = String(ext.bansDates || '');
+    const foundDates = rawB.match(/\b\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}\b/g) || [];
+    if (foundDates[0]) ext.bannsDate1 = normalizeEnqueteDateJJMMAAAA(foundDates[0]);
+    if (foundDates[1]) ext.bannsDate2 = normalizeEnqueteDateJJMMAAAA(foundDates[1]);
+    if (foundDates[2]) ext.bannsDate3 = normalizeEnqueteDateJJMMAAAA(foundDates[2]);
+    if (!foundDates.length) {
+      const parts = rawB.split(/\s*(?:et|,|;|\band\b|\|)\s*/i).map(s => normalizeEnqueteDateJJMMAAAA(s)).filter(Boolean);
+      if (parts[0]) ext.bannsDate1 = parts[0];
+      if (parts[1]) ext.bannsDate2 = parts[1];
+      if (parts[2]) ext.bannsDate3 = parts[2];
+    }
+  }
+  // 4. Contrat de mariage -> séparer Contrat (Oui/Aucun) + Régime (dropdown fermé)
+  if (ext.contractDowryRegime && !ext.hasMarriageContract) {
+    const rawC = String(ext.contractDowryRegime || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (/aucun|sans contrat|pas ete fait|n.a pas|negati/.test(rawC)) {
+      ext.hasMarriageContract = 'Aucun contrat';
+      ext.contractDowryRegime = 'Communauté légale';
+    } else if (ext.contractDate || ext.contractNotaryName || /notaire|contrat/.test(rawC)) {
+      ext.hasMarriageContract = 'Contrat notarié';
+    }
+  } else if ((ext.contractDate || ext.contractNotaryName) && !ext.hasMarriageContract) {
+    ext.hasMarriageContract = 'Contrat notarié';
+  }
+  // 5. Officier -> Nom + Prénoms + Fonction atomiques (avec cumul "Maire, officier de l'état civil")
+  if (ext.officiantName && !ext.officiantLastName && !ext.officiantFirstName) {
+    const rawOff = String(ext.officiantName || '').trim();
+    if (!ext.officiantTitle) {
+      ext.officiantTitle = normalizeEnqueteEnumField('officiantTitle', rawOff);
+    }
+    const namePart = rawOff.split(',')[0].replace(/\b(maire|adjoint|officier|cur[ée]|recteur|vicaire|notaire|de la commune.*|d'état civil.*|soussignant.*)\b.*$/i, '').trim();
+    if (namePart) {
+      const toks = namePart.split(/\s+/).filter(Boolean);
+      const upperToks = toks.filter(t => t.length >= 2 && t === t.toLocaleUpperCase('fr-FR') && /[A-ZÀ-Ÿ]/.test(t));
+      const mixedToks = toks.filter(t => !upperToks.includes(t));
+      if (upperToks.length && mixedToks.length) {
+        ext.officiantLastName = upperToks.join(' ').toLocaleUpperCase('fr-FR');
+        ext.officiantFirstName = formatEnqueteProperFirstName(mixedToks.join(' '));
+      } else if (toks.length >= 2) {
+        ext.officiantLastName = toks[0].toLocaleUpperCase('fr-FR');
+        ext.officiantFirstName = formatEnqueteProperFirstName(toks.slice(1).join(' '));
+      } else {
+        ext.officiantLastName = toks[0].toLocaleUpperCase('fr-FR');
+      }
+    }
+  }
+  // 6. Normalisation stricte de TOUS les champs dropdown (zéro phrase libre dans un select)
+  [
+    'parentalConsent', 'hasMarriageContract', 'contractDowryRegime', 'officiantTitle',
+    'physicalPresentation', 'dispensationInfo', 'filiationStatus',
+    'groomPriorStatus', 'bridePriorStatus', 'maritalStatusAtDeath',
+    'groomMajority', 'brideMajority'
+  ].forEach(fk => {
+    if (ext[fk]) ext[fk] = normalizeEnqueteEnumField(fk, ext[fk]);
+  });
+  Object.keys(ext).forEach(fk => {
+    if (/^sig[A-Z]/.test(fk) && ext[fk]) ext[fk] = normalizeEnqueteEnumField(fk, ext[fk]);
+  });
+  // 7. Signatures Mariage : migrer sigPrimary/sigSecondary vers sigGroom/sigBride
+  if (actKey === 'marriage') {
+    if (ext.sigPrimary && !ext.sigGroom) ext.sigGroom = ext.sigPrimary;
+    if (ext.sigSecondary && !ext.sigBride) ext.sigBride = ext.sigSecondary;
+  }
+  return ext;
+}
+
+// Autocomplete Apple HIG pour tous les champs Profession (corrige les fautes de frappe & pluriels)
+let _enqueteProfAcState = { menuEl: null, inputEl: null, field: '', items: [], activeIdx: 0 };
+
+function closeEnqueteProfessionAutocomplete() {
+  if (_enqueteProfAcState.menuEl) {
+    _enqueteProfAcState.menuEl.classList.remove('is-open');
+    setTimeout(() => {
+      if (_enqueteProfAcState.menuEl && !_enqueteProfAcState.menuEl.classList.contains('is-open')) {
+        _enqueteProfAcState.menuEl.remove();
+        _enqueteProfAcState.menuEl = null;
+      }
+    }, 160);
+  }
+  _enqueteProfAcState.inputEl = null;
+  _enqueteProfAcState.items = [];
+}
+
+function selectEnqueteProfessionSuggestion(idx) {
+  const val = _enqueteProfAcState.items[idx];
+  const el = _enqueteProfAcState.inputEl;
+  const field = _enqueteProfAcState.field;
+  if (!val || !el) { closeEnqueteProfessionAutocomplete(); return; }
+  el.value = val;
+  if (typeof updateBatchVerifyField === 'function') updateBatchVerifyField(field, val, true);
+  closeEnqueteProfessionAutocomplete();
+}
+window.selectEnqueteProfessionSuggestion = selectEnqueteProfessionSuggestion;
+
+function handleEnqueteProfessionAutocompleteInput(inputEl, field, showAllOnFocus = false) {
+  if (!inputEl) return;
+  const raw = String(inputEl.value || '').trim();
+  const dict = getEnqueteProfessionDictionary();
+  const q = showAllOnFocus && dict.some(p => _normProfKey(p) === _normProfKey(raw)) ? '' : _normProfKey(raw);
+  const qSing = q.endsWith('s') && q.length > 3 ? q.slice(0, -1) : q;
+
+  let scored = [];
+  dict.forEach(p => {
+    const pk = _normProfKey(p);
+    if (!q) {
+      scored.push({ p, score: _normProfKey(p) === _normProfKey(raw) ? 120 : 1 });
+    } else if (pk === q || pk === qSing) {
+      scored.push({ p, score: 100 });
+    } else if (pk.startsWith(q) || pk.startsWith(qSing)) {
+      scored.push({ p, score: 85 });
+    } else if (pk.includes(q) || pk.includes(qSing)) {
+      scored.push({ p, score: 60 });
+    } else if (qSing.length >= 4) {
+      let i = 0, j = 0, d = 0;
+      const a = qSing, b = pk.slice(0, Math.min(pk.length, a.length + 1));
+      if (Math.abs(a.length - b.length) <= 1) {
+        while (i < a.length && j < b.length) {
+          if (a[i] === b[j]) { i++; j++; }
+          else { d++; if (d > 1) break; if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; } }
+        }
+        if (d <= 1) scored.push({ p, score: 50 });
+      }
+    }
+  });
+  scored.sort((a, b) => b.score - a.score || a.p.localeCompare(b.p, 'fr'));
+  const matches = scored.slice(0, showAllOnFocus && !q ? 14 : 8).map(x => x.p);
+  if (!matches.length) {
+    closeEnqueteProfessionAutocomplete();
+    return;
+  }
+
+  let menu = _enqueteProfAcState.menuEl;
+  if (!menu || !document.body.contains(menu)) {
+    menu = document.createElement('div');
+    menu.className = 'enquete-place-ac-menu enquete-prof-ac-menu';
+    menu.setAttribute('role', 'listbox');
+    document.body.appendChild(menu);
+    _enqueteProfAcState.menuEl = menu;
+  }
+  _enqueteProfAcState.inputEl = inputEl;
+  _enqueteProfAcState.field = field;
+  _enqueteProfAcState.items = matches;
+  _enqueteProfAcState.activeIdx = 0;
+
+  const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+  menu.innerHTML = matches.map((m, idx) => `
+    <button type="button" role="option" aria-selected="${idx === 0 ? 'true' : 'false'}"
+            onmousedown="event.preventDefault(); selectEnqueteProfessionSuggestion(${idx})"
+            class="enquete-place-ac-item ${idx === 0 ? 'is-active' : ''}">
+      <span class="enquete-place-ac-main">${esc(m)}</span>
+    </button>
+  `).join('');
+
+  const r = inputEl.getBoundingClientRect();
+  const mw = Math.max(190, Math.min(280, r.width + 24));
+  const left = Math.max(10, Math.min(window.innerWidth - mw - 10, r.right - mw));
+  menu.style.width = `${mw}px`;
+  menu.style.left = `${left}px`;
+  menu.style.top = `${Math.min(window.innerHeight - 190, r.bottom + 6)}px`;
+  requestAnimationFrame(() => menu.classList.add('is-open'));
+}
+window.handleEnqueteProfessionAutocompleteInput = handleEnqueteProfessionAutocompleteInput;
+
+function handleEnqueteProfessionAutocompleteKeydown(e, inputEl, field) {
+  if (!_enqueteProfAcState.menuEl || _enqueteProfAcState.inputEl !== inputEl || !_enqueteProfAcState.items.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _enqueteProfAcState.activeIdx = (_enqueteProfAcState.activeIdx + 1) % _enqueteProfAcState.items.length;
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    _enqueteProfAcState.activeIdx = (_enqueteProfAcState.activeIdx - 1 + _enqueteProfAcState.items.length) % _enqueteProfAcState.items.length;
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    selectEnqueteProfessionSuggestion(_enqueteProfAcState.activeIdx);
+    return;
+  } else if (e.key === 'Escape') {
+    closeEnqueteProfessionAutocomplete();
+    return;
+  } else {
+    return;
+  }
+  _enqueteProfAcState.menuEl.querySelectorAll('.enquete-place-ac-item').forEach((btn, i) => {
+    btn.classList.toggle('is-active', i === _enqueteProfAcState.activeIdx);
+    btn.setAttribute('aria-selected', i === _enqueteProfAcState.activeIdx ? 'true' : 'false');
+  });
+}
+window.handleEnqueteProfessionAutocompleteKeydown = handleEnqueteProfessionAutocompleteKeydown;
+
 const ENQUETE_LASTNAME_FIELDS = new Set([
   'subjectLastName', 'groomLastName', 'brideLastName',
-  'fatherLastName', 'motherLastName', 'brideFatherLastName', 'brideMotherLastName',
+  'fatherLastName', 'motherLastName', 'groomFatherLastName', 'groomMotherLastName',
+  'brideFatherLastName', 'brideMotherLastName',
   'declarantLastName', 'declarant2LastName',
   'godfatherLastName', 'godmotherLastName',
+  'officiantLastName',
   'witness1Name', 'witness2Name', 'witness3Name', 'witness4Name'
 ]);
 
@@ -22295,8 +25225,7 @@ const ENQUETE_FIRSTNAME_FIELDS = new Set([
   'fatherFirstName', 'motherFirstName', 'brideFatherFirstName', 'brideMotherFirstName',
   'declarantFirstName', 'declarant2FirstName',
   'godfatherFirstName', 'godmotherFirstName',
-  'witness1FirstName', 'witness2FirstName', 'witness3FirstName', 'witness4FirstName',
-  'officiantName', 'contractNotaryName', 'notaryName', 'householdHeadName',
+  'officiantFirstName', 'officiantName', 'contractNotaryName', 'notaryName', 'householdHeadName',
   'groomPriorSpouse', 'bridePriorSpouse', 'deceasedSpouseName',
   'marginalMarriageSpouse', 'marginalPacsPartner'
 ]);
@@ -22424,13 +25353,26 @@ function normalizeEnqueteDateJJMMAAAA(raw) {
   return s;
 }
 
+const ENQUETE_NO_CAP_FIELDS = new Set([
+  'cote', 'folioOrView', 'transcription', 'gpsVerdict',
+  'communePostalCode', 'communeInseeCode', 'fatherAliveChoice', 'motherAliveChoice',
+  'groomFatherAliveChoice', 'groomMotherAliveChoice', 'brideFatherAliveChoice', 'brideMotherAliveChoice'
+]);
+
 function normalizeEnqueteFieldValue(field, val) {
   const s = String(val === undefined || val === null ? '' : val).trim();
   if (!s) return '';
   if (ENQUETE_DATE_FIELDS.has(field)) return normalizeEnqueteDateJJMMAAAA(s);
   if (field === 'eventTime' && typeof formatEnqueteTimeToHHMM === 'function') return formatEnqueteTimeToHHMM(s);
+  if (ENQUETE_AGE_FIELDS.has(field)) return normalizeEnqueteAgeNumber(s);
+  if (ENQUETE_STRICT_INT_FIELDS.has(field)) return s.replace(/[^\d]/g, '');
+  if (ENQUETE_PROFESSION_FIELD_RE.test(field)) return normalizeEnqueteProfession(s);
   if (ENQUETE_LASTNAME_FIELDS.has(field)) return s.toLocaleUpperCase('fr-FR');
   if (ENQUETE_FIRSTNAME_FIELDS.has(field)) return formatEnqueteProperFirstName(s);
+  if (typeof normalizeEnqueteEnumField === 'function') {
+    const enumMapped = normalizeEnqueteEnumField(field, s);
+    if (enumMapped !== s) return enumMapped;
+  }
   if (field === 'subjectGender') {
     const low = s.toLowerCase();
     if (low === 'm' || low === 'h' || low.startsWith('masc') || low === 'homme' || low === 'garçon' || low === 'garcon') return 'Masculin';
@@ -22444,6 +25386,10 @@ function normalizeEnqueteFieldValue(field, val) {
   if (ENQUETE_INSEE_CODE_FIELDS.has(field)) {
     const code = s.replace(/\s+/g, '').toUpperCase();
     return /^(?:\d{5}|2[AB]\d{3})$/.test(code) ? code : '';
+  }
+  // Tout début de texte / valeur (ex. "requis du contractant" -> "Requis du contractant") commence par une majuscule
+  if (!ENQUETE_NO_CAP_FIELDS.has(field)) {
+    return s.charAt(0).toLocaleUpperCase('fr-FR') + s.slice(1);
   }
   return s;
 }
@@ -22476,6 +25422,28 @@ function formatPhotoFieldOnBlur(actKey, field, inputEl) {
   if (formatted !== raw) {
     inputEl.value = formatted;
     updatePhotoIndicationsField(actKey, field, formatted);
+  }
+  if (field === '__place' || field === 'exactAddress' || field === 'communeInseeCode' || field === 'communePostalCode') {
+    const p = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people.find(x => x.id === selectedSearchPersonId) : null;
+    const draft = p && typeof ensureEnqueteDraft === 'function' ? ensureEnqueteDraft(p, actKey) : null;
+    if (draft && draft.extraction && typeof autoEnrichExtractionPlace === 'function') {
+      if (field === '__place') draft.extraction.place = inputEl.value.trim();
+      else if (!draft.extraction.place && draft.place) draft.extraction.place = draft.place;
+      const sig = `${draft.extraction.place || ''}|${draft.extraction.exactAddress || ''}|${draft.extraction.communeInseeCode || ''}|${draft.extraction.communePostalCode || ''}`;
+      const changedPlace = field === '__place' && !!draft.extraction._lastGeoSig && draft.extraction._lastGeoSig !== sig;
+      autoEnrichExtractionPlace(draft.extraction, { force: changedPlace }).then(changed => {
+        if (!changed) return;
+        saveEnqueteDraftsToStorage();
+        ['communeModern', 'communePostalCode', 'communeInseeCode', 'communeArrondissement'].forEach(f => {
+          const val = String(draft.extraction[f] || '').trim();
+          if (!val) return;
+          const inp = document.querySelector(`#search-person-photo-indications-page input[data-enquete-field="${f}"]`);
+          if (inp && document.activeElement !== inp && (changedPlace || !inp.value.trim())) {
+            inp.value = val;
+          }
+        });
+      }).catch(() => {});
+    }
   }
 }
 
@@ -23046,9 +26014,11 @@ function _formatBanFeatureToStandardAddress(feat, actYear = null) {
       city,
       postcode,
       inseeCode,
+      department,
+      region,
       district: props.district || ''
     },
-    historical: hist ? { ...hist, city, postcode, inseeCode, district: props.district || '' } : null
+    historical: hist ? { ...hist, city, postcode, inseeCode, department, region, district: props.district || '' } : null
   };
 }
 
@@ -23081,9 +26051,11 @@ function _formatGeoCommuneToPair(c, actYear = null) {
       city: c.nom,
       postcode,
       inseeCode,
+      department,
+      region,
       district: ''
     },
-    historical: hist ? { ...hist, city: c.nom, postcode, inseeCode, district: '' } : null
+    historical: hist ? { ...hist, city: c.nom, postcode, inseeCode, department, region, district: '' } : null
   };
 }
 
@@ -23188,6 +26160,609 @@ async function fetchStandardAddressSuggestions(rawQuery, limit = 6, actYear = nu
   return [...histResults.slice(0, 4), ...modernResults.slice(0, limit)];
 }
 
+// =========================================================================
+// MOTEUR D'ENRICHISSEMENT & GÉOCODAGE GÉOGRAPHIQUE AUTOMATIQUE (OFFICIEL FR)
+// Communes actuelles/déléguées (geo.api.gouv.fr) + Hameaux/Lieux-dits (BAN)
+// Zéro hallucination · Respect absolu de la graphie d'origine dans ext.place
+// =========================================================================
+const EMPREINTE_GEO_CACHE_KEY = 'empreinte_geo_resolve_cache_v1';
+const _geoAutoResolveRamCache = new Map();
+const _geoAutoResolveInFlight = new Map();
+const _geoAutoResolveDiskCache = (() => {
+  try {
+    const raw = localStorage.getItem(EMPREINTE_GEO_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return (parsed && typeof parsed === 'object') ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+})();
+
+function _persistGeoAutoResolveCache() {
+  try {
+    const keys = Object.keys(_geoAutoResolveDiskCache);
+    if (keys.length > 1500) {
+      keys.sort((a, b) => ((_geoAutoResolveDiskCache[a] && _geoAutoResolveDiskCache[a].ts) || 0) - ((_geoAutoResolveDiskCache[b] && _geoAutoResolveDiskCache[b].ts) || 0));
+      keys.slice(0, keys.length - 1200).forEach(k => delete _geoAutoResolveDiskCache[k]);
+    }
+    localStorage.setItem(EMPREINTE_GEO_CACHE_KEY, JSON.stringify(_geoAutoResolveDiskCache));
+  } catch (_) {}
+}
+
+function _geoNorm(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’\-–—]/g, ' ')
+    .replace(/\bst\b/g, 'saint')
+    .replace(/\bste\b/g, 'sainte')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Table officielle des 101 départements français + anciens noms historiques
+const FR_ALL_DEPT_TO_CODES = {
+  'ain': ['01'], 'aisne': ['02'], 'allier': ['03'], 'alpes de haute provence': ['04'],
+  'basses alpes': ['04'], 'hautes alpes': ['05'], 'alpes maritimes': ['06'], 'ardeche': ['07'],
+  'ardennes': ['08'], 'ariege': ['09'], 'aube': ['10'], 'aude': ['11'], 'aveyron': ['12'],
+  'bouches du rhone': ['13'], 'calvados': ['14'], 'cantal': ['15'], 'charente': ['16'],
+  'charente maritime': ['17'], 'charente inferieure': ['17'], 'cher': ['18'], 'correze': ['19'],
+  'corse du sud': ['2A'], 'haute corse': ['2B'], 'corse': ['2A', '2B'],
+  'cote d or': ['21'], 'cotes d armor': ['22'], 'cotes du nord': ['22'], 'creuse': ['23'],
+  'dordogne': ['24'], 'doubs': ['25'], 'drome': ['26'], 'eure': ['27'], 'eure et loir': ['28'],
+  'finistere': ['29'], 'gard': ['30'], 'haute garonne': ['31'], 'gers': ['32'], 'gironde': ['33'],
+  'bec d ambes': ['33'], 'herault': ['34'], 'ille et vilaine': ['35'], 'indre': ['36'],
+  'indre et loire': ['37'], 'isere': ['38'], 'jura': ['39'], 'landes': ['40'],
+  'loir et cher': ['41'], 'loire': ['42'], 'haute loire': ['43'], 'loire atlantique': ['44'],
+  'loire inferieure': ['44'], 'loiret': ['45'], 'lot': ['46'], 'lot et garonne': ['47'],
+  'lozere': ['48'], 'maine et loire': ['49'], 'manche': ['50'], 'marne': ['51'],
+  'haute marne': ['52'], 'mayenne': ['53'], 'meurthe et moselle': ['54'], 'meurthe': ['54'],
+  'meuse': ['55'], 'morbihan': ['56'], 'moselle': ['57'], 'nievre': ['58'], 'nord': ['59'],
+  'oise': ['60'], 'orne': ['61'], 'pas de calais': ['62'], 'puy de dome': ['63'],
+  'pyrenees atlantiques': ['64'], 'basses pyrenees': ['64'], 'hautes pyrenees': ['65'],
+  'pyrenees orientales': ['66'], 'bas rhin': ['67'], 'haut rhin': ['68'], 'rhone': ['69'],
+  'rhone et loire': ['69', '42'], 'haute saone': ['70'], 'saone et loire': ['71'], 'sarthe': ['72'],
+  'savoie': ['73'], 'haute savoie': ['74'], 'paris': ['75'], 'seine maritime': ['76'],
+  'seine inferieure': ['76'], 'seine et marne': ['77'], 'yvelines': ['78'],
+  'seine et oise': ['78', '91', '95'], 'seine': ['75', '92', '93', '94'],
+  'deux sevres': ['79'], 'somme': ['80'], 'tarn': ['81'], 'tarn et garonne': ['82'],
+  'var': ['83'], 'vaucluse': ['84'], 'vendee': ['85'], 'vienne': ['86'], 'haute vienne': ['87'],
+  'vosges': ['88'], 'yonne': ['89'], 'territoire de belfort': ['90'], 'essonne': ['91'],
+  'hauts de seine': ['92'], 'seine saint denis': ['93'], 'val de marne': ['94'],
+  'val d oise': ['95'], 'guadeloupe': ['971'], 'martinique': ['972'], 'guyane': ['973'],
+  'la reunion': ['974'], 'reunion': ['974'], 'mayotte': ['976']
+};
+
+// Départements courts/ambigus qui ne doivent matcher dans une transcription libre qu'avec un contexte explicite
+const _FR_AMBIGUOUS_SHORT_DEPTS = new Set([
+  'ain', 'aube', 'aude', 'cher', 'eure', 'gard', 'gers', 'indre', 'jura', 'landes',
+  'loire', 'lot', 'manche', 'marne', 'meuse', 'nord', 'oise', 'orne', 'paris',
+  'rhone', 'seine', 'somme', 'tarn', 'var', 'vienne'
+]);
+
+const _FR_DEPT_ENTRIES_SORTED = Object.keys(FR_ALL_DEPT_TO_CODES)
+  .sort((a, b) => b.length - a.length)
+  .map(k => ({ name: k, codes: FR_ALL_DEPT_TO_CODES[k], ambiguous: _FR_AMBIGUOUS_SHORT_DEPTS.has(k) }));
+
+function _extractDeptCodeFromInseeOrCp(rawCode) {
+  const s = String(rawCode || '').trim().toUpperCase();
+  if (/^97[1-6]\d{2}$/.test(s)) return [s.slice(0, 3)];
+  if (/^2[AB]\d{3}$/.test(s)) return [s.slice(0, 2)];
+  if (/^20\d{3}$/.test(s)) return ['2A', '2B'];
+  if (/^(0[1-9]|[1-8]\d|9[0-5])\d{3}$/.test(s)) return [s.slice(0, 2)];
+  if (/^(0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])$/.test(s)) return [s];
+  return [];
+}
+
+function _detectFrDeptHintsFromExt(ext) {
+  const hints = [];
+  const addCodes = (codes) => {
+    (codes || []).forEach(c => {
+      if (c && !hints.includes(c)) hints.push(c);
+    });
+  };
+  if (!ext || typeof ext !== 'object') return hints;
+
+  // 1. Code INSEE & Code Postal explicites
+  addCodes(_extractDeptCodeFromInseeOrCp(ext.communeInseeCode));
+  addCodes(_extractDeptCodeFromInseeOrCp(ext.communePostalCode));
+
+  // 2. Champ Département / Arrondissement explicite (ex: "77", "22", "Côtes-du-Nord", "Côtes-d'Armor")
+  const rawArr = String(ext.communeArrondissement || '').trim();
+  if (rawArr) {
+    addCodes(_extractDeptCodeFromInseeOrCp(rawArr));
+    const arrNorm = _geoNorm(rawArr);
+    for (const ent of _FR_DEPT_ENTRIES_SORTED) {
+      if (arrNorm === ent.name || arrNorm.includes(ent.name)) {
+        addCodes(ent.codes);
+        break;
+      }
+    }
+  }
+
+  // 3. Indices dans ext.place (ex: "Brehan (56024)", "Plufur (22)", "Plufur, Côtes-du-Nord")
+  const rawPlace = String(ext.place || '').trim();
+  if (rawPlace) {
+    const parenCode = rawPlace.match(/\(\s*(0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6]|[0-9]{5}|2[AB][0-9]{3})\s*\)/i);
+    if (parenCode) addCodes(_extractDeptCodeFromInseeOrCp(parenCode[1]));
+    const placeParts = rawPlace.split(',').slice(1).map(_geoNorm).filter(Boolean);
+    placeParts.forEach(part => {
+      addCodes(_extractDeptCodeFromInseeOrCp(part));
+      for (const ent of _FR_DEPT_ENTRIES_SORTED) {
+        if (part === ent.name || part.includes(ent.name)) {
+          addCodes(ent.codes);
+          break;
+        }
+      }
+    });
+  }
+
+  // 4. Contexte archivistique (transcription, gpsVerdict, cote) si aucun département explicite trouvé
+  if (hints.length === 0) {
+    const ctxText = _geoNorm([ext.gpsVerdict, ext.transcription, ext.cote].filter(Boolean).join(' '));
+    if (ctxText) {
+      for (const ent of _FR_DEPT_ENTRIES_SORTED) {
+        if (ent.ambiguous) {
+          const explicitRe = new RegExp(`(?:departement|archives(?:\\s+departementales)?)\\s+(?:de\\s+la\\s+|de\\s+l\\s+|des\\s+|du\\s+|de\\s+|d\\s+)?${ent.name}\\b`);
+          if (explicitRe.test(ctxText)) {
+            addCodes(ent.codes);
+            break;
+          }
+        } else {
+          const wordRe = new RegExp(`\\b${ent.name}\\b`);
+          if (wordRe.test(ctxText)) {
+            addCodes(ent.codes);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return hints;
+}
+
+function _parseRawPlaceForGeoResolve(rawPlace) {
+  const s = String(rawPlace || '').trim();
+  if (!s) return { cleanName: '', parentCandidate: '', inlineInsee: '', inlineCp: '' };
+  let inlineInsee = '';
+  let inlineCp = '';
+  const paren5 = s.match(/\(\s*((?:0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])\d{2,3})\s*\)/i);
+  if (paren5 && paren5[1].length === 5) {
+    inlineInsee = paren5[1].toUpperCase();
+  }
+  const stripped = s
+    .replace(/\(\s*(?:0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6]|[0-9]{5}|2[AB][0-9]{3})\s*\)/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const parts = stripped.split(',').map(p => p.trim()).filter(Boolean);
+  const first = (parts[0] || '').replace(/^(?:lieu[-\s]?dit|hameau(?:\s+de|\s+du|\s+des|\s+d')?|village(?:\s+de|\s+du|\s+des|\s+d')?)\s+/i, '').trim();
+  let parentCandidate = '';
+  if (parts.length >= 2) {
+    const p1Norm = _geoNorm(parts[1]);
+    const isDeptOrReg = !!FR_ALL_DEPT_TO_CODES[p1Norm] ||
+      (typeof ANALYSIS_FR_REGION_OR_COUNTRY !== 'undefined' && ANALYSIS_FR_REGION_OR_COUNTRY.has(p1Norm)) ||
+      /^\d{2,5}$/.test(p1Norm);
+    if (!isDeptOrReg && parts[1].length >= 2) {
+      parentCandidate = parts[1].replace(/\b\d{5}\b/g, '').trim();
+    }
+  }
+  const cpInStr = stripped.match(/\b((?:0[1-9]|[1-8]\d|9[0-5]|97[1-6])\d{2,3})\b/);
+  if (cpInStr && cpInStr[1].length === 5 && !inlineInsee) inlineCp = cpInStr[1];
+  return { cleanName: first.replace(/\b\d{5}\b/g, '').trim(), parentCandidate, inlineInsee, inlineCp };
+}
+
+function _geoTokenSimilarity(a, b) {
+  const na = _geoNorm(a);
+  const nb = _geoNorm(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  if (na.replace(/\s+/g, '') === nb.replace(/\s+/g, '')) return 0.98;
+  // Distance de Levenshtein normalisée pour tolérer accents/tirets/petites variantes archivistiques
+  const m = na.length, n = nb.length;
+  if (Math.abs(m - n) > Math.max(3, Math.floor(Math.max(m, n) * 0.35))) return 0;
+  const dp = Array.from({ length: m + 1 }, (_, i) => i);
+  for (let j = 1; j <= n; j++) {
+    let prev = dp[0];
+    dp[0] = j;
+    for (let i = 1; i <= m; i++) {
+      const tmp = dp[i];
+      const cost = na[i - 1] === nb[j - 1] ? 0 : 1;
+      dp[i] = Math.min(dp[i] + 1, dp[i - 1] + 1, prev + cost);
+      prev = tmp;
+    }
+  }
+  return Math.max(0, 1 - dp[m] / Math.max(m, n));
+}
+
+function _buildResolvedGeoRecordFromCommune(c, hamletName = '', overrideCoords = null) {
+  if (!c || !c.nom) return null;
+  const isFormer = c.type === 'commune-deleguee' || c.type === 'commune-associee';
+  const deptCode = c.codeDepartement || (c.departement && c.departement.code) || (c.code ? String(c.code).slice(0, 2) : '');
+  const department = (c.departement && c.departement.nom) ? c.departement.nom : '';
+  const region = (c.region && c.region.nom) ? c.region.nom : '';
+  const postcode = (Array.isArray(c.codesPostaux) && c.codesPostaux[0]) ? c.codesPostaux[0] : '';
+  const inseeCode = c.code || '';
+  const cleanHamlet = (hamletName && _geoNorm(hamletName) !== _geoNorm(c.nom)) ? String(hamletName).trim() : '';
+  const modernLabel = _formatStandardAddressParts({
+    street: cleanHamlet,
+    city: c.nom,
+    postcode,
+    department,
+    region,
+    country: 'France'
+  });
+  let lat = null, lon = null;
+  if (overrideCoords && Number.isFinite(overrideCoords.lat) && Number.isFinite(overrideCoords.lon)) {
+    lat = overrideCoords.lat;
+    lon = overrideCoords.lon;
+  } else if (c.centre && Array.isArray(c.centre.coordinates) && c.centre.coordinates.length >= 2) {
+    lon = Number(c.centre.coordinates[0]);
+    lat = Number(c.centre.coordinates[1]);
+  }
+  return {
+    city: c.nom,
+    hamletName: cleanHamlet,
+    modernLabel,
+    postcode,
+    inseeCode,
+    department,
+    deptCode,
+    region,
+    lat: Number.isFinite(lat) ? Math.round(lat * 1e6) / 1e6 : null,
+    lon: Number.isFinite(lon) ? Math.round(lon * 1e6) / 1e6 : null,
+    precision: cleanHamlet ? 'hamlet' : (isFormer ? 'former_commune' : 'commune'),
+    isFormerCommune: isFormer,
+    ts: Date.now()
+  };
+}
+
+function _injectResolvedGeoIntoAnalysisCache(rawPlace, modernLabel, lat, lon) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+  if (typeof analysisGeocodeCache === 'undefined' || typeof getAnalysisPlaceCacheKey !== 'function') return;
+  let changed = false;
+  [rawPlace, modernLabel].forEach(str => {
+    const s = String(str || '').trim();
+    if (!s) return;
+    const k = getAnalysisPlaceCacheKey(s);
+    if (k && (!Array.isArray(analysisGeocodeCache[k]) || analysisGeocodeCache[k].length < 2)) {
+      analysisGeocodeCache[k] = [lat, lon];
+      changed = true;
+    }
+  });
+  if (changed && typeof persistAnalysisGeocodeCache === 'function') {
+    persistAnalysisGeocodeCache();
+  }
+}
+
+async function resolveOfficialFrenchPlace(rawPlace, { exactAddress = '', inseeCode = '', postalCode = '', deptHints = [] } = {}) {
+  const parsed = _parseRawPlaceForGeoResolve(rawPlace);
+  const targetName = parsed.cleanName;
+  const effInsee = String(inseeCode || parsed.inlineInsee || '').trim().toUpperCase();
+  const effCp = String(postalCode || parsed.inlineCp || '').trim();
+  const hints = Array.isArray(deptHints) ? deptHints.filter(Boolean) : [];
+  if (!targetName && !effInsee) return null;
+
+  const cacheKey = [
+    _geoNorm(targetName),
+    _geoNorm(parsed.parentCandidate),
+    _geoNorm(exactAddress),
+    effInsee,
+    effCp,
+    hints.join(',')
+  ].join('|');
+
+  if (_geoAutoResolveRamCache.has(cacheKey)) return _geoAutoResolveRamCache.get(cacheKey);
+  if (_geoAutoResolveDiskCache[cacheKey]) {
+    const hit = _geoAutoResolveDiskCache[cacheKey];
+    _geoAutoResolveRamCache.set(cacheKey, hit);
+    return hit;
+  }
+  if (_geoAutoResolveInFlight.has(cacheKey)) return _geoAutoResolveInFlight.get(cacheKey);
+
+  const task = (async () => {
+    const fields = 'nom,code,codesPostaux,codeDepartement,departement,region,centre,type';
+    let resolved = null;
+
+    const queryCommune = async (nameStr, forcedDept = '') => {
+      if (!nameStr || nameStr.length < 2) return [];
+      const deptParam = forcedDept ? `&codeDepartement=${encodeURIComponent(forcedDept)}` : '';
+      const url = `https://geo.api.gouv.fr/communes?nom=${encodeURIComponent(nameStr)}&type=commune-actuelle,commune-deleguee,commune-associee,arrondissement-municipal&fields=${fields}&boost=population&limit=10${deptParam}`;
+      const r = await fetch(url).catch(() => null);
+      if (!r || !r.ok) return [];
+      const arr = await r.json().catch(() => []);
+      return Array.isArray(arr) ? arr : [];
+    };
+
+    const pickBestCommune = (list, expectedName) => {
+      if (!Array.isArray(list) || list.length === 0) return null;
+      const scored = list.map(c => {
+        const sim = _geoTokenSimilarity(c.nom, expectedName);
+        const cDept = String(c.codeDepartement || (c.departement && c.departement.code) || '').toUpperCase();
+        const deptMatch = hints.length > 0 && hints.includes(cDept);
+        const cpMatch = effCp && Array.isArray(c.codesPostaux) && c.codesPostaux.includes(effCp);
+        return { c, sim, cDept, deptMatch, cpMatch };
+      }).filter(x => x.sim >= 0.80 || x.cpMatch);
+      if (!scored.length) return null;
+
+      // Si un département ou CP est connu, filtrer strictement dessus
+      const constrained = (hints.length > 0 || effCp)
+        ? scored.filter(x => (effCp && x.cpMatch) || (hints.length > 0 && x.deptMatch))
+        : scored;
+      const pool = constrained.length > 0 ? constrained : (hints.length > 0 ? [] : scored);
+      if (!pool.length) return null;
+
+      pool.sort((a, b) => {
+        if (b.cpMatch !== a.cpMatch) return (b.cpMatch ? 1 : 0) - (a.cpMatch ? 1 : 0);
+        if (b.deptMatch !== a.deptMatch) return (b.deptMatch ? 1 : 0) - (a.deptMatch ? 1 : 0);
+        if (Math.abs(b.sim - a.sim) > 0.02) return b.sim - a.sim;
+        const aCur = a.c.type === 'commune-actuelle' ? 1 : 0;
+        const bCur = b.c.type === 'commune-actuelle' ? 1 : 0;
+        return bCur - aCur;
+      });
+
+      // Zéro hallucination : si plusieurs communes homonymes dans des départements différents sans indice de département, ne pas deviner !
+      if (hints.length === 0 && !effCp) {
+        const topSim = pool[0].sim;
+        const distinctDepts = new Set(pool.filter(x => x.sim >= topSim - 0.03).map(x => x.cDept).filter(Boolean));
+        if (distinctDepts.size > 1) return null;
+      }
+      return pool[0].c;
+    };
+
+    try {
+      // TIER 1A : Code INSEE exact (ex: 56024 pour Bréhan, 77153 pour Dammartin-en-Goële)
+      if (/^(?:0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])\d{2,3}$/.test(effInsee)) {
+        const r = await fetch(`https://geo.api.gouv.fr/communes/${encodeURIComponent(effInsee)}?fields=${fields}`).catch(() => null);
+        if (r && r.ok) {
+          const c = await r.json().catch(() => null);
+          if (c && c.nom) resolved = _buildResolvedGeoRecordFromCommune(c);
+        }
+      }
+
+      // TIER 1B : Recherche de commune officielle (actuelle / déléguée / associée)
+      if (!resolved && targetName) {
+        const singleDept = hints.length === 1 ? hints[0] : '';
+        let list = await queryCommune(targetName, singleDept);
+        if (!list.length && singleDept) list = await queryCommune(targetName, '');
+        const best = pickBestCommune(list, targetName);
+        if (best) {
+          resolved = _buildResolvedGeoRecordFromCommune(best);
+        } else if (parsed.parentCandidate) {
+          // Cas "Kergoz, Plufur" : le 2e segment est la commune, le 1er est le hameau
+          let pList = await queryCommune(parsed.parentCandidate, singleDept);
+          if (!pList.length && singleDept) pList = await queryCommune(parsed.parentCandidate, '');
+          const bestParent = pickBestCommune(pList, parsed.parentCandidate);
+          if (bestParent) {
+            resolved = _buildResolvedGeoRecordFromCommune(bestParent, targetName);
+          }
+        }
+      }
+
+      // TIER 2 : Petit village ancien / Hameau / Lieu-dit via BAN (api-adresse.data.gouv.fr)
+      if (!resolved && targetName) {
+        const banQ = [targetName, parsed.parentCandidate, hints.length === 1 ? hints[0] : ''].filter(Boolean).join(' ');
+        const fetchBan = async (withLocalityType) => {
+          const typeParam = withLocalityType ? '&type=locality' : '';
+          const url = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(banQ)}${typeParam}&limit=6`;
+          const r = await fetch(url).catch(() => null);
+          if (!r || !r.ok) return [];
+          const d = await r.json().catch(() => null);
+          return (d && Array.isArray(d.features)) ? d.features : [];
+        };
+        let feats = await fetchBan(true);
+        if (!feats.length) feats = await fetchBan(false);
+
+        const validFeats = feats.filter(f => {
+          const props = f && f.properties ? f.properties : null;
+          if (!props || (props.score || 0) < 0.56) return false;
+          const fDept = String(props.context || '').split(',')[0].trim().toUpperCase();
+          if (hints.length > 0 && fDept && !hints.includes(fDept)) return false;
+          if (effCp && props.postcode && props.postcode !== effCp) return false;
+          const simName = Math.max(
+            _geoTokenSimilarity(props.name || '', targetName),
+            _geoTokenSimilarity(props.city || '', targetName)
+          );
+          return simName >= 0.78;
+        });
+
+        if (validFeats.length > 0) {
+          const distinctDepts = new Set(validFeats.map(f => String((f.properties && f.properties.context) || '').split(',')[0].trim().toUpperCase()).filter(Boolean));
+          if (hints.length > 0 || effCp || distinctDepts.size <= 1) {
+            const top = validFeats[0];
+            const props = top.properties;
+            const ctxParts = String(props.context || '').split(',').map(s => s.trim()).filter(Boolean);
+            const deptCode = ctxParts[0] || '';
+            const department = ctxParts[1] || '';
+            const region = ctxParts[2] || '';
+            const city = props.city || props.municipality || props.name || '';
+            const hamlet = (props.type === 'locality' || props.type === 'street') && _geoNorm(props.name) !== _geoNorm(city) ? props.name : '';
+            const coords = (top.geometry && Array.isArray(top.geometry.coordinates) && top.geometry.coordinates.length >= 2)
+              ? { lon: Number(top.geometry.coordinates[0]), lat: Number(top.geometry.coordinates[1]) }
+              : null;
+            resolved = {
+              city,
+              hamletName: hamlet,
+              modernLabel: _formatStandardAddressParts({
+                street: hamlet,
+                city,
+                postcode: props.postcode || '',
+                department,
+                region,
+                country: 'France'
+              }),
+              postcode: props.postcode || '',
+              inseeCode: props.citycode || '',
+              department,
+              deptCode,
+              region,
+              lat: coords && Number.isFinite(coords.lat) ? Math.round(coords.lat * 1e6) / 1e6 : null,
+              lon: coords && Number.isFinite(coords.lon) ? Math.round(coords.lon * 1e6) / 1e6 : null,
+              precision: hamlet ? 'hamlet' : 'commune',
+              isFormerCommune: false,
+              ts: Date.now()
+            };
+          }
+        }
+      }
+
+      // TIER 3 : Géocodage fin du hameau / adresse exacte DANS la commune résolue
+      const subQuery = String(exactAddress || (resolved && resolved.hamletName) || '').trim();
+      if (resolved && resolved.inseeCode && subQuery && _geoNorm(subQuery) !== _geoNorm(resolved.city)) {
+        const subUrl = `https://api-adresse.data.gouv.fr/search/?q=${encodeURIComponent(subQuery)}&citycode=${encodeURIComponent(resolved.inseeCode)}&limit=3`;
+        const sr = await fetch(subUrl).catch(() => null);
+        if (sr && sr.ok) {
+          const sd = await sr.json().catch(() => null);
+          const sFeats = (sd && Array.isArray(sd.features)) ? sd.features : [];
+          const bestSub = sFeats.find(f => f && f.properties && f.properties.citycode === resolved.inseeCode && (f.properties.score || 0) >= 0.52 && f.geometry && Array.isArray(f.geometry.coordinates));
+          if (bestSub) {
+            const [sLon, sLat] = bestSub.geometry.coordinates;
+            if (Number.isFinite(sLat) && Number.isFinite(sLon)) {
+              resolved.lat = Math.round(sLat * 1e6) / 1e6;
+              resolved.lon = Math.round(sLon * 1e6) / 1e6;
+              resolved.precision = 'hamlet';
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Offline ou erreur réseau transitoire : ne met pas en cache disque
+      return null;
+    }
+
+    _geoAutoResolveRamCache.set(cacheKey, resolved);
+    if (resolved) {
+      _geoAutoResolveDiskCache[cacheKey] = resolved;
+      _persistGeoAutoResolveCache();
+    }
+    return resolved;
+  })();
+
+  _geoAutoResolveInFlight.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    _geoAutoResolveInFlight.delete(cacheKey);
+  }
+}
+
+async function autoEnrichExtractionPlace(ext, opts = {}) {
+  if (!ext || typeof ext !== 'object') return false;
+  const force = !!opts.force;
+  const rawPlace = String(ext.place || '').trim();
+  const rawExact = String(ext.exactAddress || '').trim();
+  const hasCorePlace = !!(rawPlace || ext.communeInseeCode);
+  if (!hasCorePlace && !rawExact) return false;
+
+  const alreadyComplete = !force &&
+    String(ext.communeModern || '').trim().length > 0 &&
+    String(ext.communePostalCode || '').trim().length >= 5 &&
+    String(ext.communeInseeCode || '').trim().length >= 5 &&
+    Number.isFinite(Number(ext.placeLat)) &&
+    Number.isFinite(Number(ext.placeLon));
+
+  if (alreadyComplete) {
+    _injectResolvedGeoIntoAnalysisCache(rawPlace, ext.communeModern, Number(ext.placeLat), Number(ext.placeLon));
+    return false;
+  }
+
+  const deptHints = _detectFrDeptHintsFromExt(ext);
+  const resolved = await resolveOfficialFrenchPlace(rawPlace || rawExact, {
+    exactAddress: rawPlace ? rawExact : '',
+    inseeCode: force ? '' : (ext.communeInseeCode || ''),
+    postalCode: force ? '' : (ext.communePostalCode || ''),
+    deptHints
+  });
+
+  // Préchauffage silencieux des lieux secondaires dotés d'un code INSEE (ex: "Brehan (56024)") pour la Carte / Analyse
+  ['deceasedBirthPlace', 'subjectBirthPlace'].forEach(secKey => {
+    const secVal = String(ext[secKey] || '').trim();
+    if (secVal && /\(\s*(?:0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])\d{2,3}\s*\)/.test(secVal)) {
+      resolveOfficialFrenchPlace(secVal).then(secRes => {
+        if (secRes && Number.isFinite(secRes.lat) && Number.isFinite(secRes.lon)) {
+          _injectResolvedGeoIntoAnalysisCache(secVal, secRes.modernLabel, secRes.lat, secRes.lon);
+        }
+      }).catch(() => {});
+    }
+  });
+
+  if (!resolved) return false;
+
+  let changed = false;
+  if (resolved.modernLabel && (force || !String(ext.communeModern || '').trim())) {
+    ext.communeModern = resolved.modernLabel;
+    changed = true;
+  }
+  if (resolved.postcode && (force || !String(ext.communePostalCode || '').trim())) {
+    ext.communePostalCode = resolved.postcode;
+    changed = true;
+  }
+  if (resolved.inseeCode && (force || !String(ext.communeInseeCode || '').trim())) {
+    ext.communeInseeCode = resolved.inseeCode;
+    changed = true;
+  }
+  const curArr = String(ext.communeArrondissement || '').trim();
+  const isBareDeptCode = /^(?:0[1-9]|[1-8]\d|9[0-5]|2[AB]|97[1-6])$/i.test(curArr);
+  if (resolved.department && (force || !curArr || isBareDeptCode)) {
+    // Préserve toujours un nom de département historique déjà saisi (ex: "Côtes-du-Nord"), mais complète si vide ou code nu ("77")
+    ext.communeArrondissement = resolved.department;
+    changed = true;
+  }
+  if (Number.isFinite(resolved.lat) && Number.isFinite(resolved.lon)) {
+    if (ext.placeLat !== resolved.lat || ext.placeLon !== resolved.lon) {
+      ext.placeLat = resolved.lat;
+      ext.placeLon = resolved.lon;
+      ext.placeGeoPrecision = resolved.precision || 'commune';
+      changed = true;
+    }
+    _injectResolvedGeoIntoAnalysisCache(rawPlace, resolved.modernLabel, resolved.lat, resolved.lon);
+  }
+  ext._lastGeoSig = `${ext.place || ''}|${ext.exactAddress || ''}|${ext.communeInseeCode || ''}|${ext.communePostalCode || ''}`;
+  return changed;
+}
+window.autoEnrichExtractionPlace = autoEnrichExtractionPlace;
+
+function _syncBatchVerifyGeoInputsInPlace(ext) {
+  if (!ext || !batchImportState || !batchImportState.verifyMode) return;
+  const bodyEl = document.getElementById('batch-verify-body');
+  if (!bodyEl) return;
+  const geoFields = ['communeModern', 'communePostalCode', 'communeInseeCode', 'communeArrondissement'];
+  let updatedAny = false;
+  geoFields.forEach(f => {
+    const val = String(ext[f] || '').trim();
+    if (!val) return;
+    const inp = bodyEl.querySelector(`input[data-batch-field="${f}"]`);
+    if (inp && document.activeElement !== inp) {
+      if (inp.value !== val) {
+        inp.value = val;
+        updatedAny = true;
+      }
+      const slot = inp.closest('.batch-verify-field-slot');
+      if (slot && slot.classList.contains('is-empty-hidden')) {
+        slot.classList.remove('is-empty-hidden');
+        slot.classList.add('is-filled');
+      }
+      const grp = inp.closest('.batch-verify-group-wrap');
+      if (grp && grp.classList.contains('is-empty-hidden')) {
+        grp.classList.remove('is-empty-hidden');
+        grp.classList.add('is-filled');
+      }
+    }
+  });
+  return updatedAny;
+}
+
+async function autoEnrichBatchItemPlace(itemIdx, force = false) {
+  const it = (batchImportState && Array.isArray(batchImportState.items)) ? batchImportState.items[itemIdx] : null;
+  if (!it || !it.ext) return false;
+  const changed = await autoEnrichExtractionPlace(it.ext, { force });
+  if (changed && batchImportState.verifyMode && batchImportState.verifyItemIdx === itemIdx) {
+    _syncBatchVerifyGeoInputsInPlace(it.ext);
+  }
+  return changed;
+}
+
 function closeEnquetePlaceAutocomplete() {
   if (_enquetePlaceAcState.timer) {
     clearTimeout(_enquetePlaceAcState.timer);
@@ -23268,7 +26843,7 @@ function _syncRelatedPlaceCodesOnSelect(actKey, field, chosen) {
     };
     if (chosen.postcode) setFieldAndDom('communePostalCode', chosen.postcode);
     if (chosen.inseeCode) setFieldAndDom('communeInseeCode', chosen.inseeCode);
-    if (chosen.district) setFieldAndDom('communeArrondissement', chosen.district);
+    if (chosen.district || chosen.department) setFieldAndDom('communeArrondissement', chosen.district || chosen.department);
     if (field === '__place' && chosen.group === 'modern' && chosen.city) {
       setFieldAndDom('communeModern', chosen.label);
     }
@@ -23288,11 +26863,11 @@ function selectEnquetePlaceSuggestion(idx) {
     if (st.field === 'place' || st.field === 'exactAddress' || st.field === 'communeModern') {
       if (chosen.postcode) updateBatchVerifyField('communePostalCode', chosen.postcode, true);
       if (chosen.inseeCode) updateBatchVerifyField('communeInseeCode', chosen.inseeCode, true);
-      if (chosen.district) updateBatchVerifyField('communeArrondissement', chosen.district, true);
+      if (chosen.district || chosen.department) updateBatchVerifyField('communeArrondissement', chosen.district || chosen.department, true);
       if (st.field === 'place' && chosen.group === 'modern' && chosen.city) {
         updateBatchVerifyField('communeModern', chosen.label, true);
       }
-      renderBatchVerifyPage();
+      renderBatchVerifyPage(false);
     }
     closeEnquetePlaceAutocomplete();
     return;
@@ -23703,33 +27278,36 @@ ${commonPlaceSchema},
     "groomLastName": "NOM DE L'ÉPOUX EN MAJUSCULES (graphie exacte)",
     "groomFirstName": "Prénoms de l'époux (Première Lettre En Majuscule)",
     "groomBirthDate": "Date de naissance de l'époux UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
-    "groomAge": "Âge déclaré de l'époux (ex: 27 ans)",
-    "groomMajority": "Majeur ou Mineur ou \"\"",
+    "groomAge": "Âge déclaré de l'époux EN CHIFFRES UNIQUEMENT sans 'ans' (ex: 27)",
+    "groomMajority": "LISTE FERMÉE : Majeur | Mineur | Mineur émancipé | \"\"",
     "groomBirthPlace": "Lieu de naissance de l'époux (graphie exacte)",
-    "groomOccupation": "Profession de l'époux",
+    "groomOccupation": "Profession de l'époux au singulier (ex: Laboureur)",
     "groomResidence": "Domicile de l'époux (graphie exacte)",
     "groomOriginParish": "Paroisse d'origine de l'époux",
-    "groomPriorStatus": "Célibataire | Veuf | Divorcé | \"\"",
+    "groomPriorStatus": "LISTE FERMÉE : Célibataire | Veuf / Veuve | Divorcé(e) | \"\"",
     "groomPriorSpouse": "Prénoms NOM du précédent conjoint si veuf/divorcé",
     "brideLastName": "NOM DE JEUNE FILLE DE L'ÉPOUSE EN MAJUSCULES (graphie exacte)",
     "brideFirstName": "Prénoms de l'épouse (Première Lettre En Majuscule)",
     "brideBirthDate": "Date de naissance de l'épouse UNIQUEMENT si écrite explicitement (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
-    "brideAge": "Âge déclaré de l'épouse (ex: 24 ans)",
-    "brideMajority": "Majeure ou Mineure ou \"\"",
+    "brideAge": "Âge déclaré de l'épouse EN CHIFFRES UNIQUEMENT sans 'ans' (ex: 24)",
+    "brideMajority": "LISTE FERMÉE : Majeure | Mineure | Mineure émancipée | \"\"",
     "brideBirthPlace": "Lieu de naissance de l'épouse (graphie exacte)",
-    "brideOccupation": "Profession de l'épouse",
+    "brideOccupation": "Profession de l'épouse au singulier (ex: Ménagère)",
     "brideResidence": "Domicile de l'épouse (graphie exacte)",
     "brideOriginParish": "Paroisse d'origine de l'épouse",
-    "bridePriorStatus": "Célibataire | Veuve | Divorcée | \"\"",
+    "bridePriorStatus": "LISTE FERMÉE : Célibataire | Veuf / Veuve | Divorcé(e) | \"\"",
     "bridePriorSpouse": "Prénoms NOM du précédent conjoint si veuve/divorcée",
+    "hasMarriageContract": "LISTE FERMÉE STRICTEMENT : Aucun contrat | Contrat notarié | \"\"",
     "contractDate": "Date du contrat de mariage (JJ/MM/AAAA)",
     "contractNotaryName": "Nom et prénoms du notaire",
     "contractNotaryPlace": "Lieu / étude du notaire (graphie exacte)",
-    "contractDowryRegime": "Montant de la dot ou régime matrimonial",
-    "bansDates": "Dates de publication des bans",
-    "bansPlaces": "Paroisses / communes de publication des bans",
-    "dispensationInfo": "Dispense de consanguinité / affinité / bans",
-    "parentalConsent": "Consentement des parents ou aïeux",
+    "contractDowryRegime": "LISTE FERMÉE STRICTEMENT : Communauté légale | Communauté réduite aux acquêts | Séparation de biens | Régime dotal | Communauté universelle | \"\"",
+    "bannsDate1": "Date du 1er ban UNIQUEMENT au format JJ/MM/AAAA",
+    "bannsDate2": "Date du 2e ban UNIQUEMENT au format JJ/MM/AAAA",
+    "bannsDate3": "Date du 3e ban (Ancien Régime / paroissial) UNIQUEMENT au format JJ/MM/AAAA",
+    "bansPlaces": "Commune de publication des bans (graphie exacte)",
+    "dispensationInfo": "LISTE FERMÉE STRICTEMENT : Consanguinité (2e degré) | Consanguinité (3e degré) | Consanguinité (4e degré) | Affinité | Temps clos (Avent / Carême) | Publication de bans | \"\"",
+    "parentalConsent": "LISTE FERMÉE STRICTEMENT (AUCUNE PHRASE LIBRE) : Présents et consentants | Consentement notarié | Acte respectueux | Parents décédés | Conseil de famille / Aïeux | Majeur (dispensé) | \"\"",
     "childrenLegitimation": "Enfants légitimés par ce mariage"`;
 
   const deathFields = `    "documentNature": "Décès",
@@ -23842,7 +27420,8 @@ ${commonPlaceSchema},
     "contractNotaryName": "[Mariage] Nom du notaire",
     "contractNotaryPlace": "[Mariage] Étude du notaire",
     "contractDowryRegime": "[Mariage] Dot / Régime",
-    "bansDates": "[Mariage] Dates des bans",
+    "bannsDate1": "[Mariage] 1er ban (JJ/MM/AAAA)",
+    "bannsDate2": "[Mariage] 2e ban (JJ/MM/AAAA)",
     "bansPlaces": "[Mariage] Lieux des bans",
     "dispensationInfo": "[Mariage] Dispense",
     "parentalConsent": "[Mariage] Consentement parental",
@@ -23977,7 +27556,7 @@ RÈGLES ABSOLUES NON NÉGOCIABLES (STRICT CONTRACT)
       * EXHAUSTIVITÉ OBLIGATOIRE : CHAQUE champ non vide que tu as extrait et qui est visible sur l'acte (actNumber, actDate, cote, date, eventTime, place, subjectLastName, subjectFirstName, subjectGender, filiationStatus, fatherLastName, fatherFirstName, fatherAge, fatherOccupation, fatherResidence, motherLastName, motherFirstName, motherAge, motherOccupation, motherResidence, groom*/bride*, declarant*, officiantName, godfather*/godmother*, witness1..4*, marginal*, etc. — hors transcription, gpsVerdict, supportType, documentNature, *AliveChoice et champsIncertains) DOIT posséder sa propre entrée dans "zonesSurlignage". Ne te limite PAS aux seuls noms : localise aussi les dates, heures, âges, professions, domiciles, sexe, filiation, déclarant, officier et mentions marginales !
       * FORMAT STRICT : écris chaque boîte en CHAÎNE ENTRE GUILLEMETS "y1,x1,y2,x2" (4 entiers 0..1000 : 0 = haut/gauche, 1000 = bas/droite, y1 < y2, x1 < x2). INTERDICTION ABSOLUE d'utiliser des crochets [y1, x1, y2, x2] dans "zonesSurlignage" (les crochets numériques sont effacés par le filtre de citations). Exemple : "subjectLastName": "415,210,432,340".
       * PRÉCISION & REPÈRES : ancre-toi sur les mots imprimés du registre (« Acte de Naissance de », « né le… », « fils/fille… de », « âgé de », « profession de », « demeurant à », « La déclaration… », « Premier témoin », « Second témoin », « Constaté suivant la loi, par moi ») afin de ne jamais décaler d'une ou deux lignes vers le bas. Centre verticalement le texte entre y1 et y2, et encadre toute la VALEUR sans le libellé de gauche.
-      * MULTI-VUES (PAGE ENTIÈRE + AGRANDISSEMENT/ZOOM) : si 2 documents sont fournis pour le même acte (une vue pleine page + un zoom de la zone cible), croise les deux vues pour une lecture paléographique maximale (sans dupliquer l'acte dans listeTousLesActes) et calcule "zonesSurlignage" sur la vue la plus nette (la vue agrandie/zoom si fournie, sinon la page entière).
+      * MULTI-VUES (ARCHIVE PDF COMPLÈTE + AGRANDISSEMENT/ZOOM) : si 2 documents sont fournis pour le même acte (ex. une page PDF complète d'Archives avec marges/cote/permalien + un agrandissement/capture recadrée de l'acte seul), lis les métadonnées d'archive (cote, folio, URL/permalien, contexte) sur la page complète, croise les deux vues pour une lecture paléographique maximale (sans dupliquer l'acte dans listeTousLesActes), MAIS calcule OBLIGATOIREMENT "zonesSurlignage" EXCLUSIVEMENT dans le repère 0..1000 de la vue agrandie/recadrée (JAMAIS sur la page complète avec marges blanches) ! Si un seul document est fourni, calcule sur ce document.
     - Garde "gpsVerdict" concis (2 phrases maximum).
 
 \`\`\`json
@@ -24012,7 +27591,7 @@ ${actSpecificSchema}
             "fatherLastName": "NOM DU PÈRE EN MAJUSCULES (graphie exacte)",
             "fatherFirstName": "Prénoms du père (Première Lettre En Majuscule)",
             "fatherBirthDate": "Date de naissance du père UNIQUEMENT si écrite (JJ/MM/AAAA) — JAMAIS calculée depuis l'âge",
-            "fatherAge": "Âge déclaré du père (ex: 32 ans)",
+            "fatherAge": "Âge déclaré du père EN CHIFFRES UNIQUEMENT sans le mot 'ans' (ex: 32)",
             "fatherOccupation": "Profession du père",
             "fatherBirthPlace": "Lieu de naissance du père (graphie exacte)",
             "fatherResidence": "Domicile du père (graphie exacte)",
@@ -24044,7 +27623,9 @@ ${actSpecificSchema}
             "declarant2Residence": "Domicile (graphie exacte)",
             "declarant2Relation": "Lien / qualité",
             "physicalPresentation": "Mention de présentation ou constat",
-            "officiantName": "Prénoms NOM et fonction de l'officier / maire / curé / notaire",
+            "officiantLastName": "NOM DE FAMILLE DE L'OFFICIER EN MAJUSCULES UNIQUEMENT (sans titre ni commune)",
+            "officiantFirstName": "Prénoms de l'officier (Première Lettre En Majuscule)",
+            "officiantTitle": "LISTE FERMÉE STRICTEMENT : Maire, officier de l'état civil | Adjoint au maire, officier de l'état civil | Conseiller municipal (délégué) | Maire | Officier de l'état civil | Curé / Recteur | Vicaire | Notaire | Greffier | Autre",
             "godfatherLastName": "NOM DU PARRAIN EN MAJUSCULES",
             "godfatherFirstName": "Prénoms du parrain",
             "godfatherAge": "Âge",
@@ -24083,16 +27664,23 @@ ${actSpecificSchema}
             "witness4Relation": "Lien / qualité"
           },
           "signatures": {
-            "sigPrimary": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigSecondary": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigGodfather": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigGodmother": "Oui (signé) | Ne sait signer | Non signé | \"\"",
+            "sigPrimary": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigDeclarant2": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigFather": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigMother": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigGroom": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigBride": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigGroomFather": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigGroomMother": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigBrideFather": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigBrideMother": "[Mariage] Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigGodfather": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigGodmother": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
             "sigOfficial": "Oui (signé) | Non signé | \"\"",
-            "sigWitness1": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigWitness2": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigWitness3": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "sigWitness4": "Oui (signé) | Ne sait signer | Non signé | \"\"",
-            "unableToSign": "Personnes déclarant ne savoir signer ou motif"
+            "sigWitness1": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigWitness2": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigWitness3": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\"",
+            "sigWitness4": "Oui (signé) | Ne sait signer | Marque / Croix | Non signé | \"\""
           },
           "mentionsMarginales": {
             "marginalMarriageDate": "Date mariage en marge (JJ/MM/AAAA)",
@@ -25191,6 +28779,22 @@ function applyEnqueteAiJsonToDraft(p, key, raw, silentOnError = false) {
 
   saveEnqueteDraftsToStorage();
   updateEnqueteDots(p);
+  // Enrichissement & géocodage officiel automatique en arrière-plan pour la page Enquête
+  if (typeof autoEnrichExtractionPlace === 'function' && draft && draft.extraction) {
+    if (!draft.extraction.place && draft.place) draft.extraction.place = draft.place;
+    autoEnrichExtractionPlace(draft.extraction, { force: false }).then(changed => {
+      if (!changed) return;
+      saveEnqueteDraftsToStorage();
+      ['communeModern', 'communePostalCode', 'communeInseeCode', 'communeArrondissement'].forEach(f => {
+        const val = String(draft.extraction[f] || '').trim();
+        if (!val) return;
+        const inp = document.querySelector(`#search-person-photo-indications-page input[data-enquete-field="${f}"]`);
+        if (inp && document.activeElement !== inp && !inp.value.trim()) {
+          inp.value = val;
+        }
+      });
+    }).catch(() => {});
+  }
   return filledCount;
 }
 
@@ -26084,6 +29688,11 @@ function openEnquetePhotoIndicationsPage(personId, recordHistory = true, actKey 
           <p class="enquete-photo-footer-note">
             Modifications enregistrées automatiquement en quarantaine
           </p>
+          <div class="enquete-photo-delete-footer">
+            <button type="button" onclick="deleteEntireExtractedDocumentAndOrphans('${escapeEnqueteAttr(p.id)}', '${escapeEnqueteAttr(key)}', { fromEnquetePage: true })" class="batch-verify-delete-btn">
+              Supprimer
+            </button>
+          </div>
         </div>
       </div>
     `;
@@ -36014,6 +39623,8 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
   let _ctx2d = null;
   let _pdfWrap = null;
   let _pdfFrame = null;
+  let _enhanceBtn = null;
+  let _enhancePanel = null;
   let _hlBtn = null;
   let _pdfOpenBtn = null;
   let _closeBtn = null;
@@ -36568,9 +40179,17 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     return String(key || '').replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase()).trim();
   }
 
-  function registerQuickLookContext(ctxId, payload) {
-    if (!ctxId) return;
-    _ctxRegistry.set(String(ctxId), payload || {});
+  let _ctxAutoSeq = 0;
+  function registerQuickLookContext(ctxIdOrPayload, maybePayload) {
+    if (ctxIdOrPayload && typeof ctxIdOrPayload === 'object') {
+      const autoId = `ql-auto-${++_ctxAutoSeq}`;
+      _ctxRegistry.set(autoId, ctxIdOrPayload);
+      return autoId;
+    }
+    if (!ctxIdOrPayload) return '';
+    const key = String(ctxIdOrPayload);
+    _ctxRegistry.set(key, maybePayload || {});
+    return key;
   }
 
   const ql = {
@@ -36591,6 +40210,9 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     ext: null,
     showHighlights: true,
     activeField: null,
+    enhanceOpen: false,
+    enhance: { bleed: 0, contrast: 0, sharpness: 0, invert: false, channel: 'auto' },
+    enhancedCanvas: null,
     vw: 0,
     vh: 0,
     dpr: 1,
@@ -36607,6 +40229,11 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     maxScale: 6,
     isPanning: false,
     isPinching: false,
+    isSwipingDoc: false,
+    swipeX: 0,
+    swipeAlpha: 1,
+    swipeStartTime: 0,
+    pendingSlideDir: 0,
     moved: false,
     startX: 0,
     startY: 0,
@@ -36622,9 +40249,35 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     lastTapX: 0,
     lastTapY: 0
   };
+  let _slideAnimRaf = null;
+  const _imgDocCache = new Map();
 
   function _stopAnim() {
     if (_animRaf) { cancelAnimationFrame(_animRaf); _animRaf = null; }
+  }
+  function _stopSlideAnim() {
+    if (_slideAnimRaf) { cancelAnimationFrame(_slideAnimRaf); _slideAnimRaf = null; }
+  }
+
+  function _animateSwipe(toX, toAlpha, durationMs = 240, onDone = null) {
+    _stopSlideAnim();
+    const fromX = ql.swipeX;
+    const fromA = ql.swipeAlpha;
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / Math.max(1, durationMs));
+      const e = 1 - Math.pow(1 - p, 3);
+      ql.swipeX = fromX + (toX - fromX) * e;
+      ql.swipeAlpha = fromA + (toAlpha - fromA) * e;
+      _renderCanvasNow();
+      if (p < 1) {
+        _slideAnimRaf = requestAnimationFrame(step);
+      } else {
+        _slideAnimRaf = null;
+        if (typeof onDone === 'function') onDone();
+      }
+    };
+    _slideAnimRaf = requestAnimationFrame(step);
   }
 
   // Aligne au pixel près le bouton X de Coup d'œil sur le bouton de validation de la page d'extraction
@@ -36652,19 +40305,11 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       const btnSize = Math.round(Math.max(36, Math.min(48, anchorRect.height)));
       _topControls.style.top = `${topOffset}px`;
       _topControls.style.right = `${rightOffset}px`;
-      [_closeBtn, _hlBtn, _pdfOpenBtn].forEach((b) => {
-        if (!b) return;
-        b.style.width = `${btnSize}px`;
-        b.style.height = `${btnSize}px`;
-      });
+      _topControls.style.setProperty('--ql-btn-size', `${btnSize}px`);
     } else {
       _topControls.style.top = '';
       _topControls.style.right = '';
-      [_closeBtn, _hlBtn, _pdfOpenBtn].forEach((b) => {
-        if (!b) return;
-        b.style.width = '';
-        b.style.height = '';
-      });
+      _topControls.style.removeProperty('--ql-btn-size');
     }
   }
 
@@ -36719,6 +40364,178 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     ctx.closePath();
   }
 
+  function _isEnhanceActive() {
+    const e = ql.enhance;
+    return !!(e && (e.bleed > 0 || e.contrast > 0 || e.sharpness > 0 || e.invert || e.channel !== 'auto'));
+  }
+
+  function _rebuildEnhancedCanvas() {
+    if (!ql.sourceReady || !ql.sourceEl || !_isEnhanceActive()) {
+      ql.enhancedCanvas = null;
+      return;
+    }
+    const src = ql.sourceEl;
+    const natW = src.naturalWidth || src.width || 0;
+    const natH = src.naturalHeight || src.height || 0;
+    if (natW < 8 || natH < 8) { ql.enhancedCanvas = null; return; }
+
+    // Plafonner à 2000px pour un rendu temps réel fluide sur PC & iPhone
+    const maxDim = 2000;
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const w = Math.max(1, Math.round(natW * scale));
+    const h = Math.max(1, Math.round(natH * scale));
+
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext('2d', { willReadFrequently: true });
+    if (!octx) return;
+    octx.drawImage(src, 0, 0, w, h);
+
+    let imgData;
+    try {
+      imgData = octx.getImageData(0, 0, w, h);
+    } catch (_) {
+      ql.enhancedCanvas = null;
+      return;
+    }
+    const d = imgData.data;
+    const nPx = w * h;
+    const lum = new Float32Array(nPx);
+    const ch = ql.enhance.channel || 'auto';
+
+    // 1. Extraction de luminance ou canal couleur dédié (atténue les taches rousses & verso coloré)
+    const hist = new Uint32Array(256);
+    for (let i = 0, p = 0; i < nPx; i++, p += 4) {
+      let v;
+      if (ch === 'r') v = d[p];
+      else if (ch === 'g') v = d[p + 1];
+      else if (ch === 'b') v = d[p + 2];
+      else v = 0.299 * d[p] + 0.587 * d[p + 1] + 0.114 * d[p + 2];
+      lum[i] = v;
+      hist[v < 0 ? 0 : (v > 255 ? 255 : (v | 0))]++;
+    }
+
+    // Estimer le blanc naturel du papier (92e centile) et l'encre foncée (3e centile)
+    let acc = 0;
+    let paperWhite = 240;
+    let inkDark = 30;
+    const targetDark = nPx * 0.03;
+    const targetWhite = nPx * 0.92;
+    let foundDark = false;
+    for (let k = 0; k < 256; k++) {
+      acc += hist[k];
+      if (!foundDark && acc >= targetDark) { inkDark = k; foundDark = true; }
+      if (acc >= targetWhite) { paperWhite = Math.max(120, k); break; }
+    }
+
+    // 2. Anti-transparence recto-verso (bleed-through) + Contraste encre
+    const bleedF = Math.max(0, Math.min(1, (Number(ql.enhance.bleed) || 0) / 100));
+    const contF = Math.max(0, Math.min(1, (Number(ql.enhance.contrast) || 0) / 100));
+    const sharpF = Math.max(0, Math.min(1, (Number(ql.enhance.sharpness) || 0) / 100));
+    const inv = !!ql.enhance.invert;
+
+    const whiteCut = Math.max(inkDark + 28, paperWhite - bleedF * Math.min(110, (paperWhite - inkDark) * 0.58));
+    const blackCut = Math.min(whiteCut - 18, inkDark + contF * Math.min(68, (whiteCut - inkDark) * 0.36));
+    const span = Math.max(1, whiteCut - blackCut);
+    const gamma = bleedF > 0 ? (1 - bleedF * 0.42) : 1; // pousse les gris pâles du verso vers le blanc pur
+
+    for (let i = 0; i < nPx; i++) {
+      let t = (lum[i] - blackCut) / span;
+      if (t <= 0) t = 0;
+      else if (t >= 1) t = 1;
+      else {
+        if (bleedF > 0) {
+          // Courbe anti-verso : blanchit rapidement les tons > 0.58 (transparence verso) tout en gardant l'encre recto nette
+          t = Math.pow(t, gamma);
+          if (t > 0.62) {
+            const lift = (t - 0.62) / 0.38;
+            t = 0.62 + (1 - Math.pow(1 - lift, 1 + bleedF * 2.1)) * 0.38;
+          }
+        }
+        if (contF > 0) {
+          // Courbe en S douce pour approfondir l'encre pâle
+          const k = 1 + contF * 1.15;
+          t = t < 0.5 ? 0.5 * Math.pow(2 * t, k) : 1 - 0.5 * Math.pow(2 * (1 - t), k);
+        }
+      }
+      lum[i] = t * 255;
+    }
+
+    // 3. Netteté (Unsharp Mask 3x3 rapide)
+    let outBuf = lum;
+    if (sharpF > 0.01 && w > 2 && h > 2) {
+      const sharp = new Float32Array(nPx);
+      const amt = sharpF * 1.55;
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const idx = row + x;
+          const blur = (
+            lum[idx - w - 1] + lum[idx - w] + lum[idx - w + 1] +
+            lum[idx - 1]     + lum[idx]     + lum[idx + 1] +
+            lum[idx + w - 1] + lum[idx + w] + lum[idx + w + 1]
+          ) / 9;
+          let v = lum[idx] + (lum[idx] - blur) * amt;
+          sharp[idx] = v < 0 ? 0 : (v > 255 ? 255 : v);
+        }
+      }
+      // Copier les bords
+      for (let x = 0; x < w; x++) { sharp[x] = lum[x]; sharp[(h - 1) * w + x] = lum[(h - 1) * w + x]; }
+      for (let y = 0; y < h; y++) { sharp[y * w] = lum[y * w]; sharp[y * w + w - 1] = lum[y * w + w - 1]; }
+      outBuf = sharp;
+    }
+
+    // 4. Écriture finale + Négatif éventuel
+    for (let i = 0, p = 0; i < nPx; i++, p += 4) {
+      let v = outBuf[i];
+      if (inv) v = 255 - v;
+      const b = v < 0 ? 0 : (v > 255 ? 255 : (v + 0.5) | 0);
+      d[p] = b;
+      d[p + 1] = b;
+      d[p + 2] = b;
+      d[p + 3] = 255;
+    }
+    octx.putImageData(imgData, 0, 0);
+    ql.enhancedCanvas = off;
+  }
+
+  function _syncEnhanceUi() {
+    const active = _isEnhanceActive();
+    if (_enhanceBtn) {
+      _enhanceBtn.classList.toggle('hidden', ql.isPdfIframeFallback);
+      _enhanceBtn.classList.toggle('is-active', ql.enhanceOpen || active);
+      _enhanceBtn.setAttribute('aria-pressed', ql.enhanceOpen ? 'true' : 'false');
+    }
+    if (_enhancePanel) {
+      _enhancePanel.classList.toggle('is-open', !ql.isPdfIframeFallback && ql.enhanceOpen);
+      const bEl = _enhancePanel.querySelector('#ql-enh-bleed');
+      const cEl = _enhancePanel.querySelector('#ql-enh-contrast');
+      const sEl = _enhancePanel.querySelector('#ql-enh-sharp');
+      const bVal = _enhancePanel.querySelector('#ql-enh-bleed-val');
+      const cVal = _enhancePanel.querySelector('#ql-enh-contrast-val');
+      const sVal = _enhancePanel.querySelector('#ql-enh-sharp-val');
+      const invBtn = _enhancePanel.querySelector('#ql-enh-invert-btn');
+      const rstBtn = _enhancePanel.querySelector('#ql-enh-reset-btn');
+      if (bEl) bEl.value = String(ql.enhance.bleed);
+      if (cEl) cEl.value = String(ql.enhance.contrast);
+      if (sEl) sEl.value = String(ql.enhance.sharpness);
+      if (bVal) bVal.textContent = `${ql.enhance.bleed}%`;
+      if (cVal) cVal.textContent = `${ql.enhance.contrast}%`;
+      if (sVal) sVal.textContent = `${ql.enhance.sharpness}%`;
+      if (invBtn) {
+        invBtn.classList.toggle('is-active', !!ql.enhance.invert);
+        invBtn.setAttribute('aria-pressed', ql.enhance.invert ? 'true' : 'false');
+      }
+      if (rstBtn) rstBtn.disabled = !active;
+      _enhancePanel.querySelectorAll('[data-ql-ch]').forEach(btn => {
+        const isAct = btn.getAttribute('data-ql-ch') === (ql.enhance.channel || 'auto');
+        btn.classList.toggle('is-active', isAct);
+        btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+      });
+    }
+  }
+
   function _renderCanvasNow() {
     _renderRaf = null;
     if (!_ctx2d || !_canvas || ql.isPdfIframeFallback) return;
@@ -36730,7 +40547,7 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
 
     const drawW = ql.baseW * ql.scale;
     const drawH = ql.baseH * ql.scale;
-    const drawX = (ql.vw - drawW) / 2 + ql.tx;
+    const drawX = (ql.vw - drawW) / 2 + ql.tx + ql.swipeX;
     const drawY = (ql.vh - drawH) / 2 + ql.ty;
     ql.drawX = drawX;
     ql.drawY = drawY;
@@ -36740,6 +40557,8 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     const rad = ql.scale > 1.15 ? Math.max(6, 22 - (ql.scale - 1) * 16) : 22;
 
     const isDarkTheme = document.documentElement.classList.contains('dark');
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, ql.swipeAlpha));
     ctx.save();
     if (!isDarkTheme) {
       ctx.shadowColor = 'rgba(0, 0, 0, 0.44)';
@@ -36756,7 +40575,7 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     ctx.clip();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(ql.sourceEl, drawX, drawY, drawW, drawH);
+    ctx.drawImage(ql.enhancedCanvas || ql.sourceEl, drawX, drawY, drawW, drawH);
 
     // Calque de surlignage vectoriel monochrome Apple Blue (#0088FF / #0091FF)
     if (ql.showHighlights && ql.boxes.length > 0) {
@@ -36778,6 +40597,7 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         ctx.stroke();
       }
     }
+    ctx.restore();
     ctx.restore();
 
     if (_overlay) _overlay.classList.toggle('is-zoomed', ql.scale > 1.03);
@@ -36880,10 +40700,16 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
 
   function _syncControls() {
     if (_hlBtn) {
-      const hasBoxes = !ql.isPdfIframeFallback && ql.boxes.length > 0;
-      _hlBtn.classList.toggle('hidden', !hasBoxes);
+      const curDoc = Array.isArray(ql.docs) ? ql.docs[ql.activeDocIdx] : null;
+      const allowHl = !curDoc || curDoc.hasHighlights !== false;
+      const hasRawBoxes = !!(ql.rawBoxMap && Object.keys(ql.rawBoxMap).length > 0);
+      const hasBoxes = !ql.isPdfIframeFallback && allowHl && (ql.boxes.length > 0 || hasRawBoxes);
+      _hlBtn.classList.remove('hidden');
+      _hlBtn.classList.toggle('is-hidden-anim', !hasBoxes);
       _hlBtn.classList.toggle('is-active', hasBoxes && ql.showHighlights);
       _hlBtn.setAttribute('aria-pressed', ql.showHighlights ? 'true' : 'false');
+      _hlBtn.setAttribute('aria-hidden', hasBoxes ? 'false' : 'true');
+      _hlBtn.tabIndex = hasBoxes ? 0 : -1;
     }
     if (_pdfOpenBtn) {
       _pdfOpenBtn.classList.toggle('hidden', !ql.isPdfIframeFallback);
@@ -36923,9 +40749,10 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       });
     }
     if (_overlay) _overlay.classList.toggle('has-page-nav', showNav);
+    _syncEnhanceUi();
   }
 
-  function _switchQuickLookDoc(docIdx) {
+  function _applyQuickLookDocNow(docIdx, enterFromDir = 0) {
     if (!ql.open || !Array.isArray(ql.docs) || !ql.docs[docIdx]) return;
     const d = ql.docs[docIdx];
     ql.activeDocIdx = docIdx;
@@ -36938,13 +40765,41 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     ql.scale = 1;
     ql.tx = 0;
     ql.ty = 0;
+    ql.focusBox = null;
     ql.activeField = null;
     ql.sourceReady = false;
     ql.sourceEl = null;
-    ql.boxes = _rawMapToBoxes(ql.rawBoxMap);
+    ql.pendingSlideDir = enterFromDir;
+    ql.swipeX = enterFromDir ? enterFromDir * Math.min(260, (ql.vw || 390) * 0.34) : 0;
+    ql.swipeAlpha = enterFromDir ? 0.12 : 1;
+    ql.boxes = d.hasHighlights === false ? [] : _rawMapToBoxes(ql.rawBoxMap);
     _updateFieldPill();
     _syncControls();
     _loadCurrentQuickLookSource(d.src, !!d.isPdf);
+  }
+
+  function _switchQuickLookDoc(docIdx, explicitDir = 0, fromSwipe = false) {
+    if (!ql.open || !Array.isArray(ql.docs) || !ql.docs[docIdx] || docIdx === ql.activeDocIdx) return;
+    const dir = explicitDir || (docIdx > ql.activeDocIdx ? 1 : -1);
+    const outX = -dir * Math.min(280, (ql.vw || 390) * 0.38);
+    if (ql.sourceReady && !ql.isPdfIframeFallback) {
+      _animateSwipe(outX, 0.08, fromSwipe ? 130 : 145, () => {
+        _applyQuickLookDocNow(docIdx, dir);
+      });
+    } else {
+      _applyQuickLookDocNow(docIdx, dir);
+    }
+  }
+
+  function _playPendingEnterSlide() {
+    if (ql.pendingSlideDir) {
+      ql.pendingSlideDir = 0;
+      _animateSwipe(0, 1, 270);
+    } else {
+      ql.swipeX = 0;
+      ql.swipeAlpha = 1;
+      _renderCanvasNow();
+    }
   }
 
   function _loadCurrentQuickLookSource(src, isPdf) {
@@ -36978,22 +40833,37 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         _syncControls();
       }
     } else {
-      const img = new Image();
-      img.decoding = 'async';
-      const finishImg = () => {
-        if (!ql.open || ql.sourceEl !== img) return;
+      const finishImg = (imgEl) => {
+        if (!ql.open || ql.sourceEl !== imgEl) return;
         ql.sourceReady = true;
         if (ql.boxes.length > 0) {
-          ql.boxes = _refineBoxesToInk(img, ql.boxes);
+          ql.boxes = _refineBoxesToInk(imgEl, ql.boxes);
         }
+        _rebuildEnhancedCanvas();
         _syncControls();
         _syncCanvasSize();
-        _renderCanvasNow();
+        _applyInitialFocusBox();
+        _playPendingEnterSlide();
       };
+      const cached = _imgDocCache.get(src);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        ql.sourceEl = cached;
+        finishImg(cached);
+        return;
+      }
+      const img = new Image();
+      img.decoding = 'async';
       ql.sourceEl = img;
-      img.onload = finishImg;
+      img.onload = () => {
+        if (_imgDocCache.size >= 8) {
+          const oldest = _imgDocCache.keys().next().value;
+          _imgDocCache.delete(oldest);
+        }
+        _imgDocCache.set(src, img);
+        finishImg(img);
+      };
       img.src = src;
-      if (img.complete && img.naturalWidth > 0) finishImg();
+      if (img.complete && img.naturalWidth > 0) finishImg(img);
     }
   }
 
@@ -37049,9 +40919,11 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       ql.sourceEl = offCanvas;
       ql.sourceReady = true;
 
-      // Surlignage chirurgical : couche texte vectorielle PDF (0.0 px) + affinage d'encre sur boîtes IA restantes
-      const aiBoxes = pNum === 1 ? _rawMapToBoxes(ql.rawBoxMap) : [];
-      const textMap = ql.ext ? await _extractPdfTextBoxes(page, ql.ext, pNum === 1 ? ql.rawBoxMap : {}) : null;
+      // Surlignage chirurgical : uniquement sur la vue désignée pour le surlignage (jamais sur l'Archive PDF si une vue Zoom dédiée existe)
+      const curDoc = Array.isArray(ql.docs) ? ql.docs[ql.activeDocIdx] : null;
+      const allowHighlights = !curDoc || curDoc.hasHighlights !== false;
+      const aiBoxes = (allowHighlights && pNum === 1) ? _rawMapToBoxes(ql.rawBoxMap) : [];
+      const textMap = (allowHighlights && ql.ext) ? await _extractPdfTextBoxes(page, ql.ext, pNum === 1 ? ql.rawBoxMap : {}) : null;
       if (!ql.open || ql.pdfPageNum !== pNum) return;
 
       if (textMap && Object.keys(textMap).length > 0) {
@@ -37063,9 +40935,11 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         ql.boxes = aiBoxes.length ? _refineBoxesToInk(offCanvas, aiBoxes) : [];
       }
 
+      _rebuildEnhancedCanvas();
       _syncControls();
       _syncCanvasSize();
-      _renderCanvasNow();
+      _applyInitialFocusBox();
+      _playPendingEnterSlide();
     } catch (_) {
       // Fallback iframe si rendu PDF.js indisponible
       ql.isPdfIframeFallback = true;
@@ -37087,7 +40961,10 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     _overlay.setAttribute('aria-label', "Coup d'œil du document");
     _overlay.innerHTML = `
       <div id="apple-ql-top-controls" class="apple-ql-top-controls">
-        <button type="button" id="apple-ql-hl-btn" class="apple-ql-tool-btn hidden" title="Afficher / masquer le surlignage" aria-label="Surlignage des champs" aria-pressed="true">
+        <button type="button" id="apple-ql-enhance-btn" class="apple-ql-tool-btn" title="Lecture ancienne : anti-transparence verso, contraste et netteté" aria-label="Lecture ancienne" aria-pressed="false">
+          <i data-lucide="sliders-horizontal"></i>
+        </button>
+        <button type="button" id="apple-ql-hl-btn" class="apple-ql-tool-btn is-hl-btn is-hidden-anim" title="Afficher / masquer le surlignage" aria-label="Surlignage des champs" aria-pressed="true">
           <i data-lucide="highlighter"></i>
         </button>
         <a id="apple-ql-pdf-open" href="#" target="_blank" rel="noopener" class="apple-ql-tool-btn hidden" title="Ouvrir le PDF en plein écran" aria-label="Ouvrir le PDF">
@@ -37102,6 +40979,33 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       </div>
       <div id="apple-ql-pdf-wrap" class="apple-ql-pdf-wrap hidden">
         <iframe id="apple-ql-pdf-iframe" class="apple-ql-pdf-iframe" title="Aperçu PDF Coup d'œil"></iframe>
+      </div>
+      <div id="apple-ql-enhance-panel" class="apple-ql-enhance-panel" role="region" aria-label="Filtres de lecture ancienne">
+        <div class="apple-ql-enh-row">
+          <label for="ql-enh-bleed" class="apple-ql-enh-lbl">Anti-verso</label>
+          <input type="range" id="ql-enh-bleed" min="0" max="100" step="2" value="0" class="apple-ql-enh-slider" />
+          <span id="ql-enh-bleed-val" class="apple-ql-enh-val">0%</span>
+        </div>
+        <div class="apple-ql-enh-row">
+          <label for="ql-enh-contrast" class="apple-ql-enh-lbl">Contraste</label>
+          <input type="range" id="ql-enh-contrast" min="0" max="100" step="2" value="0" class="apple-ql-enh-slider" />
+          <span id="ql-enh-contrast-val" class="apple-ql-enh-val">0%</span>
+        </div>
+        <div class="apple-ql-enh-row">
+          <label for="ql-enh-sharp" class="apple-ql-enh-lbl">Netteté</label>
+          <input type="range" id="ql-enh-sharp" min="0" max="100" step="5" value="0" class="apple-ql-enh-slider" />
+          <span id="ql-enh-sharp-val" class="apple-ql-enh-val">0%</span>
+        </div>
+        <div class="apple-ql-enh-actions">
+          <button type="button" id="ql-enh-invert-btn" class="apple-ql-enh-pill" aria-pressed="false">Négatif</button>
+          <div class="apple-ql-enh-channels" role="group" aria-label="Canal couleur">
+            <button type="button" data-ql-ch="auto" class="apple-ql-enh-ch is-active" aria-pressed="true">Auto</button>
+            <button type="button" data-ql-ch="r" class="apple-ql-enh-ch" aria-pressed="false">R</button>
+            <button type="button" data-ql-ch="g" class="apple-ql-enh-ch" aria-pressed="false">V</button>
+            <button type="button" data-ql-ch="b" class="apple-ql-enh-ch" aria-pressed="false">B</button>
+          </div>
+          <button type="button" id="ql-enh-reset-btn" class="apple-ql-enh-reset" disabled>Réinit.</button>
+        </div>
       </div>
       <div id="apple-ql-page-nav" class="apple-ql-page-nav hidden" aria-label="Pages du PDF">
         <button type="button" id="apple-ql-page-prev" class="apple-ql-page-btn" aria-label="Page précédente">
@@ -37123,6 +41027,8 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     _ctx2d = _canvas ? _canvas.getContext('2d', { alpha: true }) : null;
     _pdfWrap = _overlay.querySelector('#apple-ql-pdf-wrap');
     _pdfFrame = _overlay.querySelector('#apple-ql-pdf-iframe');
+    _enhanceBtn = _overlay.querySelector('#apple-ql-enhance-btn');
+    _enhancePanel = _overlay.querySelector('#apple-ql-enhance-panel');
     _hlBtn = _overlay.querySelector('#apple-ql-hl-btn');
     _pdfOpenBtn = _overlay.querySelector('#apple-ql-pdf-open');
     _closeBtn = _overlay.querySelector('#apple-ql-close-btn');
@@ -37136,6 +41042,62 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       e.stopPropagation();
       closeDocumentQuickLook();
     });
+
+    let _enhRaf = null;
+    const scheduleEnhanceRebuild = () => {
+      _syncEnhanceUi();
+      if (_enhRaf) return;
+      _enhRaf = requestAnimationFrame(() => {
+        _enhRaf = null;
+        _rebuildEnhancedCanvas();
+        _renderCanvasNow();
+      });
+    };
+
+    if (_enhanceBtn) {
+      _enhanceBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        ql.enhanceOpen = !ql.enhanceOpen;
+        _syncEnhanceUi();
+      });
+    }
+    if (_enhancePanel) {
+      _enhancePanel.addEventListener('pointerdown', (e) => e.stopPropagation());
+      _enhancePanel.addEventListener('click', (e) => e.stopPropagation());
+      const bindSlider = (sel, key) => {
+        const inp = _enhancePanel.querySelector(sel);
+        if (!inp) return;
+        inp.addEventListener('input', () => {
+          ql.enhance[key] = Number(inp.value) || 0;
+          scheduleEnhanceRebuild();
+        });
+      };
+      bindSlider('#ql-enh-bleed', 'bleed');
+      bindSlider('#ql-enh-contrast', 'contrast');
+      bindSlider('#ql-enh-sharp', 'sharpness');
+      const invBtn = _enhancePanel.querySelector('#ql-enh-invert-btn');
+      if (invBtn) {
+        invBtn.addEventListener('click', () => {
+          ql.enhance.invert = !ql.enhance.invert;
+          scheduleEnhanceRebuild();
+        });
+      }
+      _enhancePanel.querySelectorAll('[data-ql-ch]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          ql.enhance.channel = btn.getAttribute('data-ql-ch') || 'auto';
+          scheduleEnhanceRebuild();
+        });
+      });
+      const rstBtn = _enhancePanel.querySelector('#ql-enh-reset-btn');
+      if (rstBtn) {
+        rstBtn.addEventListener('click', () => {
+          ql.enhance = { bleed: 0, contrast: 0, sharpness: 0, invert: false, channel: 'auto' };
+          ql.enhancedCanvas = null;
+          _syncEnhanceUi();
+          _renderCanvasNow();
+        });
+      }
+    }
 
     _hlBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -37155,7 +41117,7 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       if (ql.pdfPageNum < ql.pdfPageCount) _renderPdfPageToQuickLook(ql.pdfPageNum + 1);
     });
 
-    const isUiControl = (target) => !!(target && target.closest && target.closest('.apple-ql-top-controls, .apple-ql-page-nav'));
+    const isUiControl = (target) => !!(target && target.closest && target.closest('.apple-ql-top-controls, .apple-ql-page-nav, .apple-ql-enhance-panel'));
 
     // Zoom molette / trackpad Desktop
     _overlay.addEventListener('wheel', (e) => {
@@ -37184,9 +41146,12 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         ql.pinchStartTx = ql.tx;
         ql.pinchStartTy = ql.ty;
       } else if (e.touches.length === 1) {
+        _stopSlideAnim();
         const t = e.touches[0];
         ql.isPanning = true;
         ql.isPinching = false;
+        ql.isSwipingDoc = false;
+        ql.swipeStartTime = performance.now();
         ql.moved = false;
         ql.startX = t.clientX;
         ql.startY = t.clientY;
@@ -37225,6 +41190,19 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
           ql.tx = clamped.tx;
           ql.ty = clamped.ty;
           _scheduleRender();
+        } else if (Array.isArray(ql.docs) && ql.docs.length > 1) {
+          if (!ql.isSwipingDoc && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+            ql.isSwipingDoc = true;
+          }
+          if (ql.isSwipingDoc) {
+            e.preventDefault();
+            const canGoNext = ql.activeDocIdx < ql.docs.length - 1;
+            const canGoPrev = ql.activeDocIdx > 0;
+            const edgeDrag = (dx < 0 && !canGoNext) || (dx > 0 && !canGoPrev);
+            ql.swipeX = edgeDrag ? dx * 0.26 : dx;
+            ql.swipeAlpha = Math.max(0.55, 1 - Math.abs(ql.swipeX) / ((ql.vw || 390) * 1.25));
+            _scheduleRender();
+          }
         }
       }
     }, { passive: false });
@@ -37254,6 +41232,21 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       if (ql.isPanning && e.touches.length === 0) {
         ql.isPanning = false;
         const t = (e.changedTouches && e.changedTouches[0]) ? e.changedTouches[0] : null;
+        if (ql.isSwipingDoc) {
+          ql.isSwipingDoc = false;
+          const dx = t ? (t.clientX - ql.startX) : ql.swipeX;
+          const dt = Math.max(16, performance.now() - ql.swipeStartTime);
+          const velocity = Math.abs(dx) / dt;
+          const threshold = Math.max(54, (ql.vw || 390) * 0.20);
+          if (dx < 0 && (Math.abs(dx) > threshold || velocity > 0.42) && ql.activeDocIdx < ql.docs.length - 1) {
+            _switchQuickLookDoc(ql.activeDocIdx + 1, 1, true);
+          } else if (dx > 0 && (Math.abs(dx) > threshold || velocity > 0.42) && ql.activeDocIdx > 0) {
+            _switchQuickLookDoc(ql.activeDocIdx - 1, -1, true);
+          } else {
+            _animateSwipe(0, 1, 220);
+          }
+          return;
+        }
         if (!t || ql.moved) return;
         if (performance.now() - ql.openedAt < 340) return;
 
@@ -37279,7 +41272,7 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
       }
     }, { passive: false });
 
-    // Souris Desktop
+    // Souris Desktop (pan zoomé OU glisser horizontal entre Archive PDF / Zoom)
     let mouseDown = false;
     _overlay.addEventListener('mousedown', (e) => {
       if (!ql.open || e.button !== 0 || isUiControl(e.target)) return;
@@ -37290,7 +41283,10 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         return;
       }
       _stopAnim();
+      _stopSlideAnim();
       mouseDown = true;
+      ql.isSwipingDoc = false;
+      ql.swipeStartTime = performance.now();
       ql.moved = false;
       ql.startX = e.clientX;
       ql.startY = e.clientY;
@@ -37307,12 +41303,40 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
         ql.tx = clamped.tx;
         ql.ty = clamped.ty;
         _scheduleRender();
+      } else if (Array.isArray(ql.docs) && ql.docs.length > 1) {
+        if (!ql.isSwipingDoc && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+          ql.isSwipingDoc = true;
+        }
+        if (ql.isSwipingDoc) {
+          const canGoNext = ql.activeDocIdx < ql.docs.length - 1;
+          const canGoPrev = ql.activeDocIdx > 0;
+          const edgeDrag = (dx < 0 && !canGoNext) || (dx > 0 && !canGoPrev);
+          ql.swipeX = edgeDrag ? dx * 0.26 : dx;
+          ql.swipeAlpha = Math.max(0.55, 1 - Math.abs(ql.swipeX) / ((ql.vw || 720) * 1.25));
+          _scheduleRender();
+        }
       }
     });
     window.addEventListener('mouseup', (e) => {
       if (!mouseDown) return;
       mouseDown = false;
-      if (!ql.open || ql.isPdfIframeFallback || ql.moved) return;
+      if (!ql.open || ql.isPdfIframeFallback) return;
+      if (ql.isSwipingDoc) {
+        ql.isSwipingDoc = false;
+        const dx = e.clientX - ql.startX;
+        const dt = Math.max(16, performance.now() - ql.swipeStartTime);
+        const velocity = Math.abs(dx) / dt;
+        const threshold = Math.max(64, (ql.vw || 720) * 0.16);
+        if (dx < 0 && (Math.abs(dx) > threshold || velocity > 0.45) && ql.activeDocIdx < ql.docs.length - 1) {
+          _switchQuickLookDoc(ql.activeDocIdx + 1, 1, true);
+        } else if (dx > 0 && (Math.abs(dx) > threshold || velocity > 0.45) && ql.activeDocIdx > 0) {
+          _switchQuickLookDoc(ql.activeDocIdx - 1, -1, true);
+        } else {
+          _animateSwipe(0, 1, 220);
+        }
+        return;
+      }
+      if (ql.moved) return;
       if (performance.now() - ql.openedAt < 340) return;
       if (isUiControl(e.target)) return;
       if (_isOutsideDocument(e.clientX, e.clientY)) {
@@ -37369,12 +41393,20 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     ql.ty = 0;
     ql.isPanning = false;
     ql.isPinching = false;
+    ql.isSwipingDoc = false;
+    ql.swipeX = 0;
+    ql.swipeAlpha = 1;
+    ql.pendingSlideDir = 0;
     ql.moved = false;
     ql.lastTapAt = 0;
     ql.activeField = null;
     ql.showHighlights = true;
     ql.ext = ctxObj.ext || null;
-    ql.boxes = _rawMapToBoxes(ql.rawBoxMap);
+    ql.focusBox = (Array.isArray(ctxObj.focusBox) && ctxObj.focusBox.length === 4) ? ctxObj.focusBox.map(Number) : null;
+    ql.boxes = initDoc.hasHighlights === false ? [] : _rawMapToBoxes(ql.rawBoxMap);
+    ql.enhanceOpen = false;
+    ql.enhance = { bleed: 0, contrast: 0, sharpness: 0, invert: false, channel: 'auto' };
+    ql.enhancedCanvas = null;
     ql.sourceReady = false;
     ql.sourceEl = null;
 
@@ -37489,8 +41521,4486 @@ window.parseAiHighlightBoxValue = parseAiHighlightBoxValue;
     _openFromHost(host);
   });
 
+  function _applyInitialFocusBox() {
+    const fb = ql.focusBox;
+    if (!Array.isArray(fb) || fb.length !== 4 || !ql.baseW || !ql.baseH || !ql.vw || !ql.vh) return;
+    ql.focusBox = null; // Appliquer une seule fois à l'ouverture (zoom in/out libre ensuite)
+    const [y1, x1, y2, x2] = fb;
+    if (![y1, x1, y2, x2].every(Number.isFinite) || y2 <= y1 || x2 <= x1) return;
+    const boxWpx = ((x2 - x1) / 1000) * ql.baseW;
+    const boxHpx = ((y2 - y1) / 1000) * ql.baseH;
+    const scaleByW = (ql.vw * 0.62) / Math.max(24, boxWpx);
+    const scaleByH = (ql.vh * 0.24) / Math.max(14, boxHpx);
+    const targetScale = Math.max(2.2, Math.min(4.6, Math.min(scaleByW, scaleByH)));
+    const nx = (x1 + x2) / 2000;
+    const ny = (y1 + y2) / 2000;
+    const rawTx = -(nx - 0.5) * ql.baseW * targetScale;
+    const rawTy = -(ny - 0.5) * ql.baseH * targetScale;
+    const clamped = _clampTranslate(rawTx, rawTy, targetScale);
+    ql.scale = targetScale;
+    ql.tx = clamped.tx;
+    ql.ty = clamped.ty;
+  }
+
+  // Rendu recadré haute netteté (Retina) d'un champ précis [y1,x1,y2,x2] depuis une image ou un PDF Page 1
+  async function renderFieldCropToCanvas(canvas, src, isPdf, box) {
+    if (!canvas || !src) return false;
+    const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    const expectedH = document.documentElement.classList.contains('platform-desktop') ? 98 : 86;
+    const cssW = Math.max(130, Math.round(canvas.clientWidth || 180));
+    const cssH = Math.max(expectedH, Math.round(canvas.clientHeight || expectedH));
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+
+    const drawCropped = (sourceEl, natW, natH) => {
+      if (!natW || !natH) return false;
+      const isDark = document.documentElement.classList.contains('dark');
+      const blueStroke = isDark ? '#0091FF' : '#0088FF';
+      let sx = 0, sy = 0, sw = natW, sh = natH;
+      let hasBox = false;
+      let bx1 = 0, by1 = 0, bx2 = 0, by2 = 0;
+
+      if (Array.isArray(box) && box.length === 4 && box.every(n => typeof n === 'number' && isFinite(n))) {
+        hasBox = true;
+        by1 = (box[0] / 1000) * natH;
+        bx1 = (box[1] / 1000) * natW;
+        by2 = (box[2] / 1000) * natH;
+        bx2 = (box[3] / 1000) * natW;
+        const bw = Math.max(12, bx2 - bx1);
+        const bh = Math.max(10, by2 - by1);
+        const cx = (bx1 + bx2) * 0.5;
+        const cy = (by1 + by2) * 0.5;
+        const targetRatio = cssW / cssH;
+
+        // Zoom fort centré sur le mot / la ligne exacte
+        sw = Math.min(natW, Math.max(bw * 1.32, natW * 0.18));
+        sh = Math.min(natH, Math.max(bh * 1.95, sw / targetRatio));
+        sw = Math.min(natW, sh * targetRatio);
+        sh = Math.min(natH, sw / targetRatio);
+        sx = Math.max(0, Math.min(natW - sw, cx - sw * 0.5));
+        sy = Math.max(0, Math.min(natH - sh, cy - sh * 0.5));
+      } else {
+        // Sans boîte précise : zoom centré sur la zone d'écriture principale
+        const targetRatio = cssW / cssH;
+        sw = natW * 0.62;
+        sh = Math.min(natH, sw / targetRatio);
+        sx = (natW - sw) * 0.5;
+        sy = Math.max(0, Math.min(natH - sh, natH * 0.26));
+      }
+
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(sourceEl, sx, sy, sw, sh, 0, 0, cssW, cssH);
+
+      if (hasBox) {
+        const rx = ((bx1 - sx) / sw) * cssW;
+        const ry = ((by1 - sy) / sh) * cssH;
+        const rw = ((bx2 - bx1) / sw) * cssW;
+        const rh = ((by2 - by1) / sh) * cssH;
+        const pad = 2;
+        ctx.fillStyle = 'rgba(0, 136, 255, 0.16)';
+        ctx.strokeStyle = blueStroke;
+        ctx.lineWidth = 1.5;
+        const x0 = Math.max(1, rx - pad), y0 = Math.max(1, ry - pad);
+        const w0 = Math.min(cssW - x0 - 1, rw + pad * 2), h0 = Math.min(cssH - y0 - 1, rh + pad * 2);
+        if (typeof ctx.roundRect === 'function') {
+          ctx.beginPath();
+          ctx.roundRect(x0, y0, Math.max(6, w0), Math.max(6, h0), 4);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(x0, y0, Math.max(6, w0), Math.max(6, h0));
+          ctx.strokeRect(x0, y0, Math.max(6, w0), Math.max(6, h0));
+        }
+      }
+      return true;
+    };
+
+    try {
+      if (isPdf || /^data:application\/pdf/i.test(String(src)) || /\.pdf(\?|$)/i.test(String(src))) {
+        const pdf = await _loadPdfDocument(src);
+        if (!pdf) return false;
+        const page = await pdf.getPage(1);
+        const vp = page.getViewport({ scale: 2.8 });
+        const off = document.createElement('canvas');
+        off.width = Math.round(vp.width);
+        off.height = Math.round(vp.height);
+        const octx = off.getContext('2d', { alpha: false });
+        octx.fillStyle = '#FFFFFF';
+        octx.fillRect(0, 0, off.width, off.height);
+        await page.render({ canvasContext: octx, viewport: vp }).promise;
+        return drawCropped(off, off.width, off.height);
+      } else {
+        return await new Promise((resolve) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => resolve(drawCropped(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
+          img.onerror = () => resolve(false);
+          img.src = src;
+        });
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
   window.registerQuickLookContext = registerQuickLookContext;
   window.hydrateDocumentPreviews = hydrateDocumentPreviews;
   window.openDocumentQuickLook = openDocumentQuickLook;
   window.closeDocumentQuickLook = closeDocumentQuickLook;
+  window.renderFieldCropToCanvas = renderFieldCropToCanvas;
+})();
+
+// ============================================================================
+// SHEET COMPARER / DOUBLONS (FUTUR) — TOLÉRANCE ZÉRO · 2 PICKERS HORIZONTAUX
+// ============================================================================
+(function initFuturCompareModule() {
+  const cmpState = {
+    open: false,
+    mode: 'suspects', // 'suspects' | 'all' | 'history'
+    idA: null,
+    idB: null,
+    editMode: false,
+    openRows: new Set(),
+    wheelTimerA: null,
+    wheelTimerB: null
+  };
+
+  function _pairKey(id1, id2) {
+    const a = String(id1 || ''), b = String(id2 || '');
+    return a < b ? `${a}::${b}` : `${b}::${a}`;
+  }
+
+  function _ensureDistinctList() {
+    if (typeof db === 'undefined' || !db) return [];
+    if (!Array.isArray(db.distinctPersonPairs)) db.distinctPersonPairs = [];
+    return db.distinctPersonPairs;
+  }
+
+  function _ensureMergeHistory() {
+    if (typeof db === 'undefined' || !db) return [];
+    if (!Array.isArray(db.mergeHistory)) db.mergeHistory = [];
+    return db.mergeHistory;
+  }
+
+  function _safeClone(obj) {
+    try { return JSON.parse(JSON.stringify(obj)); } catch (_) { return null; }
+  }
+
+  function _syncCompareUndoBtn() {
+    const btn = document.getElementById('futur-cmp-undo-btn');
+    if (!btn) return;
+    const hist = _ensureMergeHistory();
+    const hasUndo = hist.length > 0;
+    btn.classList.toggle('is-invisible', !hasUndo);
+    btn.disabled = !hasUndo;
+    btn.title = hasUndo ? `Annuler la dernière fusion (${hist[hist.length - 1].dropName || ''})` : 'Aucune fusion à annuler';
+  }
+
+  function isMarkedDistinctPair(id1, id2) {
+    if (!id1 || !id2 || id1 === id2) return false;
+    return _ensureDistinctList().includes(_pairKey(id1, id2));
+  }
+
+  function _personDocsSummary(p) {
+    const labels = [];
+    let count = 0;
+    const actMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Autres' };
+    ['birth', 'marriage', 'death', 'other'].forEach(k => {
+      const ver = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+        ? (() => { const ev = findEnqueteEvent(p, k); return isEnqueteEventVerified(ev) ? ev : null; })()
+        : null;
+      const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(p.id, k) : null;
+      if (ver || dr) {
+        count++;
+        const yr = (ver && ver.year) || (dr && dr.year) || '';
+        labels.push(`${actMap[k]}${yr ? ` (${yr})` : ''}`);
+      }
+    });
+    if (Array.isArray(p.linkedAppearances)) {
+      p.linkedAppearances.forEach(a => {
+        if (!a) return;
+        count++;
+        const role = String(a.roleLabel || 'Mention').split('·')[0].trim();
+        labels.push(`${role}${a.year ? ` (${a.year})` : ''}`);
+      });
+    }
+    return { count, text: labels.length ? labels.slice(0, 4).join(', ') + (labels.length > 4 ? ` +${labels.length - 4}` : '') : 'Aucun document' };
+  }
+
+  function _formatDateProfile(exactDate, exactYear, estYear) {
+    if (exactDate && exactDate.day && exactDate.month && exactDate.year) {
+      return `${String(exactDate.day).padStart(2, '0')}/${String(exactDate.month).padStart(2, '0')}/${exactDate.year}`;
+    }
+    if (exactYear) return String(exactYear);
+    if (estYear) return `~${estYear} (âge)`;
+    return '';
+  }
+
+  function _formatNamesList(arr) {
+    if (!Array.isArray(arr) || !arr.length) return '';
+    return arr.map(x => `${(x.last || '').toUpperCase()} ${x.first || ''}`.trim()).filter(Boolean).slice(0, 2).join(' / ');
+  }
+
+  function _comparePairLists(listA, listB) {
+    if (!listA.length && !listB.length) return 'neutral';
+    if (!listA.length || !listB.length) return 'doubt';
+    let best = 'error';
+    listA.forEach(a => {
+      listB.forEach(b => {
+        const c = _auditCompareNames(a.last, a.first, b.last, b.first);
+        if (c.level === 'exact') best = 'exact';
+        else if (c.level === 'tolerated' && best !== 'exact') best = 'tolerated';
+        else if (c.level === 'warn' && best === 'error') best = 'warn';
+      });
+    });
+    if (best === 'exact' || best === 'tolerated') return 'match';
+    if (best === 'warn') return 'doubt';
+    return 'conflict';
+  }
+
+  function _formatEntityOriginSources(p) {
+    if (!p) return '—';
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const byId = new Map(people.map(x => [x.id, x]));
+    const fmtName = (x) => {
+      if (!x) return '';
+      const fn = String(x.firstName || '').trim();
+      const ln = String(x.lastName || '').trim().toLocaleUpperCase('fr-FR');
+      return `${fn} ${ln}`.trim() || ln || fn;
+    };
+    const parts = [];
+    const seen = new Set();
+    const pushPart = (txt) => {
+      const clean = String(txt || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        parts.push(clean);
+      }
+    };
+
+    // 1. Actes principaux propres à cette fiche
+    const ownActMap = { birth: 'Acte de naissance', marriage: 'Acte de mariage', death: 'Acte de décès', other: 'Acte (Autres)' };
+    ['birth', 'marriage', 'death', 'other'].forEach(k => {
+      const ver = (typeof findEnqueteEvent === 'function' && typeof isEnqueteEventVerified === 'function')
+        ? (() => { const ev = findEnqueteEvent(p, k); return (ev && (isEnqueteEventVerified(ev) || (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0))) ? ev : null; })()
+        : null;
+      const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(p.id, k) : null;
+      if (ver || dr) {
+        const yr = (ver && ver.year) || (dr && dr.year) || '';
+        pushPart(`${ownActMap[k]}${yr ? ` (${yr})` : ''}`);
+      }
+    });
+
+    // 2. Apparitions liées (Parent, Conjoint, Témoin, Déclarant, Parrain/Marraine, Maire/Officier)
+    const actLblMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Acte' };
+    if (Array.isArray(p.linkedAppearances)) {
+      p.linkedAppearances.forEach(a => {
+        if (!a) return;
+        const rk = String(a.roleKey || '');
+        const actLbl = a.actLabel || actLblMap[a.actKey] || 'Acte';
+        const subj = a.subjectPersonId ? byId.get(a.subjectPersonId) : null;
+        let targetName = subj ? fmtName(subj) : String(a.subjectName || '').trim();
+        const subjGender = subj ? String(subj.gender || '').toUpperCase() : '';
+
+        if (rk === 'father' || rk === 'mother') {
+          const rel = subjGender === 'F' ? 'de la fille' : 'du fils';
+          pushPart(`${actLbl} ${rel}${targetName ? ` (${targetName})` : ''}`);
+        } else if (rk === 'groomFather' || rk === 'groomMother') {
+          pushPart(`${actLbl} du fils${targetName ? ` (${targetName})` : ''}`);
+        } else if (rk === 'brideFather' || rk === 'brideMother') {
+          // Résoudre le nom de l'épouse (fille) si disponible
+          let brideName = '';
+          if (subj && Array.isArray(subj.spouseIds)) {
+            const sp = subj.spouseIds.map(sid => byId.get(sid)).find(x => x && (x.fatherId === p.id || x.motherId === p.id || x.gender === 'F'));
+            if (sp) brideName = fmtName(sp);
+          }
+          const finalName = brideName || targetName;
+          pushPart(`${actLbl} de la fille${finalName ? ` (${finalName})` : ''}`);
+        } else if (rk === 'groom' || rk === 'bride' || rk === 'spouse') {
+          pushPart(`${actLbl}${targetName ? ` avec ${targetName}` : ''}`);
+        } else {
+          const shortRole = String(a.roleLabel || 'Mention').split('·')[0].trim();
+          pushPart(`${shortRole} · ${actLbl}${targetName ? ` (${targetName})` : ''}`);
+        }
+      });
+    }
+
+    // 3. Repli relationnel si aucune linkedAppearance explicite
+    if (parts.length === 0) {
+      people.forEach(other => {
+        if (!other || other.id === p.id) return;
+        if (other.fatherId === p.id || other.motherId === p.id) {
+          const rel = other.gender === 'F' ? 'de la fille' : 'du fils';
+          pushPart(`Acte ${rel} (${fmtName(other)})`);
+        }
+      });
+    }
+
+    if (parts.length === 0) return '—';
+    const shown = parts.slice(0, 3).join(' / ');
+    return parts.length > 3 ? `${shown} (+${parts.length - 3})` : shown;
+  }
+
+  function _evaluatePairComparisonZeroTolerance(pA, pB) {
+    if (!pA || !pB || pA.id === pB.id) {
+      return { verdict: 'neutral', scorePct: 0, conflicts: [], doubts: [], matches: [], rows: [], alreadyDistinct: false };
+    }
+    const profA = _batchCollectCandidateNativeProfile(pA);
+    const profB = _batchCollectCandidateNativeProfile(pB);
+    const conflicts = [];
+    const doubts = [];
+    const matches = [];
+    const rows = [];
+    let score = 0;
+    let corroborations = 0;
+
+    // 1. Lien familial direct existant (impossible de fusionner parent & enfant ou époux !)
+    const isDirectFamilyLink =
+      pA.fatherId === pB.id || pA.motherId === pB.id ||
+      pB.fatherId === pA.id || pB.motherId === pA.id ||
+      (Array.isArray(pA.spouseIds) && pA.spouseIds.includes(pB.id)) ||
+      (Array.isArray(pB.spouseIds) && pB.spouseIds.includes(pA.id));
+    if (isDirectFamilyLink) {
+      conflicts.push('Déjà reliés directement comme parent/enfant ou conjoints');
+    }
+
+    const cmpH = window._extractCmpHelpers || {};
+    const _strictNameEq = (la, fa, lb, fb) => {
+      if (typeof cmpH.strictCompareFullName === 'function') return cmpH.strictCompareFullName(la, fa, lb, fb);
+      const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/['’\-_,.;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+      return norm(la) === norm(lb) && norm(fa) === norm(fb) && (!!norm(la) || !!norm(fa));
+    };
+    const _strictDateEq = (dA, rA, dB, yB, rB) => {
+      if (typeof cmpH.strictDatesEqual === 'function') return cmpH.strictDatesEqual(dA, rA, dB, yB, rB);
+      return String(rA || '').trim() === String(rB || '').trim();
+    };
+
+    // 2. Nom & Prénoms (Tolérance Zéro : moindre lettre ou 2e prénom manquant -> Rouge en haut)
+    const nameCmp = _auditCompareNames(pA.lastName, pA.firstName, pB.lastName, pB.firstName);
+    const lastA = String(pA.lastName || '').trim().toLocaleUpperCase('fr-FR');
+    const firstA = String(pA.firstName || '').trim();
+    const lastB = String(pB.lastName || '').trim().toLocaleUpperCase('fr-FR');
+    const firstB = String(pB.firstName || '').trim();
+    const nameA = `${lastA} ${firstA}`.trim() || 'Inconnu';
+    const nameB = `${lastB} ${firstB}`.trim() || 'Inconnu';
+    const exactFullName = _strictNameEq(lastA, firstA, lastB, firstB);
+    let nameStatus = exactFullName ? 'match' : 'conflict';
+    if (exactFullName) {
+      score += 0.56;
+      matches.push('Nom & prénoms strictement identiques');
+    } else if (nameCmp.level === 'exact' || nameCmp.level === 'tolerated') {
+      score += 0.48;
+      conflicts.push(`Identité différente (${nameA} ≠ ${nameB})`);
+    } else if (nameCmp.level === 'warn') {
+      score += 0.30;
+      conflicts.push(`Identité différente (${nameA} ≠ ${nameB})`);
+    } else {
+      conflicts.push(`Noms différents (${nameA} ≠ ${nameB})`);
+    }
+    rows.push({
+      key: 'identity', label: 'Identité',
+      valA: nameA, valB: nameB,
+      lastA, firstA, lastB, firstB,
+      isPersonName: true, status: nameStatus, editable: true, hasProof: true
+    });
+
+    // 3. Sexe
+    const gLabel = (g) => g === 'M' ? 'Masculin' : (g === 'F' ? 'Féminin' : '—');
+    let gStatus = 'neutral';
+    if (profA.gender && profB.gender) {
+      if (profA.gender === profB.gender) {
+        gStatus = 'match';
+        score += 0.02;
+      } else {
+        gStatus = 'conflict';
+        score -= 0.45;
+        conflicts.push(`Sexe opposé (${gLabel(profA.gender)} ≠ ${gLabel(profB.gender)})`);
+      }
+    } else if (profA.gender || profB.gender) {
+      gStatus = 'doubt';
+      doubts.push('Sexe non renseigné sur une des deux fiches');
+    }
+    rows.push({
+      key: 'sex', label: 'Sexe',
+      valA: gLabel(profA.gender), valB: gLabel(profB.gender),
+      rawA: profA.gender || '', rawB: profB.gender || '',
+      status: gStatus, editable: true, hasProof: true
+    });
+
+    // 4. Naissance (Tolérance Zéro sur jour/mois/année)
+    const bValA = _formatDateProfile(profA.birthDate, profA.birthYear, profA.estBirthYear) || '—';
+    const bValB = _formatDateProfile(profB.birthDate, profB.birthYear, profB.estBirthYear) || '—';
+    const bYrA = profA.birthYear || profA.estBirthYear || null;
+    const bYrB = profB.birthYear || profB.estBirthYear || null;
+    let bStatus = 'neutral';
+    if (bValA !== '—' && bValB !== '—') {
+      if (_strictDateEq(profA.birthDate, bValA, profB.birthDate, profB.birthYear, bValB)) {
+        bStatus = 'match';
+        score += 0.28; corroborations += 2;
+        matches.push(`Date de naissance exacte (${bValA})`);
+      } else {
+        bStatus = 'conflict';
+        const diff = (bYrA && bYrB) ? Math.abs(bYrA - bYrB) : 99;
+        if (diff <= 1) { score += 0.14; corroborations += 1; }
+        else if (diff > 4) { score -= 0.58; }
+        conflicts.push(`Date de naissance différente (${bValA} ≠ ${bValB})`);
+      }
+    } else if (bValA !== '—' || bValB !== '—') {
+      bStatus = 'doubt';
+      doubts.push('Date de naissance manquante sur une des deux fiches');
+    } else {
+      doubts.push('Aucune date de naissance ni âge sur les deux fiches');
+    }
+    rows.push({ key: 'birth', label: 'Naissance', valA: bValA, valB: bValB, status: bStatus, editable: true, hasProof: true });
+
+    // 5. Décès (Tolérance Zéro sur jour/mois/année)
+    const dValA = _formatDateProfile(profA.deathDate, profA.deathYear, null) || '—';
+    const dValB = _formatDateProfile(profB.deathDate, profB.deathYear, null) || '—';
+    let dStatus = 'neutral';
+    if (dValA !== '—' && dValB !== '—') {
+      if (_strictDateEq(profA.deathDate, dValA, profB.deathDate, profB.deathYear, dValB)) {
+        dStatus = 'match';
+        score += 0.20; corroborations += 1;
+        matches.push(`Décès strictement identique (${dValA})`);
+      } else {
+        dStatus = 'conflict';
+        score -= 0.55;
+        conflicts.push(`Date de décès différente (${dValA} ≠ ${dValB})`);
+      }
+    } else if (dValA !== '—' || dValB !== '—') {
+      dStatus = 'doubt';
+    }
+    rows.push({ key: 'death', label: 'Décès', valA: dValA, valB: dValB, status: dStatus, editable: true, hasProof: true });
+
+    const strictCompareNameLists = (listA, listB) => {
+      if (!listA.length && !listB.length) return 'neutral';
+      if (!listA.length || !listB.length) return 'doubt';
+      const hit = listA.some(a => listB.some(b => _strictNameEq(a.last, a.first, b.last, b.first)));
+      return hit ? 'match' : 'conflict';
+    };
+
+    // 6. Père
+    const fValA = _formatNamesList(profA.fathers) || '—';
+    const fValB = _formatNamesList(profB.fathers) || '—';
+    const firstFA = (profA.fathers && profA.fathers[0]) || null;
+    const firstFB = (profB.fathers && profB.fathers[0]) || null;
+    const fStatus = strictCompareNameLists(profA.fathers, profB.fathers);
+    if (fStatus === 'match') { score += 0.16; corroborations += 1; matches.push('Père strictement identique'); }
+    else if (fStatus === 'conflict') { score -= 0.35; conflicts.push(`Pères différents (${fValA} ≠ ${fValB})`); }
+    else if (fStatus === 'doubt') { doubts.push('Père renseigné sur une seule fiche'); }
+    rows.push({
+      key: 'father', label: 'Père',
+      valA: fValA, valB: fValB,
+      lastA: firstFA ? String(firstFA.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstA: firstFA ? String(firstFA.first || '') : '',
+      lastB: firstFB ? String(firstFB.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstB: firstFB ? String(firstFB.first || '') : '',
+      isPersonName: true, status: fStatus, editable: true, hasProof: true
+    });
+
+    // 7. Mère
+    const mValA = _formatNamesList(profA.mothers) || '—';
+    const mValB = _formatNamesList(profB.mothers) || '—';
+    const firstMA = (profA.mothers && profA.mothers[0]) || null;
+    const firstMB = (profB.mothers && profB.mothers[0]) || null;
+    const mStatus = strictCompareNameLists(profA.mothers, profB.mothers);
+    if (mStatus === 'match') { score += 0.16; corroborations += 1; matches.push('Mère strictement identique'); }
+    else if (mStatus === 'conflict') { score -= 0.35; conflicts.push(`Mères différentes (${mValA} ≠ ${mValB})`); }
+    else if (mStatus === 'doubt') { doubts.push('Mère renseignée sur une seule fiche'); }
+    rows.push({
+      key: 'mother', label: 'Mère',
+      valA: mValA, valB: mValB,
+      lastA: firstMA ? String(firstMA.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstA: firstMA ? String(firstMA.first || '') : '',
+      lastB: firstMB ? String(firstMB.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstB: firstMB ? String(firstMB.first || '') : '',
+      isPersonName: true, status: mStatus, editable: true, hasProof: true
+    });
+
+    // 8. Conjoint(s)
+    const spValA = _formatNamesList(profA.spouses) || '—';
+    const spValB = _formatNamesList(profB.spouses) || '—';
+    const firstSpA = (profA.spouses && profA.spouses[0]) || null;
+    const firstSpB = (profB.spouses && profB.spouses[0]) || null;
+    const spStatus = strictCompareNameLists(profA.spouses, profB.spouses);
+    if (spStatus === 'match') { score += 0.16; corroborations += 1; matches.push('Conjoint strictement identique'); }
+    else if (spStatus === 'conflict') { conflicts.push(`Conjoint différent (${spValA} ≠ ${spValB})`); }
+    rows.push({
+      key: 'spouse', label: 'Conjoint(s)',
+      valA: spValA, valB: spValB,
+      lastA: firstSpA ? String(firstSpA.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstA: firstSpA ? String(firstSpA.first || '') : '',
+      lastB: firstSpB ? String(firstSpB.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstB: firstSpB ? String(firstSpB.first || '') : '',
+      isPersonName: true, status: spStatus, editable: true, hasProof: true
+    });
+
+    // 9A. Lieu de naissance (Strict : une personne ne peut naître que dans une seule commune !)
+    const bpTokA = Array.from(profA.birthPlaces);
+    const bpTokB = Array.from(profB.birthPlaces);
+    const bpValA = (profA.birthPlaceLabels && profA.birthPlaceLabels.length) ? profA.birthPlaceLabels.slice(0, 2).join(', ') : '—';
+    const bpValB = (profB.birthPlaceLabels && profB.birthPlaceLabels.length) ? profB.birthPlaceLabels.slice(0, 2).join(', ') : '—';
+    let bpStatus = 'neutral';
+    if (bpTokA.length && bpTokB.length) {
+      const sameBp = bpTokA.some(c => profB.birthPlaces.has(c));
+      if (sameBp) { bpStatus = 'match'; score += 0.10; corroborations += 1; matches.push('Même lieu de naissance'); }
+      else { bpStatus = 'conflict'; score -= 0.35; conflicts.push(`Lieu de naissance différent (${bpValA} ≠ ${bpValB})`); }
+    } else if (bpTokA.length || bpTokB.length) {
+      bpStatus = 'doubt';
+    }
+    rows.push({ key: 'birthPlace', label: 'Lieu de naissance', valA: bpValA, valB: bpValB, status: bpStatus, editable: true, hasProof: true });
+
+    // 9B. Domicile (Résidence à l'acte)
+    const resTokA = Array.from(profA.residences);
+    const resTokB = Array.from(profB.residences);
+    const resValA = (profA.residenceLabels && profA.residenceLabels.length) ? profA.residenceLabels.slice(0, 2).join(', ') : '—';
+    const resValB = (profB.residenceLabels && profB.residenceLabels.length) ? profB.residenceLabels.slice(0, 2).join(', ') : '—';
+    let resStatus = 'neutral';
+    if (resTokA.length && resTokB.length) {
+      const sharedRes = resTokA.some(c => profB.residences.has(c));
+      if (sharedRes) { resStatus = 'match'; score += 0.08; corroborations += 1; matches.push('Même domicile'); }
+      else { resStatus = 'conflict'; score -= 0.06; conflicts.push(`Domicile différent (${resValA} ≠ ${resValB})`); }
+    } else if (resTokA.length || resTokB.length) {
+      resStatus = 'doubt';
+    }
+    rows.push({ key: 'residence', label: 'Domicile', valA: resValA, valB: resValB, status: resStatus, editable: true, hasProof: true });
+
+    // 9C. Mairie de l'acte (Commune où le document a été dressé — jamais un faux conflit si 2 actes proviennent de 2 mairies)
+    const actTokA = Array.from(profA.actPlaces);
+    const actTokB = Array.from(profB.actPlaces);
+    const actValA = (profA.actPlaceLabels && profA.actPlaceLabels.length) ? profA.actPlaceLabels.slice(0, 2).join(', ') : '—';
+    const actValB = (profB.actPlaceLabels && profB.actPlaceLabels.length) ? profB.actPlaceLabels.slice(0, 2).join(', ') : '—';
+    let actPlStatus = 'neutral';
+    if (actTokA.length && actTokB.length) {
+      if (actTokA.some(c => profB.actPlaces.has(c))) {
+        actPlStatus = 'match';
+        score += 0.04;
+        matches.push("Même mairie d'acte");
+      } else {
+        actPlStatus = 'neutral';
+      }
+    }
+    rows.push({ key: 'actPlace', label: "Mairie de l'acte", valA: actValA, valB: actValB, status: actPlStatus, editable: true, hasProof: true });
+
+    // 10. Professions (Tolérance Zéro si les 2 sont renseignées et diffèrent)
+    const occA = Array.from(profA.occupations);
+    const occB = Array.from(profB.occupations);
+    const oValA = occA.length ? occA.slice(0, 2).join(', ') : '—';
+    const oValB = occB.length ? occB.slice(0, 2).join(', ') : '—';
+    let oStatus = 'neutral';
+    if (occA.length && occB.length) {
+      const hitO = occA.some(a => occB.some(b => a === b));
+      if (hitO) { oStatus = 'match'; score += 0.04; matches.push('Même profession'); }
+      else { oStatus = 'conflict'; conflicts.push(`Profession différente (${oValA} ≠ ${oValB})`); }
+    }
+    rows.push({ key: 'occupation', label: 'Profession', valA: oValA, valB: oValB, status: oStatus, editable: true, hasProof: true });
+
+    // 11. Provenance / Source(s) d'origine des deux entités (ex. Naissance du fils (Andreas Boulanger) / ...)
+    const srcValA = _formatEntityOriginSources(pA);
+    const srcValB = _formatEntityOriginSources(pB);
+    rows.push({
+      key: 'source',
+      label: 'Source(s)',
+      valA: srcValA,
+      valB: srcValB,
+      status: 'neutral',
+      editable: false,
+      hasProof: true
+    });
+
+    // Contrôle silencieux de la chronologie fusionnée (sans ligne Chronologie/Documents superflue)
+    const chronoIssues = [];
+    const combBirth = profA.birthYear || profB.birthYear || null;
+    const combDeath = profA.deathYear || profB.deathYear || null;
+    if (combBirth && combDeath) {
+      if (combDeath < combBirth) chronoIssues.push(`Décès (${combDeath}) avant naissance (${combBirth})`);
+      else if (combDeath - combBirth > 115) chronoIssues.push(`Durée de vie impossible (${combDeath - combBirth} ans)`);
+    }
+    const allYears = [];
+    [pA, pB].forEach(px => {
+      if (Array.isArray(px.linkedAppearances)) {
+        px.linkedAppearances.forEach(a => {
+          if (!a || !a.year) return;
+          const y = Number(a.year);
+          allYears.push({ y, label: a.roleLabel || 'Acte', dead: /dec|d[ée]c[ée]d|feu/i.test(String(a.aliveChoice || '')), isFather: a.roleKey === 'father' });
+        });
+      }
+    });
+    allYears.forEach(it => {
+      if (combBirth && it.y < combBirth) chronoIssues.push(`${it.label} (${it.y}) avant naissance (${combBirth})`);
+      if (combDeath && !it.dead && it.y > combDeath + (it.isFather ? 1 : 0)) chronoIssues.push(`${it.label} (${it.y}) après décès (${combDeath})`);
+    });
+    if (chronoIssues.length > 0) {
+      conflicts.push(...chronoIssues);
+    }
+
+    if (corroborations === 0 && conflicts.length === 0) {
+      doubts.unshift('Correspondance basée uniquement sur le nom (0 preuve indépendante croisée)');
+    } else if (corroborations === 1 && conflicts.length === 0) {
+      doubts.unshift('Une seule preuve croisée : vérifie bien avant de fusionner');
+    }
+
+    const maxAllowed = conflicts.length > 0 ? 0.35 : (corroborations >= 2 ? 1.0 : (corroborations === 1 ? 0.84 : 0.58));
+    const scorePct = Math.round(Math.max(0, Math.min(maxAllowed, score)) * 100);
+    const verdict = conflicts.length > 0 ? 'conflict' : ((scorePct >= 95 && doubts.length === 0) ? 'strong' : 'doubt');
+
+    return {
+      verdict,
+      scorePct,
+      corroborations,
+      conflicts: Array.from(new Set(conflicts)),
+      doubts: Array.from(new Set(doubts)),
+      matches: Array.from(new Set(matches)),
+      rows,
+      alreadyDistinct: isMarkedDistinctPair(pA.id, pB.id)
+    };
+  }
+
+  function findAllSuspectDuplicatePairs() {
+    if (typeof db === 'undefined' || !Array.isArray(db.people)) return { pairs: [], byPersonId: new Map() };
+    const nativePeople = db.people.filter(isBatchAppNativePerson);
+    const pairs = [];
+    const byPersonId = new Map();
+
+    for (let i = 0; i < nativePeople.length; i++) {
+      for (let j = i + 1; j < nativePeople.length; j++) {
+        const a = nativePeople[i];
+        const b = nativePeople[j];
+        if (isMarkedDistinctPair(a.id, b.id)) continue;
+        // Exclure les liens parent/enfant ou conjoints déjà prouvés de la file automatique des suspects
+        const alreadyFamily =
+          a.fatherId === b.id || a.motherId === b.id ||
+          b.fatherId === a.id || b.motherId === a.id ||
+          (Array.isArray(a.spouseIds) && a.spouseIds.includes(b.id));
+        if (alreadyFamily) continue;
+
+        const cmp = _auditCompareNames(a.lastName, a.firstName, b.lastName, b.firstName);
+        if (cmp.level === 'error' || cmp.level === 'skip') continue;
+        const evalRes = _evaluatePairComparisonZeroTolerance(a, b);
+        const rec = { idA: a.id, idB: b.id, a, b, scorePct: evalRes.scorePct, verdict: evalRes.verdict };
+        pairs.push(rec);
+        if (!byPersonId.has(a.id)) byPersonId.set(a.id, []);
+        if (!byPersonId.has(b.id)) byPersonId.set(b.id, []);
+        byPersonId.get(a.id).push({ other: b, scorePct: evalRes.scorePct, verdict: evalRes.verdict });
+        byPersonId.get(b.id).push({ other: a, scorePct: evalRes.scorePct, verdict: evalRes.verdict });
+      }
+    }
+
+    pairs.sort((x, y) => y.scorePct - x.scorePct);
+    byPersonId.forEach(arr => arr.sort((x, y) => y.scorePct - x.scorePct));
+    return { pairs, byPersonId };
+  }
+
+  function updateFuturCompareBadge() {
+    const badge = document.getElementById('futur-compare-badge');
+    if (!badge) return;
+    const { pairs } = findAllSuspectDuplicatePairs();
+    if (pairs.length > 0) {
+      badge.textContent = pairs.length > 99 ? '99+' : String(pairs.length);
+      badge.classList.remove('hidden');
+    } else {
+      badge.textContent = '0';
+      badge.classList.add('hidden');
+    }
+  }
+
+  function _personPickerLabel(p, extraPct = null) {
+    const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(p) : '';
+    const spanTxt = span && span !== 'Dates n.c.' ? ` (${span})` : '';
+    const pctTxt = (typeof extraPct === 'number') ? ` · ${extraPct}%` : '';
+    return `${(p.lastName || '').toUpperCase()} ${p.firstName || ''}${spanTxt}${pctTxt}`.trim();
+  }
+
+  function _getPickerLists() {
+    const nativePeople = (typeof db !== 'undefined' && Array.isArray(db.people))
+      ? db.people.filter(isBatchAppNativePerson).sort((a, b) => `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`))
+      : [];
+    const { pairs, byPersonId } = findAllSuspectDuplicatePairs();
+
+    if (cmpState.mode === 'suspects' && pairs.length > 0) {
+      const seenA = new Set();
+      const listA = [];
+      pairs.forEach(pr => {
+        [pr.a, pr.b].forEach(p => {
+          if (!seenA.has(p.id)) {
+            seenA.add(p.id);
+            const top = (byPersonId.get(p.id) || [])[0];
+            listA.push({ id: p.id, person: p, label: _personPickerLabel(p, top ? top.scorePct : null) });
+          }
+        });
+      });
+      if (!cmpState.idA || !listA.some(x => x.id === cmpState.idA)) {
+        cmpState.idA = pairs[0].idA;
+      }
+      const candsB = byPersonId.get(cmpState.idA) || [];
+      const listB = candsB.map(c => ({ id: c.other.id, person: c.other, label: _personPickerLabel(c.other, c.scorePct) }));
+      if (!cmpState.idB || !listB.some(x => x.id === cmpState.idB)) {
+        cmpState.idB = listB[0] ? listB[0].id : null;
+      }
+      return { listA, listB, suspectCount: pairs.length, totalCount: nativePeople.length };
+    }
+
+    // Mode 'all' ou aucun suspect restant
+    const listA = nativePeople.map(p => ({ id: p.id, person: p, label: _personPickerLabel(p) }));
+    const listB = nativePeople.map(p => ({ id: p.id, person: p, label: _personPickerLabel(p) }));
+    if (!cmpState.idA || !listA.some(x => x.id === cmpState.idA)) {
+      cmpState.idA = listA[0] ? listA[0].id : null;
+    }
+    if (!cmpState.idB || !listB.some(x => x.id === cmpState.idB) || (listB.length > 1 && cmpState.idB === cmpState.idA)) {
+      const alt = listB.find(x => x.id !== cmpState.idA);
+      cmpState.idB = alt ? alt.id : (listB[0] ? listB[0].id : null);
+    }
+    return { listA, listB, suspectCount: pairs.length, totalCount: nativePeople.length };
+  }
+
+  function _findPersonSourceHelper(person, rowKey) {
+    const cmpH = window._extractCmpHelpers || {};
+    return (typeof cmpH.findTreeSourceForRow === 'function') ? cmpH.findTreeSourceForRow(person, rowKey) : null;
+  }
+
+  function _isCellEmptyHelper(val) {
+    const s = String(val == null ? '' : val).trim();
+    return !s || s === '—' || s === '-';
+  }
+
+  function _hydrateFuturCompareProofCanvasesForRow(rowKey) {
+    if (!rowKey || typeof window.renderFieldCropToCanvas !== 'function') return;
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const pA = people.find(x => x.id === cmpState.idA);
+    const pB = people.find(x => x.id === cmpState.idB);
+    const cLeft = document.getElementById(`futur-cmp-crop-left-${rowKey}`);
+    if (cLeft && !cLeft.dataset.rendered && pA) {
+      const sA = _findPersonSourceHelper(pA, rowKey);
+      if (sA && sA.scanSrc) {
+        cLeft.dataset.rendered = '1';
+        window.renderFieldCropToCanvas(cLeft, sA.scanSrc, sA.isPdf, sA.box);
+      }
+    }
+    const cRight = document.getElementById(`futur-cmp-crop-right-${rowKey}`);
+    if (cRight && !cRight.dataset.rendered && pB) {
+      const sB = _findPersonSourceHelper(pB, rowKey);
+      if (sB && sB.scanSrc) {
+        cRight.dataset.rendered = '1';
+        window.renderFieldCropToCanvas(cRight, sB.scanSrc, sB.isPdf, sB.box);
+      }
+    }
+  }
+
+  function _hydrateExpandedFuturCompareCanvases() {
+    if (!cmpState.openRows) return;
+    cmpState.openRows.forEach(rk => _hydrateFuturCompareProofCanvasesForRow(rk));
+  }
+
+  function toggleFuturCompareRowDrawer(rowKey) {
+    if (!rowKey) return;
+    const willOpen = !cmpState.openRows.has(rowKey);
+    if (willOpen) {
+      Array.from(cmpState.openRows).forEach(otherKey => {
+        if (otherKey === rowKey) return;
+        cmpState.openRows.delete(otherKey);
+        const od = document.getElementById(`futur-cmp-drawer-${otherKey}`);
+        const oa = document.getElementById(`futur-cmp-arrow-${otherKey}`);
+        if (od) od.classList.remove('is-open');
+        if (oa) {
+          oa.classList.remove('is-open');
+          oa.setAttribute('aria-expanded', 'false');
+        }
+      });
+      cmpState.openRows.add(rowKey);
+    } else {
+      cmpState.openRows.delete(rowKey);
+    }
+    const drawer = document.getElementById(`futur-cmp-drawer-${rowKey}`);
+    const arrow = document.getElementById(`futur-cmp-arrow-${rowKey}`);
+    if (drawer) drawer.classList.toggle('is-open', willOpen);
+    if (arrow) {
+      arrow.classList.toggle('is-open', willOpen);
+      arrow.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+    if (willOpen) {
+      requestAnimationFrame(() => _hydrateFuturCompareProofCanvasesForRow(rowKey));
+    }
+  }
+
+  function toggleFuturCompareEditMode() {
+    if (cmpState.mode === 'history') return;
+    if (cmpState.editMode && document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('extract-cmp-edit-span')) {
+      document.activeElement.blur();
+    }
+    cmpState.editMode = !cmpState.editMode;
+    const editBtn = document.getElementById('futur-cmp-edit-btn');
+    const hostEl = document.getElementById('futur-cmp-result-host');
+    const footerWrap = document.getElementById('futur-cmp-footer-wrap');
+    if (footerWrap) footerWrap.classList.toggle('is-collapsed', cmpState.editMode);
+    if (editBtn) {
+      editBtn.classList.toggle('is-active', cmpState.editMode);
+      const t = cmpState.editMode ? 'Valider les modifications' : 'Modifier les champs';
+      editBtn.setAttribute('title', t);
+      editBtn.setAttribute('aria-label', t);
+      editBtn.setAttribute('aria-pressed', cmpState.editMode ? 'true' : 'false');
+    }
+    if (hostEl) {
+      hostEl.classList.toggle('is-editing', cmpState.editMode);
+      hostEl.querySelectorAll('.extract-cmp-edit-span').forEach(sp => {
+        sp.setAttribute('contenteditable', cmpState.editMode ? 'true' : 'false');
+      });
+      hostEl.querySelectorAll('.extract-cmp-edit-select').forEach(sel => {
+        sel.disabled = !cmpState.editMode;
+      });
+    }
+  }
+
+  function commitFuturCompareNamePairBlur(spanEl, side, rowKey) {
+    if (!spanEl || !spanEl.isContentEditable) return;
+    const pair = spanEl.closest('.extract-cmp-name-pair');
+    if (!pair) return;
+    const lastEl = pair.querySelector('[data-name-part="last"]');
+    const firstEl = pair.querySelector('[data-name-part="first"]');
+    const rawLast = lastEl ? lastEl.textContent.trim().replace(/^—$/, '') : '';
+    const rawFirst = firstEl ? firstEl.textContent.trim().replace(/^—$/, '') : '';
+    const normLast = rawLast.toLocaleUpperCase('fr-FR');
+    const normFirst = (rawFirst && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(rawFirst) : rawFirst;
+    const origLast = lastEl ? (lastEl.getAttribute('data-orig-val') || '') : '';
+    const origFirst = firstEl ? (firstEl.getAttribute('data-orig-val') || '') : '';
+    if (lastEl) lastEl.textContent = normLast || (!normFirst ? '—' : '');
+    if (firstEl) firstEl.textContent = normFirst;
+    if (normLast !== origLast || normFirst !== origFirst) {
+      applyFuturCompareInlineEdit(side, rowKey, `${normLast} ${normFirst}`.trim(), { last: normLast, first: normFirst });
+    }
+  }
+
+  function applyFuturCompareInlineEdit(side, rowKey, rawValue, explicitParts = null) {
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const targetId = side === 'left' ? cmpState.idA : cmpState.idB;
+    const tp = people.find(x => x.id === targetId);
+    if (!tp) return;
+    const cmpH = window._extractCmpHelpers || {};
+    if (typeof cmpH.updateNativePersonFieldEverywhere === 'function') {
+      cmpH.updateNativePersonFieldEverywhere(tp, rowKey, rawValue, explicitParts);
+    }
+    if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+    if (typeof savePersonMetaSidecar === 'function') savePersonMetaSidecar();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    if (typeof renderPersonFiche === 'function' && activeFichePersonId === tp.id) renderPersonFiche();
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+    updateFuturCompareBadge();
+    if (typeof showToast === 'function') showToast('Fiche mise à jour');
+    _renderComparisonTableAndFooter();
+  }
+
+  function _renderComparisonTableAndFooter() {
+    const tableHost = document.getElementById('futur-cmp-result-host');
+    const footerHost = document.getElementById('futur-cmp-footer');
+    const footerWrap = document.getElementById('futur-cmp-footer-wrap');
+    const editBtn = document.getElementById('futur-cmp-edit-btn');
+    if (!tableHost || !footerHost) return;
+    const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const pA = people.find(x => x.id === cmpState.idA);
+    const pB = people.find(x => x.id === cmpState.idB);
+    const isEditing = !!cmpState.editMode;
+
+    if (editBtn) {
+      const canEdit = !!(pA && pB && pA.id !== pB.id && cmpState.mode !== 'history');
+      editBtn.classList.toggle('is-invisible', !canEdit);
+      editBtn.disabled = !canEdit;
+      editBtn.classList.toggle('is-active', isEditing && canEdit);
+      const t = isEditing ? 'Valider les modifications' : 'Modifier les champs';
+      editBtn.setAttribute('title', t);
+      editBtn.setAttribute('aria-label', t);
+      editBtn.setAttribute('aria-pressed', (isEditing && canEdit) ? 'true' : 'false');
+    }
+    if (footerWrap) footerWrap.classList.toggle('is-collapsed', isEditing);
+
+    if (!pA || !pB) {
+      tableHost.innerHTML = `<div class="futur-cmp-empty">Aucun doublon suspect à arbitrer pour le moment.</div>`;
+      footerHost.innerHTML = '';
+      return;
+    }
+    if (pA.id === pB.id) {
+      tableHost.innerHTML = `<div class="futur-cmp-empty">Sélectionne deux fiches différentes dans les deux rouleaux ci-dessus.</div>`;
+      footerHost.innerHTML = '';
+      return;
+    }
+
+    const res = _evaluatePairComparisonZeroTolerance(pA, pB);
+
+    const statusIcon = (st) => {
+      if (st === 'match') return `<span class="futur-cmp-dot is-match" title="Concordant">✓</span>`;
+      if (st === 'conflict') return `<span class="futur-cmp-dot is-conflict" title="Conflit">≠</span>`;
+      if (st === 'doubt') return `<span class="futur-cmp-dot is-doubt" title="Différence / à vérifier">?</span>`;
+      return `<span class="futur-cmp-dot is-neutral">·</span>`;
+    };
+
+    const renderCellContent = (row, side) => {
+      const val = side === 'left' ? row.valA : row.valB;
+      if (!row.editable) return esc(val);
+      if (row.key === 'sex') {
+        const rawG = side === 'left' ? (row.rawA || '') : (row.rawB || '');
+        return `
+          <select class="extract-cmp-edit-select is-${side}" ${isEditing ? '' : 'disabled'}
+                  onchange="applyFuturCompareInlineEdit('${side}', 'sex', this.value)"
+                  onclick="if(this && !this.disabled) event.stopPropagation()">
+            <option value="" ${!rawG ? 'selected' : ''}>—</option>
+            <option value="M" ${rawG === 'M' ? 'selected' : ''}>Masculin</option>
+            <option value="F" ${rawG === 'F' ? 'selected' : ''}>Féminin</option>
+          </select>
+        `;
+      }
+      if (row.isPersonName) {
+        const lRaw = String(side === 'left' ? (row.lastA || '') : (row.lastB || '')).trim().toLocaleUpperCase('fr-FR');
+        const fRaw = String(side === 'left' ? (row.firstA || '') : (row.firstB || '')).trim();
+        const isBothEmpty = !lRaw && !fRaw;
+        return `
+          <span class="extract-cmp-name-pair is-${side}" data-pair-side="${side}" data-pair-key="${row.key}">
+            <span class="extract-cmp-edit-span is-surname is-${side}"
+                  data-edit-side="${side}" data-edit-key="${row.key}" data-name-part="last"
+                  data-orig-val="${esc(lRaw)}"
+                  contenteditable="${isEditing ? 'true' : 'false'}"
+                  spellcheck="false"
+                  onclick="if(this.isContentEditable) event.stopPropagation()"
+                  onfocus="if(this.isContentEditable && (this.textContent.trim()==='—'||this.textContent.trim()==='NOM')){ this.textContent=''; }"
+                  onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+                  onblur="commitFuturCompareNamePairBlur(this, '${side}', '${row.key}')">${esc(lRaw || (isBothEmpty ? '—' : ''))}</span>
+            <span class="extract-cmp-edit-span is-firstname is-${side}"
+                  data-edit-side="${side}" data-edit-key="${row.key}" data-name-part="first"
+                  data-orig-val="${esc(fRaw)}"
+                  contenteditable="${isEditing ? 'true' : 'false'}"
+                  spellcheck="false"
+                  onclick="if(this.isContentEditable) event.stopPropagation()"
+                  onfocus="if(this.isContentEditable && (this.textContent.trim()==='—'||this.textContent.trim()==='Prénoms')){ this.textContent=''; }"
+                  onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+                  onblur="commitFuturCompareNamePairBlur(this, '${side}', '${row.key}')">${esc(fRaw)}</span>
+          </span>
+        `;
+      }
+      const origRaw = _isCellEmptyHelper(val) ? '' : String(val);
+      return `
+        <span class="extract-cmp-edit-span is-${side}"
+              data-edit-side="${side}"
+              data-edit-key="${row.key}"
+              data-orig-val="${esc(origRaw)}"
+              contenteditable="${isEditing ? 'true' : 'false'}"
+              spellcheck="false"
+              onclick="if(this.isContentEditable) event.stopPropagation()"
+              onfocus="if(this.isContentEditable && this.textContent.trim()==='—'){ this.textContent=''; }"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+              onblur="if(this.isContentEditable){ const nv=this.textContent.trim(); const ov=this.getAttribute('data-orig-val')||''; if(nv!==ov){ applyFuturCompareInlineEdit('${side}', '${row.key}', nv); } else if(!nv){ this.textContent='—'; } }">${esc(val)}</span>
+      `;
+    };
+
+    const renderProofDrawer = (row) => {
+      if (!row.hasProof) return '';
+      const isOpen = cmpState.openRows.has(row.key);
+      const sA = _findPersonSourceHelper(pA, row.key);
+      const sB = _findPersonSourceHelper(pB, row.key);
+
+      const leftCtxId = (sA && sA.scanSrc && typeof window.registerQuickLookContext === 'function')
+        ? window.registerQuickLookContext({
+            isPdf: !!sA.isPdf,
+            boxes: sA.boxes || {},
+            ext: sA.ext || null,
+            focusBox: sA.box || null,
+            docs: Array.isArray(sA.qlDocs) && sA.qlDocs.length ? sA.qlDocs : undefined,
+            activeDocIdx: typeof sA.activeDocIdx === 'number' ? sA.activeDocIdx : 0
+          })
+        : '';
+      const rightCtxId = (sB && sB.scanSrc && typeof window.registerQuickLookContext === 'function')
+        ? window.registerQuickLookContext({
+            isPdf: !!sB.isPdf,
+            boxes: sB.boxes || {},
+            ext: sB.ext || null,
+            focusBox: sB.box || null,
+            docs: Array.isArray(sB.qlDocs) && sB.qlDocs.length ? sB.qlDocs : undefined,
+            activeDocIdx: typeof sB.activeDocIdx === 'number' ? sB.activeDocIdx : 0
+          })
+        : '';
+
+      const leftImgHtml = (sA && sA.scanSrc)
+        ? `<div class="extract-cmp-pure-img"
+                data-quicklook-src="${esc(sA.scanSrc)}"
+                data-quicklook-title="${esc(sA.actLabel)}${sA.year ? ` (${esc(sA.year)})` : ''}"
+                data-quicklook-is-pdf="${sA.isPdf ? '1' : '0'}"
+                ${leftCtxId ? `data-quicklook-ctx="${esc(leftCtxId)}"` : ''}
+                title="Appui long pour ouvrir dans la visionneuse">
+             <canvas id="futur-cmp-crop-left-${row.key}" class="extract-cmp-crop-canvas"></canvas>
+           </div>`
+        : `<div class="extract-cmp-pure-empty">—</div>`;
+
+      const rightImgHtml = (sB && sB.scanSrc)
+        ? `<div class="extract-cmp-pure-img"
+                data-quicklook-src="${esc(sB.scanSrc)}"
+                data-quicklook-title="${esc(sB.actLabel)}${sB.year ? ` (${esc(sB.year)})` : ''}"
+                data-quicklook-is-pdf="${sB.isPdf ? '1' : '0'}"
+                ${rightCtxId ? `data-quicklook-ctx="${esc(rightCtxId)}"` : ''}
+                title="Appui long pour ouvrir dans la visionneuse">
+             <canvas id="futur-cmp-crop-right-${row.key}" class="extract-cmp-crop-canvas"></canvas>
+           </div>`
+        : `<div class="extract-cmp-pure-empty">—</div>`;
+
+      return `
+        <div id="futur-cmp-drawer-${row.key}" class="extract-cmp-drawer-wrap ${isOpen ? 'is-open' : ''}">
+          <div class="extract-cmp-drawer-inner">
+            <div class="extract-cmp-pure-grid">
+              ${leftImgHtml}
+              ${rightImgHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    // Filtrer les champs vides des deux côtés et répartir en 3 conteneurs : Rouge (haut) / Vert (milieu) / Gris (bas)
+    const visibleRows = res.rows.filter(r => !(_isCellEmptyHelper(r.valA) && _isCellEmptyHelper(r.valB)));
+    const redRows = [];
+    const greenRows = [];
+    const grayRows = [];
+    visibleRows.forEach(r => {
+      const bothFilled = !_isCellEmptyHelper(r.valA) && !_isCellEmptyHelper(r.valB);
+      if (r.status === 'conflict' || (r.status === 'doubt' && bothFilled)) redRows.push(r);
+      else if (r.status === 'match') greenRows.push(r);
+      else grayRows.push(r);
+    });
+    redRows.sort((a, b) => (a.status === 'conflict' ? 0 : 1) - (b.status === 'conflict' ? 0 : 1));
+
+    const renderGroupCard = (groupRows, groupClass) => {
+      if (!groupRows.length) return '';
+      return `
+        <div class="extract-cmp-group ios27-squircle-card ${groupClass}" role="table">
+          ${groupRows.map(r => {
+            const isOpen = cmpState.openRows.has(r.key);
+            const rowClick = r.hasProof ? `onclick="toggleFuturCompareRowDrawer('${r.key}')"` : '';
+            return `
+              <div class="extract-cmp-item is-${r.status}" role="rowgroup">
+                <div class="extract-cmp-grid-row is-${r.status} ${r.hasProof ? 'is-expandable' : ''}" role="row" ${rowClick}>
+                  <div class="extract-cmp-col-crit" role="cell">
+                    <div class="futur-cmp-crit-cell">
+                      ${statusIcon(r.status)}
+                      <span>${esc(r.label)}</span>
+                    </div>
+                  </div>
+                  <div class="extract-cmp-col-left" role="cell" onclick="if(this.closest('.is-editing')){ const el=this.querySelector('.extract-cmp-edit-span,.extract-cmp-edit-select'); if(el){ event.stopPropagation(); el.focus(); } }">${renderCellContent(r, 'left')}</div>
+                  <div class="extract-cmp-col-right" role="cell" onclick="if(this.closest('.is-editing')){ const el=this.querySelector('.extract-cmp-edit-span,.extract-cmp-edit-select'); if(el){ event.stopPropagation(); el.focus(); } }">${renderCellContent(r, 'right')}</div>
+                  <div class="extract-cmp-col-arrow" role="cell">
+                    ${r.hasProof ? `
+                      <button type="button" id="futur-cmp-arrow-${r.key}" onclick="event.stopPropagation(); toggleFuturCompareRowDrawer('${r.key}')" class="extract-cmp-row-arrow ${isOpen ? 'is-open' : ''}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="Voir les actes pour ${esc(r.label)}">
+                        <i data-lucide="chevron-down"></i>
+                      </button>
+                    ` : ''}
+                  </div>
+                </div>
+                ${renderProofDrawer(r)}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    };
+
+    tableHost.classList.toggle('is-editing', isEditing);
+    tableHost.innerHTML = `
+      <div class="extract-cmp-col-labels" aria-hidden="true">
+        <div class="extract-cmp-col-crit">Critère</div>
+        <div class="extract-cmp-col-left">Personne A</div>
+        <div class="extract-cmp-col-right">Personne B</div>
+        <div class="extract-cmp-col-arrow"></div>
+      </div>
+      <div class="extract-cmp-groups-stack">
+        ${renderGroupCard(redRows, 'is-group-red')}
+        ${renderGroupCard(greenRows, 'is-group-green')}
+        ${renderGroupCard(grayRows, 'is-group-gray')}
+      </div>
+    `;
+
+    const mergeBtnCls = res.verdict === 'conflict'
+      ? 'futur-cmp-btn-danger'
+      : (res.verdict === 'strong' ? 'futur-cmp-btn-primary' : 'futur-cmp-btn-warn');
+    const mergeBtnLbl = res.verdict === 'conflict'
+      ? 'Fusionner (conflit)'
+      : (res.verdict === 'strong' ? 'Fusionner' : 'Fusionner (vérifier)');
+
+    footerHost.innerHTML = `
+      <button type="button" onclick="markCurrentFuturCompareDistinct()" class="futur-cmp-btn-secondary" ${res.alreadyDistinct ? 'disabled' : ''}>
+        <span>${res.alreadyDistinct ? 'Déjà séparées' : 'Séparer (distincts)'}</span>
+      </button>
+      <button type="button" onclick="confirmAndMergeFuturComparePair()" class="${mergeBtnCls}">
+        <span>${mergeBtnLbl}</span>
+      </button>
+    `;
+
+    if (window.lucide) { try { lucide.createIcons({ root: tableHost }); } catch (_) {} }
+    requestAnimationFrame(_hydrateExpandedFuturCompareCanvases);
+  }
+
+  function _scrollWheelToIndex(side, idx, smooth = false) {
+    const scrollEl = document.getElementById(`futur-cmp-wheel-${side}`);
+    const listEl = document.getElementById(`futur-cmp-list-${side}`);
+    if (!scrollEl || !listEl) return;
+    const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+    if (!items.length) return;
+    const clamped = Math.max(0, Math.min(items.length - 1, idx));
+    scrollEl.scrollTo({ top: clamped * 36, behavior: smooth ? 'smooth' : 'auto' });
+    items.forEach((el, i) => {
+      const act = i === clamped;
+      el.classList.toggle('is-selected', act);
+      el.setAttribute('aria-selected', act ? 'true' : 'false');
+    });
+  }
+
+  function renderFuturCompareSheet() {
+    const sheetBody = document.getElementById('futur-cmp-body');
+    if (!sheetBody) return;
+    _syncCompareUndoBtn();
+    const esc = (s) => (typeof escapeHtml === 'function' ? escapeHtml(String(s || '')) : String(s || ''));
+    const { listA, listB, suspectCount, totalCount } = _getPickerLists();
+    const mergeHist = _ensureMergeHistory();
+
+    const segHtml = `
+      <div class="futur-cmp-seg-wrap">
+        <div class="futur-cmp-segmented is-3" role="tablist">
+          <button type="button" role="tab" aria-selected="${cmpState.mode === 'suspects' ? 'true' : 'false'}" class="futur-cmp-seg-btn ${cmpState.mode === 'suspects' ? 'is-active' : ''}" onclick="setFuturCompareMode('suspects')">Suspects (${suspectCount})</button>
+          <button type="button" role="tab" aria-selected="${cmpState.mode === 'all' ? 'true' : 'false'}" class="futur-cmp-seg-btn ${cmpState.mode === 'all' ? 'is-active' : ''}" onclick="setFuturCompareMode('all')">Toutes (${totalCount})</button>
+          <button type="button" role="tab" aria-selected="${cmpState.mode === 'history' ? 'true' : 'false'}" class="futur-cmp-seg-btn ${cmpState.mode === 'history' ? 'is-active' : ''}" onclick="setFuturCompareMode('history')">Fusions (${mergeHist.length})</button>
+        </div>
+      </div>
+    `;
+
+    if (cmpState.mode === 'history') {
+      const footerHost = document.getElementById('futur-cmp-footer');
+      const editBtn = document.getElementById('futur-cmp-edit-btn');
+      if (footerHost) footerHost.innerHTML = '';
+      if (editBtn) { editBtn.classList.add('is-invisible'); editBtn.disabled = true; editBtn.classList.remove('is-active'); }
+      if (mergeHist.length === 0) {
+        sheetBody.innerHTML = `
+          ${segHtml}
+          <div class="futur-cmp-all-clear">
+            <div class="futur-cmp-all-clear-icon"><i data-lucide="history" class="w-7 h-7"></i></div>
+            <div class="futur-cmp-all-clear-title">Aucune fusion enregistrée</div>
+            <div class="futur-cmp-all-clear-sub">Toutes tes futures fusions seront conservées ici de façon permanente afin de pouvoir re-séparer deux fiches à tout moment, même longtemps après.</div>
+          </div>
+        `;
+      } else {
+        const rev = mergeHist.slice().reverse();
+        sheetBody.innerHTML = `
+          ${segHtml}
+          <div class="futur-cmp-history-list">
+            ${rev.map(entry => {
+              const dt = entry.timestamp ? new Date(entry.timestamp).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+              return `
+                <div class="futur-cmp-history-row">
+                  <div class="futur-cmp-history-info">
+                    <div class="futur-cmp-history-names">${esc(entry.keepName || 'Fiche A')} <span class="futur-cmp-history-arrow">←</span> ${esc(entry.dropName || 'Fiche B')}</div>
+                    <div class="futur-cmp-history-meta">Fusionné le ${esc(dt)}</div>
+                  </div>
+                  <button type="button" onclick="confirmUndoFuturMerge('${esc(entry.id)}')" class="futur-cmp-unmerge-btn">Séparer</button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+      if (window.lucide) { try { lucide.createIcons({ root: sheetBody }); } catch (_) {} }
+      return;
+    }
+
+    if (cmpState.mode === 'suspects' && suspectCount === 0 && totalCount >= 2) {
+      const editBtn = document.getElementById('futur-cmp-edit-btn');
+      if (editBtn) { editBtn.classList.add('is-invisible'); editBtn.disabled = true; editBtn.classList.remove('is-active'); }
+      sheetBody.innerHTML = `
+        ${segHtml}
+        <div class="futur-cmp-all-clear">
+          <div class="futur-cmp-all-clear-icon"><i data-lucide="shield-check" class="w-7 h-7"></i></div>
+          <div class="futur-cmp-all-clear-title">Aucun doublon suspect détecté</div>
+          <div class="futur-cmp-all-clear-sub">Toutes les fiches actuelles sont distinctes. Tu peux quand même comparer manuellement deux fiches dans l'onglet « Toutes ».</div>
+          <button type="button" onclick="setFuturCompareMode('all')" class="futur-cmp-btn-secondary mt-3">Comparer toutes les fiches</button>
+        </div>
+      `;
+      const footerHost = document.getElementById('futur-cmp-footer');
+      if (footerHost) footerHost.innerHTML = '';
+      if (window.lucide) { try { lucide.createIcons({ root: sheetBody }); } catch (_) {} }
+      return;
+    }
+
+    const idxA = Math.max(0, listA.findIndex(x => x.id === cmpState.idA));
+    const idxB = Math.max(0, listB.findIndex(x => x.id === cmpState.idB));
+
+    sheetBody.innerHTML = `
+      ${segHtml}
+
+      <div class="futur-compare-pickers-grid">
+        <div class="futur-cmp-picker-col">
+          <div class="futur-cmp-picker-label">Personne A</div>
+          <div class="ios27-wheel-picker futur-cmp-wheel" role="listbox" aria-label="Personne A">
+            <div class="ios27-wheel-highlight" aria-hidden="true"></div>
+            <div id="futur-cmp-wheel-a" class="ios27-wheel-scroll" onscroll="handleFuturCompareWheelScroll('a', this)">
+              <div id="futur-cmp-list-a" class="ios27-wheel-list">
+                ${listA.map((item, i) => `
+                  <button type="button" role="option" data-person-id="${esc(item.id)}" onclick="selectFuturCompareWheelItem('a', ${i})" class="ios27-wheel-item ${i === idxA ? 'is-selected' : ''}" aria-selected="${i === idxA ? 'true' : 'false'}">${esc(item.label)}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="futur-cmp-picker-col">
+          <div class="futur-cmp-picker-label">Personne B</div>
+          <div class="ios27-wheel-picker futur-cmp-wheel" role="listbox" aria-label="Personne B">
+            <div class="ios27-wheel-highlight" aria-hidden="true"></div>
+            <div id="futur-cmp-wheel-b" class="ios27-wheel-scroll" onscroll="handleFuturCompareWheelScroll('b', this)">
+              <div id="futur-cmp-list-b" class="ios27-wheel-list">
+                ${listB.map((item, i) => `
+                  <button type="button" role="option" data-person-id="${esc(item.id)}" onclick="selectFuturCompareWheelItem('b', ${i})" class="ios27-wheel-item ${i === idxB ? 'is-selected' : ''}" aria-selected="${i === idxB ? 'true' : 'false'}">${esc(item.label)}</button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="futur-cmp-result-host" class="futur-cmp-result-host"></div>
+    `;
+
+    _renderComparisonTableAndFooter();
+    requestAnimationFrame(() => {
+      _scrollWheelToIndex('a', idxA, false);
+      _scrollWheelToIndex('b', idxB, false);
+    });
+  }
+
+  function selectFuturCompareWheelItem(side, idx) {
+    const listEl = document.getElementById(`futur-cmp-list-${side}`);
+    if (!listEl) return;
+    const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+    const btn = items[idx];
+    if (!btn) return;
+    const pid = btn.dataset.personId;
+    _scrollWheelToIndex(side, idx, true);
+    if (side === 'a') {
+      if (cmpState.idA !== pid) {
+        cmpState.idA = pid;
+        cmpState.openRows.clear();
+        if (cmpState.mode === 'suspects') {
+          cmpState.idB = null;
+          renderFuturCompareSheet();
+          return;
+        }
+      }
+    } else if (cmpState.idB !== pid) {
+      cmpState.idB = pid;
+      cmpState.openRows.clear();
+    }
+    _renderComparisonTableAndFooter();
+  }
+
+  function handleFuturCompareWheelScroll(side, scrollEl) {
+    if (!scrollEl) return;
+    const listEl = document.getElementById(`futur-cmp-list-${side}`);
+    if (!listEl) return;
+    const items = Array.from(listEl.querySelectorAll('.ios27-wheel-item'));
+    if (!items.length) return;
+    const idx = Math.max(0, Math.min(items.length - 1, Math.round(scrollEl.scrollTop / 36)));
+    items.forEach((el, i) => {
+      const act = i === idx;
+      el.classList.toggle('is-selected', act);
+      el.setAttribute('aria-selected', act ? 'true' : 'false');
+    });
+    const pid = items[idx] ? items[idx].dataset.personId : null;
+    const timerKey = side === 'a' ? 'wheelTimerA' : 'wheelTimerB';
+    clearTimeout(cmpState[timerKey]);
+    cmpState[timerKey] = setTimeout(() => {
+      const targetTop = idx * 36;
+      if (Math.abs(scrollEl.scrollTop - targetTop) > 1) {
+        scrollEl.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+      if (!pid) return;
+      if (side === 'a') {
+        if (cmpState.idA !== pid) {
+          cmpState.idA = pid;
+          cmpState.openRows.clear();
+          if (cmpState.mode === 'suspects') {
+            cmpState.idB = null;
+            renderFuturCompareSheet();
+            return;
+          }
+          _renderComparisonTableAndFooter();
+        }
+      } else if (cmpState.idB !== pid) {
+        cmpState.idB = pid;
+        cmpState.openRows.clear();
+        _renderComparisonTableAndFooter();
+      }
+    }, 95);
+  }
+
+  function setFuturCompareMode(mode) {
+    cmpState.mode = (mode === 'all' || mode === 'history') ? mode : 'suspects';
+    cmpState.idA = null;
+    cmpState.idB = null;
+    cmpState.editMode = false;
+    cmpState.openRows.clear();
+    renderFuturCompareSheet();
+  }
+
+  function markCurrentFuturCompareDistinct() {
+    if (!cmpState.idA || !cmpState.idB || cmpState.idA === cmpState.idB) return;
+    const list = _ensureDistinctList();
+    const k = _pairKey(cmpState.idA, cmpState.idB);
+    if (!list.includes(k)) list.push(k);
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    updateFuturCompareBadge();
+    if (typeof showToast === 'function') showToast('Personnes marquées comme distinctes');
+    cmpState.idB = null;
+    renderFuturCompareSheet();
+  }
+
+  function mergeTwoNativePeople(keepId, dropId) {
+    if (!keepId || !dropId || keepId === dropId || typeof db === 'undefined' || !Array.isArray(db.people)) return false;
+    let keep = db.people.find(x => x.id === keepId);
+    let drop = db.people.find(x => x.id === dropId);
+    if (!keep || !drop) return false;
+
+    // Ne jamais supprimer le Sosa 1 (De Cujus)
+    if (db.rootPersonId && drop.id === db.rootPersonId && keep.id !== db.rootPersonId) {
+      const tmp = keep; keep = drop; drop = tmp;
+    }
+    const kId = keep.id;
+    const dId = drop.id;
+
+    // 0. INSTANTANÉ RÉVERSIBLE PERMANENT (permet d'annuler immédiatement OU de re-séparer des mois/années plus tard !)
+    const keepDraftsSnap = {};
+    const dropDraftsSnap = {};
+    const addedDraftKeys = [];
+    const addedAppearanceKeys = [];
+    const affectedLinks = [];
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+      ['birth', 'marriage', 'death', 'other'].forEach(actKey => {
+        const kk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(kId, actKey) : `${kId}::${actKey}`;
+        const dk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(dId, actKey) : `${dId}::${actKey}`;
+        if (enqueteDrafts[kk]) keepDraftsSnap[actKey] = _safeClone(enqueteDrafts[kk]);
+        if (enqueteDrafts[dk]) {
+          dropDraftsSnap[actKey] = _safeClone(enqueteDrafts[dk]);
+          if (!enqueteDrafts[kk]) addedDraftKeys.push(actKey);
+        }
+      });
+    }
+    (Array.isArray(drop.linkedAppearances) ? drop.linkedAppearances : []).forEach(app => {
+      if (!app) return;
+      const existsOnKeep = Array.isArray(keep.linkedAppearances) && keep.linkedAppearances.some(x => x && x.docId === app.docId && x.roleKey === app.roleKey);
+      if (!existsOnKeep) addedAppearanceKeys.push(`${app.docId || ''}::${app.roleKey || ''}`);
+    });
+    db.people.forEach(other => {
+      if (!other || other.id === dId) return;
+      const hadFather = other.fatherId === dId;
+      const hadMother = other.motherId === dId;
+      const hadSpouse = Array.isArray(other.spouseIds) && other.spouseIds.includes(dId);
+      const appDocRoles = Array.isArray(other.linkedAppearances)
+        ? other.linkedAppearances.filter(a => a && a.subjectPersonId === dId).map(a => `${a.docId || ''}::${a.roleKey || ''}`)
+        : [];
+      if (hadFather || hadMother || hadSpouse || appDocRoles.length > 0) {
+        affectedLinks.push({ personId: other.id, hadFather, hadMother, hadSpouse, appDocRoles });
+      }
+    });
+    const histEntry = {
+      id: `merge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+      keepId: kId,
+      dropId: dId,
+      keepName: `${(keep.lastName || '').toUpperCase()} ${keep.firstName || ''}`.trim(),
+      dropName: `${(drop.lastName || '').toUpperCase()} ${drop.firstName || ''}`.trim(),
+      keepSnapshot: _safeClone(keep),
+      dropSnapshot: _safeClone(drop),
+      keepDraftsSnapshot: keepDraftsSnap,
+      dropDraftsSnapshot: dropDraftsSnap,
+      addedDraftKeys,
+      addedAppearanceKeys,
+      affectedLinks
+    };
+    _ensureMergeHistory().push(histEntry);
+
+    // 1. Fusionner les champs d'identité manquants
+    if (!keep.gender && drop.gender) keep.gender = drop.gender;
+    if (!keep.birthDate && drop.birthDate) keep.birthDate = drop.birthDate;
+    if (!keep.birthPlace && drop.birthPlace) keep.birthPlace = drop.birthPlace;
+    if (!keep.deathDate && drop.deathDate) keep.deathDate = drop.deathDate;
+    if (!keep.deathPlace && drop.deathPlace) keep.deathPlace = drop.deathPlace;
+    if (!keep.occupation && drop.occupation) keep.occupation = drop.occupation;
+    if (!keep.fatherId && drop.fatherId && drop.fatherId !== kId) keep.fatherId = drop.fatherId;
+    if (!keep.motherId && drop.motherId && drop.motherId !== kId) keep.motherId = drop.motherId;
+    if (drop.notes && String(drop.notes).trim()) {
+      keep.notes = keep.notes ? `${keep.notes}\n\n${drop.notes}` : drop.notes;
+    }
+    if (!drop.isTemporary && keep.isTemporary) {
+      keep.isTemporary = false;
+      keep.quarantined = false;
+    }
+
+    // 2. Fusionner les conjoints sans doublon ni auto-boucle
+    if (!Array.isArray(keep.spouseIds)) keep.spouseIds = [];
+    (Array.isArray(drop.spouseIds) ? drop.spouseIds : []).forEach(sid => {
+      if (sid && sid !== kId && sid !== dId && !keep.spouseIds.includes(sid)) {
+        keep.spouseIds.push(sid);
+      }
+    });
+
+    // 3. Transférer les brouillons d'enquête (enqueteDrafts) sans perdre aucun scan ni champ
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+      ['birth', 'marriage', 'death', 'other'].forEach(actKey => {
+        const dropKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(dId, actKey) : `${dId}::${actKey}`;
+        const keepKey = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(kId, actKey) : `${kId}::${actKey}`;
+        const dDr = enqueteDrafts[dropKey];
+        if (!dDr) return;
+        const kDr = enqueteDrafts[keepKey];
+        if (!kDr) {
+          enqueteDrafts[keepKey] = dDr;
+        } else {
+          // Fusionner sourceFiles + champs d'extraction manquants
+          if (!Array.isArray(kDr.sourceFiles)) kDr.sourceFiles = [];
+          (Array.isArray(dDr.sourceFiles) ? dDr.sourceFiles : []).forEach(sf => {
+            if (sf && !kDr.sourceFiles.some(x => x && x.name === sf.name && (x.size || 0) === (sf.size || 0))) {
+              kDr.sourceFiles.push(sf);
+            }
+          });
+          if (!kDr.date && dDr.date) kDr.date = dDr.date;
+          if (!kDr.year && dDr.year) kDr.year = dDr.year;
+          if (!kDr.place && dDr.place) kDr.place = dDr.place;
+          if (!kDr.sources && dDr.sources) kDr.sources = dDr.sources;
+          if (!kDr.gpsVerdict && dDr.gpsVerdict) kDr.gpsVerdict = dDr.gpsVerdict;
+          if (dDr.extraction && typeof dDr.extraction === 'object') {
+            kDr.extraction = Object.assign({}, dDr.extraction, kDr.extraction || {});
+          }
+        }
+        delete enqueteDrafts[dropKey];
+      });
+    }
+
+    // 4. Transférer les événements vérifiés GPS non présents sur keep
+    if (!Array.isArray(keep.events)) keep.events = [];
+    if (Array.isArray(drop.events)) {
+      drop.events.forEach(ev => {
+        if (!ev) return;
+        const dup = keep.events.some(x => x && x.type === ev.type && x.date === ev.date && x.place === ev.place);
+        if (!dup) keep.events.push(ev);
+      });
+    }
+
+    // 5. Fusionner linkedAppearances sans doublon
+    if (!Array.isArray(keep.linkedAppearances)) keep.linkedAppearances = [];
+    (Array.isArray(drop.linkedAppearances) ? drop.linkedAppearances : []).forEach(app => {
+      if (!app) return;
+      const dup = keep.linkedAppearances.some(x => x && x.docId === app.docId && x.roleKey === app.roleKey);
+      if (!dup) keep.linkedAppearances.push(app);
+    });
+
+    // 6. Réorienter tous les pointeurs des autres fiches (fatherId, motherId, spouseIds, linkedAppearances.subjectPersonId)
+    db.people.forEach(other => {
+      if (!other || other.id === dId) return;
+      if (other.fatherId === dId && other.id !== kId) other.fatherId = kId;
+      if (other.motherId === dId && other.id !== kId) other.motherId = kId;
+      if (Array.isArray(other.spouseIds) && other.spouseIds.includes(dId)) {
+        other.spouseIds = Array.from(new Set(other.spouseIds.map(sid => sid === dId ? kId : sid).filter(sid => sid && sid !== other.id)));
+      }
+      if (Array.isArray(other.linkedAppearances)) {
+        other.linkedAppearances.forEach(app => {
+          if (app && app.subjectPersonId === dId) app.subjectPersonId = kId;
+        });
+      }
+    });
+
+    // 7. Remapper distinctPersonPairs
+    if (Array.isArray(db.distinctPersonPairs)) {
+      db.distinctPersonPairs = Array.from(new Set(
+        db.distinctPersonPairs.map(pair => {
+          const [p1, p2] = String(pair).split('::');
+          const n1 = p1 === dId ? kId : p1;
+          const n2 = p2 === dId ? kId : p2;
+          return (n1 && n2 && n1 !== n2) ? _pairKey(n1, n2) : null;
+        }).filter(Boolean)
+      ));
+    }
+
+    // 8. Retirer la fiche absorbée et persister
+    db.people = db.people.filter(x => x.id !== dId);
+    if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
+    if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    if (typeof renderSourcesView === 'function') renderSourcesView();
+    if (typeof renderFicheDirectoryView === 'function') renderFicheDirectoryView();
+    if (typeof renderPersonFiche === 'function' && typeof activeFichePersonId !== 'undefined' && activeFichePersonId) {
+      if (activeFichePersonId === dId) activeFichePersonId = kId;
+      renderPersonFiche();
+    }
+    if (typeof renderTreeView === 'function' && typeof currentView !== 'undefined' && currentView === 'tree') renderTreeView();
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+    updateFuturCompareBadge();
+    _syncCompareUndoBtn();
+    return true;
+  }
+
+  function undoMergeById(mergeId) {
+    if (!mergeId || typeof db === 'undefined' || !Array.isArray(db.people)) return false;
+    const hist = _ensureMergeHistory();
+    const hIdx = hist.findIndex(x => x && x.id === mergeId);
+    if (hIdx < 0) return false;
+    const entry = hist[hIdx];
+    const dropSnap = _safeClone(entry.dropSnapshot);
+    if (!dropSnap || !dropSnap.id) return false;
+
+    const kId = entry.keepId;
+    const dId = entry.dropId;
+
+    // 1. Restaurer la fiche absorbée si elle n'existe pas déjà
+    if (!db.people.some(x => x.id === dId)) {
+      db.people.push(dropSnap);
+    }
+
+    // 2. Nettoyer la fiche conservée sans détruire les actes ajoutés APRÈS la fusion
+    const keepP = db.people.find(x => x.id === kId);
+    const keepSnap = entry.keepSnapshot || null;
+    if (keepP && keepSnap) {
+      // Retirer les linkedAppearances qui provenaient uniquement de drop
+      const addedApps = new Set(Array.isArray(entry.addedAppearanceKeys) ? entry.addedAppearanceKeys : []);
+      if (Array.isArray(keepP.linkedAppearances) && addedApps.size > 0) {
+        keepP.linkedAppearances = keepP.linkedAppearances.filter(a => !a || !addedApps.has(`${a.docId || ''}::${a.roleKey || ''}`));
+      }
+      // Restaurer les événements de drop qui avaient été recopiés sur keep
+      if (Array.isArray(keepP.events) && Array.isArray(dropSnap.events)) {
+        const keepOrigKeys = new Set((Array.isArray(keepSnap.events) ? keepSnap.events : []).map(e => `${e.type}|${e.date}|${e.place}`));
+        const dropKeys = new Set(dropSnap.events.map(e => `${e.type}|${e.date}|${e.place}`));
+        keepP.events = keepP.events.filter(e => {
+          const ek = `${e.type}|${e.date}|${e.place}`;
+          return !dropKeys.has(ek) || keepOrigKeys.has(ek);
+        });
+      }
+      // Restaurer les liens parentaux/conjoints initiaux de keep si venus de drop
+      if (!keepSnap.fatherId && keepP.fatherId === dropSnap.fatherId) keepP.fatherId = null;
+      if (!keepSnap.motherId && keepP.motherId === dropSnap.motherId) keepP.motherId = null;
+      if (Array.isArray(keepP.spouseIds) && Array.isArray(dropSnap.spouseIds)) {
+        const keepOrigSp = new Set(Array.isArray(keepSnap.spouseIds) ? keepSnap.spouseIds : []);
+        const dropSp = new Set(dropSnap.spouseIds);
+        keepP.spouseIds = keepP.spouseIds.filter(sid => !dropSp.has(sid) || keepOrigSp.has(sid));
+      }
+    }
+
+    // 3. Restaurer les brouillons d'enquête (enqueteDrafts) des deux fiches
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+      const addedK = new Set(Array.isArray(entry.addedDraftKeys) ? entry.addedDraftKeys : []);
+      ['birth', 'marriage', 'death', 'other'].forEach(actKey => {
+        const kk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(kId, actKey) : `${kId}::${actKey}`;
+        const dk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(dId, actKey) : `${dId}::${actKey}`;
+        if (entry.dropDraftsSnapshot && entry.dropDraftsSnapshot[actKey]) {
+          enqueteDrafts[dk] = _safeClone(entry.dropDraftsSnapshot[actKey]);
+        }
+        if (addedK.has(actKey) && enqueteDrafts[kk]) {
+          delete enqueteDrafts[kk];
+        } else if (entry.keepDraftsSnapshot && entry.keepDraftsSnapshot[actKey] && entry.dropDraftsSnapshot && entry.dropDraftsSnapshot[actKey]) {
+          // Retirer uniquement les sourceFiles venant de drop
+          const origKeepFiles = new Set((entry.keepDraftsSnapshot[actKey].sourceFiles || []).map(f => `${f.name}::${f.size || 0}`));
+          const dropFiles = new Set((entry.dropDraftsSnapshot[actKey].sourceFiles || []).map(f => `${f.name}::${f.size || 0}`));
+          if (enqueteDrafts[kk] && Array.isArray(enqueteDrafts[kk].sourceFiles)) {
+            enqueteDrafts[kk].sourceFiles = enqueteDrafts[kk].sourceFiles.filter(f => {
+              const fk = `${f.name}::${f.size || 0}`;
+              return !dropFiles.has(fk) || origKeepFiles.has(fk);
+            });
+          }
+        }
+      });
+    }
+
+    // 4. Rétablir les pointeurs des autres fiches (enfants, conjoints, apparitions) vers dropId
+    (Array.isArray(entry.affectedLinks) ? entry.affectedLinks : []).forEach(lk => {
+      const other = db.people.find(x => x.id === lk.personId);
+      if (!other) return;
+      if (lk.hadFather && other.fatherId === kId) other.fatherId = dId;
+      if (lk.hadMother && other.motherId === kId) other.motherId = dId;
+      if (lk.hadSpouse && Array.isArray(other.spouseIds)) {
+        if (!other.spouseIds.includes(dId)) other.spouseIds.push(dId);
+        const keepOrigHadOther = keepSnap && Array.isArray(keepSnap.spouseIds) && keepSnap.spouseIds.includes(other.id);
+        if (!keepOrigHadOther) other.spouseIds = other.spouseIds.filter(sid => sid !== kId);
+      }
+      if (Array.isArray(lk.appDocRoles) && lk.appDocRoles.length && Array.isArray(other.linkedAppearances)) {
+        const setR = new Set(lk.appDocRoles);
+        other.linkedAppearances.forEach(a => {
+          if (a && a.subjectPersonId === kId && setR.has(`${a.docId || ''}::${a.roleKey || ''}`)) {
+            a.subjectPersonId = dId;
+          }
+        });
+      }
+    });
+
+    // 5. Retirer l'entrée de l'historique et persister
+    hist.splice(hIdx, 1);
+    if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
+    if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    if (typeof renderSourcesView === 'function') renderSourcesView();
+    if (typeof renderFicheDirectoryView === 'function') renderFicheDirectoryView();
+    if (typeof renderPersonFiche === 'function' && typeof activeFichePersonId !== 'undefined' && activeFichePersonId) renderPersonFiche();
+    if (typeof renderTreeView === 'function' && typeof currentView !== 'undefined' && currentView === 'tree') renderTreeView();
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+    updateFuturCompareBadge();
+    _syncCompareUndoBtn();
+    return true;
+  }
+
+  async function confirmUndoFuturMerge(mergeId) {
+    const hist = _ensureMergeHistory();
+    const entry = mergeId ? hist.find(x => x && x.id === mergeId) : hist[hist.length - 1];
+    if (!entry) return;
+    if (typeof appleConfirm === 'function') {
+      const ok = await appleConfirm(
+        `Re-séparer « ${entry.keepName} » et « ${entry.dropName} » ?\n\nChaque fiche retrouvera ses documents, apparitions et liens d'origine (les nouveaux actes ajoutés depuis seront préservés).`,
+        { title: 'Annuler la fusion', confirmText: 'Séparer à nouveau', cancelText: 'Annuler', destructive: false }
+      );
+      if (!ok) return;
+    }
+    if (undoMergeById(entry.id)) {
+      if (typeof showToast === 'function') showToast(`Fiches séparées : ${entry.keepName} & ${entry.dropName}`);
+      renderFuturCompareSheet();
+    }
+  }
+
+  async function confirmAndMergeFuturComparePair() {
+    if (!cmpState.idA || !cmpState.idB || cmpState.idA === cmpState.idB) return;
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const pA = people.find(x => x.id === cmpState.idA);
+    const pB = people.find(x => x.id === cmpState.idB);
+    if (!pA || !pB) return;
+
+    const res = _evaluatePairComparisonZeroTolerance(pA, pB);
+    const nameA = `${(pA.lastName || '').toUpperCase()} ${pA.firstName || ''}`.trim();
+    const nameB = `${(pB.lastName || '').toUpperCase()} ${pB.firstName || ''}`.trim();
+
+    let title = 'Confirmer la fusion';
+    let body = '';
+    let destructive = false;
+
+    if (res.conflicts.length > 0) {
+      title = 'Conflit détecté — Tolérance zéro';
+      destructive = true;
+      body = `ATTENTION : des contradictions importantes indiquent qu'il s'agit probablement de 2 personnes différentes :\n\n• ${res.conflicts.join('\n• ')}\n\nEs-tu absolument certain de vouloir fusionner « ${nameB} » dans « ${nameA} » ?`;
+    } else if (res.doubts.length > 0 || res.verdict !== 'strong') {
+      title = 'Doute subsistant — Confirmation requise';
+      destructive = true;
+      body = `Tolérance zéro : l'identité à 100 % n'est pas totalement prouvée :\n\n• ${res.doubts.join('\n• ')}\n\nConfirmes-tu que « ${nameA} » et « ${nameB} » sont bien la MÊME personne ?`;
+    } else {
+      title = 'Confirmer la fusion';
+      destructive = false;
+      body = `Toutes les informations concordent (${res.matches.join(', ')}).\n\nFusionner « ${nameB} » dans « ${nameA} » ? Tous les actes, apparitions liées et liens familiaux/FAN seront réunis sur une seule carte.`;
+    }
+
+    if (typeof appleConfirm === 'function') {
+      const ok = await appleConfirm(body, {
+        title,
+        confirmText: destructive ? 'Fusionner malgré tout' : 'Fusionner',
+        cancelText: 'Annuler',
+        destructive
+      });
+      if (!ok) return;
+    }
+
+    if (mergeTwoNativePeople(pA.id, pB.id)) {
+      if (typeof showToast === 'function') showToast(`Fiches fusionnées sur ${nameA}`);
+      cmpState.idB = null;
+      renderFuturCompareSheet();
+    }
+  }
+
+  function closeFuturCompareSheet() {
+    cmpState.open = false;
+    const ov = document.getElementById('futur-compare-sheet-overlay');
+    if (ov) {
+      ov.classList.remove('is-open');
+      setTimeout(() => ov.remove(), 260);
+    }
+  }
+
+  function openFuturCompareSheet() {
+    const prev = document.getElementById('futur-compare-sheet-overlay');
+    if (prev) prev.remove();
+    if (window.Futur3DEngine && typeof Futur3DEngine.closeLegend === 'function') Futur3DEngine.closeLegend();
+    if (window.Futur3DEngine && typeof Futur3DEngine.closeFilter === 'function') Futur3DEngine.closeFilter();
+
+    const { pairs } = findAllSuspectDuplicatePairs();
+    cmpState.mode = pairs.length > 0 ? 'suspects' : 'all';
+    cmpState.idA = null;
+    cmpState.idB = null;
+    cmpState.editMode = false;
+    cmpState.openRows = new Set();
+    cmpState.open = true;
+
+    const ov = document.createElement('div');
+    ov.id = 'futur-compare-sheet-overlay';
+    ov.className = 'futur-compare-overlay ios27-squircle-overlay is-elevated-sheet';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', 'Comparer deux personnes');
+    ov.onclick = (e) => { if (e.target === ov) closeFuturCompareSheet(); };
+
+    ov.innerHTML = `
+      <div id="futur-compare-sheet-box" class="futur-compare-sheet ios27-squircle-sheet" onclick="event.stopPropagation()">
+        <div class="ios27-sheet-grabber-wrap" aria-hidden="true"><span class="ios27-sheet-grabber"></span></div>
+        <div class="futur-compare-header">
+          <button type="button" id="futur-cmp-undo-btn" onclick="confirmUndoFuturMerge()" class="batch-header-round-btn futur-cmp-undo-btn" title="Annuler la dernière fusion" aria-label="Annuler la dernière fusion">
+            <i data-lucide="rotate-ccw"></i>
+          </button>
+          <h2 class="futur-compare-title">Comparer les fiches</h2>
+          <div class="futur-compare-header-actions">
+            <button type="button" id="futur-cmp-edit-btn" onclick="toggleFuturCompareEditMode()" class="batch-header-round-btn futur-cmp-edit-btn" title="Modifier les champs" aria-label="Modifier les champs" aria-pressed="false">
+              <span class="extract-cmp-morph-ico is-pen" aria-hidden="true"><i data-lucide="square-pen"></i></span>
+              <span class="extract-cmp-morph-ico is-check" aria-hidden="true"><i data-lucide="check"></i></span>
+            </button>
+            <button type="button" onclick="closeFuturCompareSheet()" class="batch-header-round-btn" aria-label="Fermer">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+        </div>
+        <div id="futur-cmp-body" class="futur-compare-scroll"></div>
+        <div id="futur-cmp-footer-wrap" class="extract-cmp-footer-wrap">
+          <div class="extract-cmp-footer-inner">
+            <div id="futur-cmp-footer" class="futur-compare-footer"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(ov);
+    renderFuturCompareSheet();
+    if (window.lucide) { try { lucide.createIcons({ root: ov }); } catch (_) {} }
+    void ov.offsetWidth;
+    ov.classList.add('is-open');
+  }
+
+  window.openFuturCompareSheet = openFuturCompareSheet;
+  window.closeFuturCompareSheet = closeFuturCompareSheet;
+  window.setFuturCompareMode = setFuturCompareMode;
+  window.selectFuturCompareWheelItem = selectFuturCompareWheelItem;
+  window.handleFuturCompareWheelScroll = handleFuturCompareWheelScroll;
+  window.toggleFuturCompareRowDrawer = toggleFuturCompareRowDrawer;
+  window.toggleFuturCompareEditMode = toggleFuturCompareEditMode;
+  window.commitFuturCompareNamePairBlur = commitFuturCompareNamePairBlur;
+  window.applyFuturCompareInlineEdit = applyFuturCompareInlineEdit;
+  window.markCurrentFuturCompareDistinct = markCurrentFuturCompareDistinct;
+  window.confirmAndMergeFuturComparePair = confirmAndMergeFuturComparePair;
+  window.updateFuturCompareBadge = updateFuturCompareBadge;
+  window.mergeTwoNativePeople = mergeTwoNativePeople;
+  window.undoMergeById = undoMergeById;
+  window.confirmUndoFuturMerge = confirmUndoFuturMerge;
+})();
+
+// ============================================================================
+// SUPPRESSION COMPLÈTE D'UN FICHIER EXTRAIT + DÉTAILS + FICHES ORPHELINES
+// ============================================================================
+function _personHasAnyRemainingNativeDoc(p) {
+  if (!p) return false;
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+    for (const k of ['birth', 'marriage', 'death', 'other']) {
+      const dk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(p.id, k) : `${p.id}::${k}`;
+      if (enqueteDrafts[dk]) return true;
+    }
+  }
+  if (Array.isArray(p.events)) {
+    const hasDocEv = p.events.some(ev => {
+      if (!ev) return false;
+      const isVer = typeof isEnqueteEventVerified === 'function' ? isEnqueteEventVerified(ev) : (ev.proof === 'DIRECT' || ev.proof === 'PROVEN');
+      const hasFiles = (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) || !!ev.mediaUrl;
+      return isVer || hasFiles;
+    });
+    if (hasDocEv) return true;
+  }
+  if (Array.isArray(p.linkedAppearances) && p.linkedAppearances.length > 0) return true;
+  return false;
+}
+
+async function deleteEntireExtractedDocumentAndOrphans(personId, actKey, opts = {}) {
+  if (!personId || typeof db === 'undefined' || !Array.isArray(db.people)) return false;
+  const p = db.people.find(x => x.id === personId);
+  if (!p) return false;
+
+  const key = actKey || 'birth';
+  const dKeyPrimary = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(personId, key) : `${personId}::${key}`;
+  const primaryDraft = (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) ? enqueteDrafts[dKeyPrimary] : null;
+  const primaryEv = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(p, key) : null;
+
+  const targetDocId = String(opts.docId || (primaryDraft && primaryDraft.docId) || (primaryEv && primaryEv.docId) || '').trim();
+  const targetUrls = new Set();
+  const targetFileSigs = new Set();
+  const collectFileKeys = (files, mediaUrl) => {
+    if (mediaUrl && String(mediaUrl).trim()) targetUrls.add(String(mediaUrl).trim());
+    if (Array.isArray(files)) {
+      files.forEach(f => {
+        if (!f) return;
+        if (f.url && String(f.url).trim()) targetUrls.add(String(f.url).trim());
+        if (f.name) targetFileSigs.add(`${f.name}::${f.size || 0}`);
+      });
+    }
+  };
+  if (primaryDraft) collectFileKeys(primaryDraft.sourceFiles, primaryDraft.mediaUrl);
+  if (primaryEv) collectFileKeys(primaryEv.sourceFiles, primaryEv.mediaUrl);
+
+  const matchesFiles = (files, mediaUrl) => {
+    if (mediaUrl && targetUrls.has(String(mediaUrl).trim())) return true;
+    if (Array.isArray(files)) {
+      for (const f of files) {
+        if (!f) continue;
+        if (f.url && targetUrls.has(String(f.url).trim())) return true;
+        if (f.name && targetFileSigs.has(`${f.name}::${f.size || 0}`)) return true;
+      }
+    }
+    return false;
+  };
+  const evMatchesKey = (ev, expectedKey) => {
+    if (!ev) return false;
+    const t = String(ev.type || '').toLowerCase();
+    const ek = (t.includes('naiss') || t.includes('bapt')) ? 'birth'
+      : (t.includes('mari') || t.includes('union')) ? 'marriage'
+      : (t.includes('déc') || t.includes('dec') || t.includes('inhum') || t.includes('sépul')) ? 'death'
+      : 'other';
+    return ek === expectedKey;
+  };
+
+  // Identifier toutes les personnes impactées par ce fichier
+  const touchedIds = new Set([personId]);
+  const draftKeysToDelete = new Set();
+  if (primaryDraft) draftKeysToDelete.add(dKeyPrimary);
+
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+    Object.keys(enqueteDrafts).forEach(dk => {
+      const dr = enqueteDrafts[dk];
+      if (!dr) return;
+      const hitDocId = !!(targetDocId && dr.docId === targetDocId);
+      const hitFile = !targetDocId && targetUrls.size > 0 && matchesFiles(dr.sourceFiles, dr.mediaUrl);
+      if (hitDocId || hitFile) {
+        draftKeysToDelete.add(dk);
+        const pid = dk.split('::')[0];
+        if (pid) touchedIds.add(pid);
+      }
+    });
+  }
+
+  db.people.forEach(cand => {
+    if (!cand) return;
+    if (Array.isArray(cand.linkedAppearances)) {
+      const hitApp = cand.linkedAppearances.some(a =>
+        a && (
+          (targetDocId && a.docId === targetDocId) ||
+          (a.subjectPersonId === personId && a.actKey === key && (!targetDocId || !a.docId)) ||
+          (!targetDocId && targetUrls.size > 0 && matchesFiles(a.sourceFiles, ''))
+        )
+      );
+      if (hitApp) touchedIds.add(cand.id);
+    }
+    if (Array.isArray(cand.events)) {
+      const hitEv = cand.events.some(ev =>
+        ev && (
+          (cand.id === personId && evMatchesKey(ev, key)) ||
+          (targetDocId && ev.docId === targetDocId) ||
+          (!targetDocId && targetUrls.size > 0 && matchesFiles(ev.sourceFiles, ev.mediaUrl))
+        )
+      );
+      if (hitEv) touchedIds.add(cand.id);
+    }
+  });
+
+  // Compter combien de fiches ne sont reliées qu'à ce seul fichier (pour le message de confirmation)
+  let previewOrphans = 0;
+  touchedIds.forEach(tid => {
+    const cand = db.people.find(x => x.id === tid);
+    if (!cand) return;
+    const isRoot = db.rootPersonId && db.rootPersonId === cand.id;
+    const isAppOnly = !cand.gedRef || cand.dataOrigin === 'USER_UNVERIFIED' || cand.isTemporary;
+    if (isRoot || !isAppOnly) return;
+
+    let otherDocs = 0;
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+      ['birth', 'marriage', 'death', 'other'].forEach(k => {
+        const dk = (typeof getEnqueteDraftKey === 'function') ? getEnqueteDraftKey(cand.id, k) : `${cand.id}::${k}`;
+        if (enqueteDrafts[dk] && !draftKeysToDelete.has(dk)) otherDocs++;
+      });
+    }
+    if (Array.isArray(cand.linkedAppearances)) {
+      cand.linkedAppearances.forEach(a => {
+        if (!a) return;
+        const isThisDoc = (targetDocId && a.docId === targetDocId) ||
+          (a.subjectPersonId === personId && a.actKey === key && (!targetDocId || !a.docId)) ||
+          (!targetDocId && targetUrls.size > 0 && matchesFiles(a.sourceFiles, ''));
+        if (!isThisDoc) otherDocs++;
+      });
+    }
+    if (Array.isArray(cand.events)) {
+      cand.events.forEach(ev => {
+        if (!ev) return;
+        const isThisDoc = (cand.id === personId && evMatchesKey(ev, key)) ||
+          (targetDocId && ev.docId === targetDocId) ||
+          (!targetDocId && targetUrls.size > 0 && matchesFiles(ev.sourceFiles, ev.mediaUrl));
+        const isVer = typeof isEnqueteEventVerified === 'function' ? isEnqueteEventVerified(ev) : (ev.proof === 'DIRECT' || ev.proof === 'PROVEN');
+        const hasFiles = (Array.isArray(ev.sourceFiles) && ev.sourceFiles.length > 0) || !!ev.mediaUrl;
+        if (!isThisDoc && (isVer || hasFiles)) otherDocs++;
+      });
+    }
+    if (otherDocs === 0) previewOrphans++;
+  });
+
+  const confirmBody = `Supprimer définitivement ce fichier, tous ses détails d'extraction et tous les liens qui y sont rattachés ?${previewOrphans > 0 ? `\n\n${previewOrphans} fiche(s) uniquement reliée(s) à ce document seront également supprimées.` : ''}`;
+  if (typeof appleConfirm === 'function') {
+    const ok = await appleConfirm(confirmBody, {
+      title: 'Supprimer le fichier',
+      confirmText: 'Supprimer',
+      cancelText: 'Annuler',
+      destructive: true
+    });
+    if (!ok) return false;
+  }
+
+  // 1. Purger TOUS les brouillons d'enquête liés à ce document
+  if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts) {
+    draftKeysToDelete.forEach(dk => { delete enqueteDrafts[dk]; });
+  }
+
+  // 2. Purger TOUS les événements et linkedAppearances liés à ce document sur toute la base
+  db.people.forEach(cand => {
+    if (!cand) return;
+    if (Array.isArray(cand.events)) {
+      cand.events = cand.events.filter(ev => {
+        if (!ev) return false;
+        if (cand.id === personId && evMatchesKey(ev, key)) return false;
+        if (targetDocId && ev.docId === targetDocId) return false;
+        if (!targetDocId && targetUrls.size > 0 && matchesFiles(ev.sourceFiles, ev.mediaUrl)) return false;
+        return true;
+      });
+    }
+    if (Array.isArray(cand.linkedAppearances)) {
+      cand.linkedAppearances = cand.linkedAppearances.filter(a => {
+        if (!a) return false;
+        if (targetDocId && a.docId === targetDocId) return false;
+        if (a.subjectPersonId === personId && a.actKey === key && (!targetDocId || !a.docId)) return false;
+        if (!targetDocId && targetUrls.size > 0 && matchesFiles(a.sourceFiles, '')) return false;
+        return true;
+      });
+    }
+  });
+
+  // 3. Nettoyer les liens sur la personne principale si l'acte supprimé portait la filiation/union
+  if (key === 'birth' && p) {
+    const stillHasBirthOrParentsDoc = _personHasAnyRemainingNativeDoc(p);
+    if (!stillHasBirthOrParentsDoc) {
+      p.fatherId = null;
+      p.motherId = null;
+    }
+  } else if (key === 'marriage' && p) {
+    const touchedSpouses = Array.from(touchedIds).filter(id => id !== personId);
+    touchedSpouses.forEach(spId => {
+      const sp = db.people.find(x => x.id === spId);
+      if (!sp) return;
+      const hasSharedChild = db.people.some(ch =>
+        (ch.fatherId === personId && ch.motherId === spId) || (ch.motherId === personId && ch.fatherId === spId)
+      );
+      if (!hasSharedChild) {
+        if (Array.isArray(p.spouseIds)) p.spouseIds = p.spouseIds.filter(id => id !== spId);
+        if (Array.isArray(sp.spouseIds)) sp.spouseIds = sp.spouseIds.filter(id => id !== personId);
+      }
+    });
+  }
+
+  // 4. Supprimer TOUTES les fiches orphelines qui ne sont plus reliées à aucun autre document
+  const removedIds = new Set();
+  touchedIds.forEach(tid => {
+    const cand = db.people.find(x => x.id === tid);
+    if (!cand) return;
+    if (_personHasAnyRemainingNativeDoc(cand)) return;
+
+    // Couper tous les liens de cette fiche dans les deux sens
+    cand.fatherId = null;
+    cand.motherId = null;
+    cand.spouseIds = [];
+    cand.linkedAppearances = [];
+    db.people.forEach(other => {
+      if (!other || other.id === cand.id) return;
+      if (other.fatherId === cand.id) other.fatherId = null;
+      if (other.motherId === cand.id) other.motherId = null;
+      if (Array.isArray(other.spouseIds)) other.spouseIds = other.spouseIds.filter(id => id !== cand.id);
+      if (Array.isArray(other.linkedAppearances)) {
+        other.linkedAppearances = other.linkedAppearances.filter(a => a && a.subjectPersonId !== cand.id);
+      }
+    });
+
+    const isRoot = db.rootPersonId && db.rootPersonId === cand.id;
+    const isAppOnly = !cand.gedRef || cand.dataOrigin === 'USER_UNVERIFIED' || cand.isTemporary;
+    if (!isRoot && isAppOnly) {
+      removedIds.add(cand.id);
+    }
+  });
+
+  if (removedIds.size > 0) {
+    db.people = db.people.filter(x => !removedIds.has(x.id));
+    if (Array.isArray(db.distinctPersonPairs)) {
+      db.distinctPersonPairs = db.distinctPersonPairs.filter(pair => {
+        const [a, b] = String(pair).split('::');
+        return !removedIds.has(a) && !removedIds.has(b);
+      });
+    }
+  }
+
+  // 5. Persister et rafraîchir toutes les vues
+  if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
+  if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+  if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+
+  if (opts.fromBatchVerify && typeof closeBatchImportModal === 'function') {
+    closeBatchImportModal(false);
+  }
+  if (opts.fromEnquetePage) {
+    if (removedIds.has(personId)) {
+      if (typeof switchView === 'function') switchView('futur');
+    } else if (typeof openEnquetePersonDetail === 'function') {
+      openEnquetePersonDetail(personId, false);
+    }
+  }
+
+  if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+  if (typeof updateFuturCompareBadge === 'function') updateFuturCompareBadge();
+  if (typeof renderSourcesView === 'function') renderSourcesView();
+  if (typeof renderFicheDirectoryView === 'function') renderFicheDirectoryView();
+  if (typeof renderPersonFiche === 'function' && typeof activeFichePersonId !== 'undefined' && activeFichePersonId) {
+    if (removedIds.has(activeFichePersonId)) {
+      if (typeof closePersonFiche === 'function') closePersonFiche();
+    } else {
+      renderPersonFiche();
+    }
+  }
+  if (typeof renderTreeView === 'function' && typeof currentView !== 'undefined' && currentView === 'tree') renderTreeView();
+
+  if (typeof showToast === 'function') {
+    showToast(removedIds.size > 0
+      ? `Fichier supprimé · ${removedIds.size} fiche(s) orpheline(s) retirée(s)`
+      : 'Fichier et extraction supprimés');
+  }
+  return true;
+}
+
+async function deleteCurrentBatchVerifyDocument() {
+  const items = (batchImportState && Array.isArray(batchImportState.items)) ? batchImportState.items : [];
+  const itemIdx = batchImportState ? (batchImportState.verifyItemIdx || 0) : 0;
+  const it = items[itemIdx];
+  if (!it) return;
+
+  // Cas 1 : Mode édition directe d'un document déjà enregistré dans FUTUR / la base
+  if (batchImportState.directEditMode && it.targetPersonId && it.targetPersonId !== '__TEMP__') {
+    await deleteEntireExtractedDocumentAndOrphans(it.targetPersonId, it.actKey || 'birth', {
+      docId: it.docId || '',
+      fromBatchVerify: true
+    });
+    return;
+  }
+
+  // Cas 2 : Acte en cours d'import dans Dépôt de document (pas encore enregistré dans la base)
+  if (typeof appleConfirm === 'function') {
+    const ok = await appleConfirm(
+      "Retirer définitivement ce document et ses données de l'import en cours ?",
+      { title: 'Supprimer le document', confirmText: 'Supprimer', cancelText: 'Annuler', destructive: true }
+    );
+    if (!ok) return;
+  }
+  batchImportState.items.splice(itemIdx, 1);
+  if (batchImportState.items.filter(x => x.selected === true).length === 0) {
+    closeBatchVerifyExtractionView();
+  } else {
+    batchImportState.verifyItemIdx = Math.max(0, batchImportState.items.findIndex(x => x.selected === true));
+    renderBatchVerifyPage(false);
+  }
+  renderBatchImportPreview();
+  if (typeof showToast === 'function') showToast('Document retiré');
+}
+
+window.deleteEntireExtractedDocumentAndOrphans = deleteEntireExtractedDocumentAndOrphans;
+window.deleteCurrentBatchVerifyDocument = deleteCurrentBatchVerifyDocument;
+
+// ============================================================================
+// MODAL SHEET COMPARAISON : EXTRAIT DE L'ACTE (GAUCHE) vs ARBRE (DROITE)
+// + WORKFLOW POST-VALIDATION GPS POUR LES PERSONNES CITÉES (FAMILLE & FAN)
+// Apple HIG iOS 27 / macOS 27 Liquid Glass · Squircle · Tolérance Zéro
+// ============================================================================
+(function initExtractCompareAndPostGpsModule() {
+  let _activeExtractCmpState = null;
+  let _postGpsState = null;
+
+  function _esc(s) {
+    return (typeof escapeHtml === 'function') ? escapeHtml(String(s || '')) : String(s || '');
+  }
+
+  function _genderLbl(g) {
+    const s = String(g || '').trim().toUpperCase();
+    if (s === 'M' || s.startsWith('M') || s.startsWith('H')) return 'Masculin';
+    if (s === 'F' || s.startsWith('F')) return 'Féminin';
+    return '—';
+  }
+
+  function _isPdfUrlOrFile(src, fileObj) {
+    if (fileObj && String(fileObj.type || '').toLowerCase().includes('pdf')) return true;
+    if (fileObj && /\.pdf$/i.test(String(fileObj.name || ''))) return true;
+    return /^data:application\/pdf/i.test(String(src || '')) || /\.pdf(\?|$)/i.test(String(src || ''));
+  }
+
+  function _buildQuickLookDocsFromFiles(files, mediaUrl) {
+    const valid = Array.isArray(files)
+      ? files.filter(f => f && (f.dataUrl || f.url))
+      : [];
+    if (!valid.length) {
+      if (!mediaUrl) return { src: '', isPdf: false, name: '', docs: [], activeDocIdx: 0 };
+      const isP = _isPdfUrlOrFile(mediaUrl, null);
+      return {
+        src: mediaUrl,
+        isPdf: isP,
+        name: 'Document',
+        docs: [{ src: mediaUrl, title: 'Document', label: 'Vue 1', isPdf: isP, hasHighlights: true }],
+        activeDocIdx: 0
+      };
+    }
+    const hlIdx = (typeof getHighlightScanIndex === 'function') ? getHighlightScanIndex(valid) : 0;
+    const docs = valid.map((f, idx) => {
+      const rawU = f.dataUrl || f.url || '';
+      const isP = _isPdfUrlOrFile(rawU, f);
+      const viewU = (typeof getEnqueteViewableUrl === 'function')
+        ? getEnqueteViewableUrl(rawU, isP ? 'application/pdf' : (f.type || ''))
+        : rawU;
+      const role = (typeof getScanViewRole === 'function') ? getScanViewRole(valid, idx) : { isHighlight: idx === hlIdx, tabLabel: `Vue ${idx + 1}` };
+      return {
+        src: viewU,
+        title: f.name || `Document ${idx + 1}`,
+        label: role.tabLabel || `Vue ${idx + 1}`,
+        isPdf: isP,
+        hasHighlights: valid.length <= 1 || idx === hlIdx
+      };
+    });
+    const best = valid[hlIdx] || valid[0];
+    const bestUrl = best.dataUrl || best.url || '';
+    const bestIsPdf = _isPdfUrlOrFile(bestUrl, best);
+    const bestViewUrl = (typeof getEnqueteViewableUrl === 'function')
+      ? getEnqueteViewableUrl(bestUrl, bestIsPdf ? 'application/pdf' : (best.type || ''))
+      : bestUrl;
+    return {
+      src: bestViewUrl,
+      isPdf: bestIsPdf,
+      name: best.name || 'Document',
+      docs,
+      activeDocIdx: hlIdx
+    };
+  }
+
+  function _pickFirstScanFromFiles(files, mediaUrl) {
+    return _buildQuickLookDocsFromFiles(files, mediaUrl);
+  }
+
+  function _mergeHighlightBoxes(boxesObj, candidateKeys) {
+    if (!boxesObj || typeof boxesObj !== 'object' || !Array.isArray(candidateKeys)) return null;
+    const found = [];
+    for (const k of candidateKeys) {
+      const raw = boxesObj[k];
+      const nums = (typeof parseAiHighlightBoxValue === 'function')
+        ? parseAiHighlightBoxValue(raw)
+        : (Array.isArray(raw) && raw.length === 4 ? raw.map(Number) : null);
+      if (nums && nums.length === 4 && nums.every(n => typeof n === 'number' && isFinite(n)) && nums[2] > nums[0] && nums[3] > nums[1]) {
+        found.push(nums);
+      }
+    }
+    if (!found.length) return null;
+    if (found.length === 1) return found[0];
+    // Fusionner seulement les boîtes proches (ex. prénom + nom sur la même ligne)
+    const base = found[0].slice();
+    for (let i = 1; i < found.length; i++) {
+      const b = found[i];
+      if (Math.abs(b[0] - base[0]) <= 55) {
+        base[0] = Math.min(base[0], b[0]);
+        base[1] = Math.min(base[1], b[1]);
+        base[2] = Math.max(base[2], b[2]);
+        base[3] = Math.max(base[3], b[3]);
+      }
+    }
+    return base;
+  }
+
+  function _boxKeysForRow(rowKey, roleKey, actKey) {
+    const wMatch = /^witness([1-4])$/.exec(String(roleKey || ''));
+    const wIdx = wMatch ? wMatch[1] : null;
+
+    if (rowKey === 'identity') {
+      if (roleKey === 'groom') return ['groomLastName', 'groomFirstName', 'subjectLastName', 'subjectFirstName'];
+      if (roleKey === 'bride') return ['brideLastName', 'brideFirstName', 'subjectLastName', 'subjectFirstName'];
+      if (roleKey === 'groomFather') return ['groomFatherLastName', 'groomFatherFirstName', 'fatherLastName', 'fatherFirstName'];
+      if (roleKey === 'groomMother') return ['groomMotherLastName', 'groomMotherFirstName', 'motherLastName', 'motherFirstName'];
+      if (roleKey === 'brideFather') return ['brideFatherLastName', 'brideFatherFirstName'];
+      if (roleKey === 'brideMother') return ['brideMotherLastName', 'brideMotherFirstName'];
+      if (roleKey === 'father') return ['fatherLastName', 'fatherFirstName', 'groomFatherLastName', 'groomFatherFirstName'];
+      if (roleKey === 'mother') return ['motherLastName', 'motherFirstName', 'groomMotherLastName', 'groomMotherFirstName'];
+      if (roleKey === 'declarant') return ['declarantLastName', 'declarantFirstName'];
+      if (roleKey === 'godfather') return ['godfatherLastName', 'godfatherFirstName'];
+      if (roleKey === 'godmother') return ['godmotherLastName', 'godmotherFirstName'];
+      if (roleKey === 'officiant') return ['officiantLastName', 'officiantFirstName', 'officiantName'];
+      if (wIdx) return [`witness${wIdx}Name`, `witness${wIdx}FirstName`];
+      return ['subjectLastName', 'subjectFirstName', 'groomLastName', 'groomFirstName'];
+    }
+    if (rowKey === 'sex') return ['subjectGender'];
+    if (rowKey === 'birth') {
+      if (roleKey === 'groom') return ['groomBirthDate', 'groomAge', 'date', 'actDate'];
+      if (roleKey === 'bride') return ['brideBirthDate', 'brideAge', 'date', 'actDate'];
+      if (roleKey === 'groomFather') return ['groomFatherAge', 'fatherAge'];
+      if (roleKey === 'groomMother') return ['groomMotherAge', 'motherAge'];
+      if (roleKey === 'brideFather') return ['brideFatherAge'];
+      if (roleKey === 'brideMother') return ['brideMotherAge'];
+      if (roleKey === 'father') return ['fatherAge', 'groomFatherAge'];
+      if (roleKey === 'mother') return ['motherAge', 'groomMotherAge'];
+      if (roleKey === 'declarant') return ['declarantAge'];
+      if (wIdx) return [`witness${wIdx}Age`];
+      if (actKey === 'birth') return ['date', 'actDate', 'subjectBirthDate'];
+      return ['deceasedBirthDate', 'subjectBirthDate', 'ageAtDeath', 'subjectAge', 'date'];
+    }
+    if (rowKey === 'death') return ['marginalDeathDate', 'date', 'actDate'];
+    if (rowKey === 'father') {
+      if (roleKey === 'bride') return ['brideFatherLastName', 'brideFatherFirstName'];
+      return ['groomFatherLastName', 'groomFatherFirstName', 'fatherLastName', 'fatherFirstName'];
+    }
+    if (rowKey === 'mother') {
+      if (roleKey === 'bride') return ['brideMotherLastName', 'brideMotherFirstName'];
+      return ['groomMotherLastName', 'groomMotherFirstName', 'motherLastName', 'motherFirstName'];
+    }
+    if (rowKey === 'spouse') {
+      if (roleKey === 'groom') return ['brideLastName', 'brideFirstName', 'marginalMarriageSpouse'];
+      if (roleKey === 'bride') return ['groomLastName', 'groomFirstName', 'marginalMarriageSpouse'];
+      if (roleKey === 'groomFather') return ['groomMotherLastName', 'groomMotherFirstName', 'motherLastName', 'motherFirstName'];
+      if (roleKey === 'groomMother') return ['groomFatherLastName', 'groomFatherFirstName', 'fatherLastName', 'fatherFirstName'];
+      if (roleKey === 'brideFather') return ['brideMotherLastName', 'brideMotherFirstName'];
+      if (roleKey === 'brideMother') return ['brideFatherLastName', 'brideFatherFirstName'];
+      if (roleKey === 'father') return ['motherLastName', 'motherFirstName'];
+      if (roleKey === 'mother') return ['fatherLastName', 'fatherFirstName'];
+      return ['spouseName', 'marginalMarriageSpouse', 'brideLastName', 'groomLastName'];
+    }
+    if (rowKey === 'birthPlace') {
+      if (roleKey === 'groom') return ['groomBirthPlace'];
+      if (roleKey === 'bride') return ['brideBirthPlace'];
+      if (actKey === 'birth') return ['place', 'communeModern', 'subjectBirthPlace'];
+      return ['deceasedBirthPlace', 'subjectBirthPlace', 'groomBirthPlace', 'brideBirthPlace'];
+    }
+    if (rowKey === 'residence') {
+      if (roleKey === 'groom') return ['groomResidence'];
+      if (roleKey === 'bride') return ['brideResidence'];
+      if (roleKey === 'groomFather') return ['groomFatherResidence', 'fatherResidence'];
+      if (roleKey === 'groomMother') return ['groomMotherResidence', 'motherResidence'];
+      if (roleKey === 'brideFather') return ['brideFatherResidence'];
+      if (roleKey === 'brideMother') return ['brideMotherResidence'];
+      if (roleKey === 'father') return ['fatherResidence', 'groomFatherResidence'];
+      if (roleKey === 'mother') return ['motherResidence', 'groomMotherResidence'];
+      if (roleKey === 'declarant') return ['declarantResidence'];
+      if (roleKey === 'godfather') return ['godfatherResidence'];
+      if (roleKey === 'godmother') return ['godmotherResidence'];
+      if (wIdx) return [`witness${wIdx}Residence`];
+      return ['subjectResidence', 'deceasedResidence', 'fatherResidence'];
+    }
+    if (rowKey === 'actPlace') {
+      return ['place', 'communeModern', 'communeArrondissement', 'officiantName'];
+    }
+    if (rowKey === 'place') {
+      if (roleKey === 'groom') return ['groomBirthPlace', 'groomResidence', 'place'];
+      if (roleKey === 'bride') return ['brideBirthPlace', 'brideResidence', 'place'];
+      if (roleKey === 'groomFather') return ['groomFatherResidence', 'fatherResidence', 'place'];
+      if (roleKey === 'groomMother') return ['groomMotherResidence', 'motherResidence', 'place'];
+      if (roleKey === 'brideFather') return ['brideFatherResidence', 'place'];
+      if (roleKey === 'brideMother') return ['brideMotherResidence', 'place'];
+      if (roleKey === 'father') return ['fatherResidence', 'groomFatherResidence', 'place'];
+      if (roleKey === 'mother') return ['motherResidence', 'groomMotherResidence', 'place'];
+      if (roleKey === 'declarant') return ['declarantResidence', 'place'];
+      if (roleKey === 'godfather') return ['godfatherResidence', 'place'];
+      if (roleKey === 'godmother') return ['godmotherResidence', 'place'];
+      if (wIdx) return [`witness${wIdx}Residence`, 'place'];
+      return ['place', 'deceasedBirthPlace', 'subjectBirthPlace', 'communeModern'];
+    }
+    if (rowKey === 'occupation') {
+      if (roleKey === 'groom') return ['groomOccupation', 'occupation'];
+      if (roleKey === 'bride') return ['brideOccupation', 'occupation'];
+      if (roleKey === 'groomFather') return ['groomFatherOccupation', 'fatherOccupation'];
+      if (roleKey === 'groomMother') return ['groomMotherOccupation', 'motherOccupation'];
+      if (roleKey === 'brideFather') return ['brideFatherOccupation'];
+      if (roleKey === 'brideMother') return ['brideMotherOccupation'];
+      if (roleKey === 'father') return ['fatherOccupation', 'groomFatherOccupation'];
+      if (roleKey === 'mother') return ['motherOccupation', 'groomMotherOccupation'];
+      if (roleKey === 'declarant') return ['declarantOccupation'];
+      if (roleKey === 'godfather') return ['godfatherOccupation'];
+      if (roleKey === 'godmother') return ['godmotherOccupation'];
+      if (wIdx) return [`witness${wIdx}Occupation`];
+      return ['subjectOccupation', 'deceasedOccupation', 'occupation', 'fatherOccupation'];
+    }
+    if (rowKey === 'source') return ['actNumber', 'actDate', 'date', 'subjectLastName', 'groomLastName'];
+    return [];
+  }
+
+  function _findTranscriptionSnippet(transcription, rawVal) {
+    const text = String(transcription || '').trim();
+    if (!text) return '';
+    const normStr = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const cleanVal = String(rawVal || '').replace(/^—$/, '').replace(/~|\(.*?\)/g, '').trim();
+    if (!cleanVal) return '';
+    const tokens = cleanVal.split(/[\s,/]+/).map(t => t.trim()).filter(t => t.length >= 2);
+    const normText = normStr(text);
+    let hitIdx = -1;
+    let hitLen = 0;
+
+    // 1. Chercher la chaîne complète, sinon le premier mot le plus distinctif (ex. nom de famille ou date)
+    const fullNorm = normStr(cleanVal);
+    if (fullNorm.length >= 3) {
+      const idx = normText.indexOf(fullNorm);
+      if (idx >= 0) { hitIdx = idx; hitLen = fullNorm.length; }
+    }
+    if (hitIdx < 0) {
+      const sortedToks = tokens.slice().sort((a, b) => b.length - a.length);
+      for (const tk of sortedToks) {
+        const idx = normText.indexOf(normStr(tk));
+        if (idx >= 0) { hitIdx = idx; hitLen = tk.length; break; }
+      }
+    }
+    if (hitIdx < 0) return '';
+
+    const start = Math.max(0, hitIdx - 42);
+    const end = Math.min(text.length, hitIdx + hitLen + 52);
+    const prefix = start > 0 ? '…' : '';
+    const suffix = end < text.length ? '…' : '';
+    const before = _esc(text.slice(start, hitIdx));
+    const matchTxt = _esc(text.slice(hitIdx, hitIdx + hitLen));
+    const after = _esc(text.slice(hitIdx + hitLen, end));
+    return `${prefix}${before}<mark class="extract-cmp-snippet-hl">${matchTxt}</mark>${after}${suffix}`;
+  }
+
+  function _findTreeSourceForRow(treePerson, rowKey) {
+    const actLabels = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Autres' };
+    const prefOrder = rowKey === 'death'
+      ? ['death', 'birth', 'other', 'marriage']
+      : (rowKey === 'spouse' ? ['marriage', 'birth', 'death', 'other'] : ['birth', 'marriage', 'death', 'other']);
+
+    const entries = [];
+    prefOrder.forEach(k => {
+      const rawEv = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(treePerson, k) : null;
+      const verEv = (rawEv && ((typeof isEnqueteEventVerified === 'function' && isEnqueteEventVerified(rawEv)) || (Array.isArray(rawEv.sourceFiles) && rawEv.sourceFiles.length > 0) || !!rawEv.mediaUrl || !!(rawEv.extraction && Object.keys(rawEv.extraction).length > 0)))
+        ? rawEv : null;
+      const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(treePerson.id, k) : null;
+      if (!verEv && !dr) return;
+      const ext = Object.assign({}, (verEv && verEv.extraction) || {}, (dr && dr.extraction) || {});
+      const files = (dr && Array.isArray(dr.sourceFiles) && dr.sourceFiles.length) ? dr.sourceFiles : ((verEv && Array.isArray(verEv.sourceFiles)) ? verEv.sourceFiles : []);
+      const scan = _pickFirstScanFromFiles(files, (dr && dr.mediaUrl) || (verEv && verEv.mediaUrl) || '');
+      const boxes = ext.aiHighlightBoxes || {};
+      const roleInAct = (k === 'marriage')
+        ? ((treePerson.gender === 'F' || (_auditCompareNames(treePerson.lastName, treePerson.firstName, ext.brideLastName, ext.brideFirstName).level === 'exact')) ? 'bride' : 'groom')
+        : 'subject';
+      const box = _mergeHighlightBoxes(boxes, _boxKeysForRow(rowKey, roleInAct, k));
+      entries.push({
+        actKey: k,
+        actLabel: actLabels[k] || 'Acte',
+        year: (dr && dr.year) || (verEv && verEv.year) || '',
+        verEv,
+        dr,
+        ext,
+        roleInAct,
+        scanSrc: scan.src,
+        isPdf: scan.isPdf,
+        qlDocs: scan.docs || [],
+        activeDocIdx: scan.activeDocIdx || 0,
+        boxes,
+        box,
+        transcription: ext.transcription || ''
+      });
+    });
+
+    // 2. Apparitions liées (Père, Mère, Conjoint, Témoin, Déclarant, Parrain/Marraine, Maire/Officier)
+    if (Array.isArray(treePerson.linkedAppearances) && treePerson.linkedAppearances.length > 0) {
+      treePerson.linkedAppearances.forEach((app) => {
+        if (!app) return;
+        const k = app.actKey || 'other';
+        const subj = (app.subjectPersonId && typeof db !== 'undefined' && Array.isArray(db.people))
+          ? db.people.find(x => x.id === app.subjectPersonId)
+          : null;
+        let verEv = null;
+        let dr = null;
+        if (subj) {
+          if (app.docId && Array.isArray(subj.events)) {
+            verEv = subj.events.find(e => e && e.docId === app.docId) || null;
+          }
+          if (!verEv && typeof findEnqueteEvent === 'function') {
+            verEv = findEnqueteEvent(subj, k) || null;
+          }
+          if (typeof getEnqueteDraft === 'function') {
+            const candDr = getEnqueteDraft(subj.id, k);
+            if (candDr && (!app.docId || !candDr.docId || candDr.docId === app.docId)) dr = candDr;
+          }
+        }
+        const ext = Object.assign({}, (verEv && verEv.extraction) || {}, (dr && dr.extraction) || {});
+        const appFiles = (Array.isArray(app.sourceFiles) && app.sourceFiles.length) ? app.sourceFiles : [];
+        const subjFiles = (dr && Array.isArray(dr.sourceFiles) && dr.sourceFiles.length)
+          ? dr.sourceFiles
+          : ((verEv && Array.isArray(verEv.sourceFiles) && verEv.sourceFiles.length) ? verEv.sourceFiles : []);
+        const files = appFiles.length ? appFiles : subjFiles;
+        const scan = _pickFirstScanFromFiles(files, (dr && dr.mediaUrl) || (verEv && verEv.mediaUrl) || '');
+        const boxes = ext.aiHighlightBoxes || {};
+        const roleInAct = app.roleKey || 'subject';
+        const box = _mergeHighlightBoxes(boxes, _boxKeysForRow(rowKey, roleInAct, k));
+        entries.push({
+          actKey: k,
+          actLabel: app.actLabel || actLabels[k] || 'Acte',
+          year: app.year || (dr && dr.year) || (verEv && verEv.year) || '',
+          verEv,
+          dr,
+          ext,
+          roleInAct,
+          isLinkedAppearance: true,
+          linkedApp: app,
+          subjectPerson: subj,
+          scanSrc: scan.src,
+          isPdf: scan.isPdf,
+          qlDocs: scan.docs || [],
+          activeDocIdx: scan.activeDocIdx || 0,
+          boxes,
+          box,
+          transcription: ext.transcription || ''
+        });
+      });
+    }
+
+    // 3. Repli : si la fiche est un parent relié via fatherId / motherId d'un enfant possédant déjà un acte scanné
+    if (!entries.some(e => e.scanSrc) && typeof db !== 'undefined' && Array.isArray(db.people)) {
+      db.people.forEach((ch) => {
+        if (!ch || (ch.fatherId !== treePerson.id && ch.motherId !== treePerson.id)) return;
+        const isF = ch.fatherId === treePerson.id;
+        ['birth', 'marriage', 'death', 'other'].forEach((k) => {
+          const verEv = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(ch, k) : null;
+          const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(ch.id, k) : null;
+          if (!verEv && !dr) return;
+          const ext = Object.assign({}, (verEv && verEv.extraction) || {}, (dr && dr.extraction) || {});
+          const files = (dr && Array.isArray(dr.sourceFiles) && dr.sourceFiles.length)
+            ? dr.sourceFiles
+            : ((verEv && Array.isArray(verEv.sourceFiles)) ? verEv.sourceFiles : []);
+          const scan = _pickFirstScanFromFiles(files, (dr && dr.mediaUrl) || (verEv && verEv.mediaUrl) || '');
+          if (!scan.src) return;
+          const boxes = ext.aiHighlightBoxes || {};
+          let roleInAct = isF ? 'father' : 'mother';
+          if (k === 'marriage') {
+            const isBrideCh = ch.gender === 'F' || (_auditCompareNames(ch.lastName, ch.firstName, ext.brideLastName, ext.brideFirstName).level === 'exact');
+            roleInAct = isBrideCh ? (isF ? 'brideFather' : 'brideMother') : (isF ? 'groomFather' : 'groomMother');
+          }
+          const box = _mergeHighlightBoxes(boxes, _boxKeysForRow(rowKey, roleInAct, k));
+          entries.push({
+            actKey: k,
+            actLabel: actLabels[k] || 'Acte',
+            year: (dr && dr.year) || (verEv && verEv.year) || '',
+            verEv,
+            dr,
+            ext,
+            roleInAct,
+            isLinkedAppearance: true,
+            subjectPerson: ch,
+            scanSrc: scan.src,
+            isPdf: scan.isPdf,
+            qlDocs: scan.docs || [],
+            activeDocIdx: scan.activeDocIdx || 0,
+            boxes,
+            box,
+            transcription: ext.transcription || ''
+          });
+        });
+      });
+    }
+
+    if (!entries.length) return null;
+    // Prioriser l'acte qui possède la boîte de surlignage ou un scan + la valeur pertinente
+    const withBoxAndScan = entries.find(e => e.scanSrc && e.box);
+    if (withBoxAndScan) return withBoxAndScan;
+    const withScan = entries.find(e => e.scanSrc);
+    if (withScan) return withScan;
+    return entries[0];
+  }
+
+  function _splitLastFirstInput(rawStr) {
+    const s = String(rawStr || '').trim();
+    if (!s || s === '—') return { last: '', first: '' };
+    const sp = _batchSplitFullNameQuick(s);
+    const last = String(sp.last || '').trim().toLocaleUpperCase('fr-FR');
+    const first = (sp.first && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(sp.first) : String(sp.first || '').trim();
+    return { last, first };
+  }
+
+  function _strictNameTokens(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/['’\-_,.;:]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .split(' ')
+      .filter(Boolean);
+  }
+
+  function _strictCompareFullName(lastA, firstA, lastB, firstB) {
+    const la = _strictNameTokens(lastA);
+    const lb = _strictNameTokens(lastB);
+    const fa = _strictNameTokens(firstA);
+    const fb = _strictNameTokens(firstB);
+    if (la.length !== lb.length || fa.length !== fb.length) return false;
+    for (let i = 0; i < la.length; i++) if (la[i] !== lb[i]) return false;
+    for (let i = 0; i < fa.length; i++) if (fa[i] !== fb[i]) return false;
+    return la.length > 0 || fa.length > 0;
+  }
+
+  function _strictDatesEqual(dObjA, rawA, dObjB, yearB, rawB) {
+    const hasFullA = !!(dObjA && dObjA.day && dObjA.month && dObjA.year);
+    const hasFullB = !!(dObjB && dObjB.day && dObjB.month && dObjB.year);
+    if (hasFullA && hasFullB) {
+      return dObjA.day === dObjB.day && dObjA.month === dObjB.month && dObjA.year === dObjB.year;
+    }
+    const yA = (dObjA && dObjA.year) || null;
+    const yB = (dObjB && dObjB.year) || yearB || null;
+    // Si une seule des deux dates est complète (JJ/MM/AAAA) et l'autre partielle/estimée, signaler pour vérification
+    if (hasFullA !== hasFullB) return false;
+    if (yA && yB) return yA === yB && String(rawA || '').trim() === String(rawB || '').trim();
+    return String(rawA || '').trim().toLowerCase() === String(rawB || '').trim().toLowerCase();
+  }
+
+  function _buildExtractVsTreeEvaluation(ext, actKey, participant, treePerson) {
+    const profTree = _batchCollectCandidateNativeProfile(treePerson);
+    const actDate = _auditParseDate((ext && (ext.date || ext.actDate)) || '');
+    const conflicts = [];
+    const doubts = [];
+    const matches = [];
+    const rows = [];
+
+    const pLast = String((participant && participant.last) || '').trim().toLocaleUpperCase('fr-FR');
+    const pFirst = String((participant && participant.first) || '').trim();
+    const extName = `${pLast} ${pFirst}`.trim() || 'Inconnu';
+    const treeName = `${(treePerson.lastName || '').toUpperCase()} ${treePerson.firstName || ''}`.trim() || 'Inconnu';
+
+    // 1. Identité (Tolérance Zéro : moindre lettre ou 2e prénom manquant -> Rouge en haut)
+    const exactId = _strictCompareFullName(pLast, pFirst, treePerson.lastName, treePerson.firstName);
+    let nameStatus = exactId ? 'match' : 'conflict';
+    if (exactId) matches.push('Nom & prénoms strictement identiques');
+    else conflicts.push(`Identité différente (${extName} ≠ ${treeName})`);
+    rows.push({
+      key: 'identity', label: 'Identité',
+      valLeft: extName, valRight: treeName,
+      lastLeft: pLast, firstLeft: pFirst,
+      lastRight: String(treePerson.lastName || '').trim().toLocaleUpperCase('fr-FR'),
+      firstRight: String(treePerson.firstName || '').trim(),
+      isPersonName: true, status: nameStatus, editable: true, hasProof: true
+    });
+
+    // 2. Sexe
+    const extG = (participant && participant.gender) ? String(participant.gender).toUpperCase() : '';
+    const treeG = profTree.gender || '';
+    let gStatus = 'neutral';
+    if (extG && treeG) {
+      if (extG === treeG) gStatus = 'match';
+      else { gStatus = 'conflict'; conflicts.push(`Sexe opposé (${_genderLbl(extG)} ≠ ${_genderLbl(treeG)})`); }
+    } else if (extG || treeG) {
+      gStatus = 'doubt';
+      doubts.push('Sexe non renseigné sur une des deux sources');
+    }
+    rows.push({ key: 'sex', label: 'Sexe', valLeft: _genderLbl(extG), valRight: _genderLbl(treeG), rawLeft: extG, rawRight: treeG, status: gStatus, editable: true, hasProof: true });
+
+    // 3. Naissance / Âge dans l'acte (Tolérance Zéro : même 1 jour d'écart ou date estimée -> Rouge en haut)
+    const extBirthObj = _auditParseDate(participant && participant.birthDate);
+    const extAgeNum = _batchExtractAgeYears(participant && participant.age);
+    const extEstBirthY = (!extBirthObj && extAgeNum !== null && actDate && actDate.year) ? (actDate.year - extAgeNum) : null;
+    const extBirthTxt = (participant && participant.birthDate)
+      ? participant.birthDate
+      : (extEstBirthY ? `~${extEstBirthY} (${participant.age})` : (participant && participant.age ? participant.age : '—'));
+
+    const treeBirthTxt = (profTree.birthDate && profTree.birthDate.day && profTree.birthDate.month && profTree.birthDate.year)
+      ? `${String(profTree.birthDate.day).padStart(2, '0')}/${String(profTree.birthDate.month).padStart(2, '0')}/${profTree.birthDate.year}`
+      : (profTree.birthYear ? String(profTree.birthYear) : (profTree.estBirthYear ? `~${profTree.estBirthYear} (âge)` : '—'));
+
+    const hasExtBirth = extBirthTxt !== '—';
+    const hasTreeBirth = treeBirthTxt !== '—';
+    let bStatus = 'neutral';
+    if (hasExtBirth && hasTreeBirth) {
+      if (_strictDatesEqual(extBirthObj, extBirthTxt, profTree.birthDate, profTree.birthYear, treeBirthTxt)) {
+        bStatus = 'match';
+        matches.push(`Naissance strictement identique (${extBirthTxt})`);
+      } else {
+        bStatus = 'conflict';
+        conflicts.push(`Date de naissance différente (${extBirthTxt} ≠ ${treeBirthTxt})`);
+      }
+    } else if (hasExtBirth || hasTreeBirth) {
+      bStatus = 'doubt';
+      doubts.push('Naissance absente sur une des deux sources');
+    } else {
+      doubts.push('Aucune date de naissance ni âge pour confirmer');
+    }
+    rows.push({ key: 'birth', label: 'Naissance', valLeft: extBirthTxt, valRight: treeBirthTxt, status: bStatus, editable: true, hasProof: true });
+
+    // 4. Décès (Tolérance Zéro sur jour/mois/année)
+    const extDeathStr = (actKey === 'death' && participant && participant.isPrimary)
+      ? ((ext && (ext.date || ext.actDate)) || '')
+      : ((participant && participant.isPrimary && ext && ext.marginalDeathDate) || '');
+    const extDeathObj = _auditParseDate(extDeathStr);
+    const treeDeathTxt = (profTree.deathDate && profTree.deathDate.day && profTree.deathDate.month && profTree.deathDate.year)
+      ? `${String(profTree.deathDate.day).padStart(2, '0')}/${String(profTree.deathDate.month).padStart(2, '0')}/${profTree.deathDate.year}`
+      : (profTree.deathYear ? String(profTree.deathYear) : '—');
+    const hasExtDeath = !!String(extDeathStr || '').trim();
+    const hasTreeDeath = treeDeathTxt !== '—';
+    let dStatus = 'neutral';
+    if (hasExtDeath && hasTreeDeath) {
+      if (_strictDatesEqual(extDeathObj, extDeathStr, profTree.deathDate, profTree.deathYear, treeDeathTxt)) {
+        dStatus = 'match';
+        matches.push(`Décès strictement identique (${extDeathStr})`);
+      } else {
+        dStatus = 'conflict';
+        conflicts.push(`Date de décès différente (${extDeathStr} ≠ ${treeDeathTxt})`);
+      }
+    } else if (hasExtDeath || hasTreeDeath) {
+      dStatus = 'doubt';
+    }
+    rows.push({ key: 'death', label: 'Décès', valLeft: extDeathStr || '—', valRight: treeDeathTxt, status: dStatus, editable: true, hasProof: true });
+
+    // 5. Père & Mère (Tolérance Zéro : 2e prénom manquant ou lettre différente -> Rouge en haut)
+    let extF = null, extM = null;
+    if (participant && participant.roleKey === 'bride') {
+      if (ext && (ext.brideFatherLastName || ext.brideFatherFirstName)) extF = { last: ext.brideFatherLastName || '', first: ext.brideFatherFirstName || '' };
+      if (ext && (ext.brideMotherLastName || ext.brideMotherFirstName)) extM = { last: ext.brideMotherLastName || '', first: ext.brideMotherFirstName || '' };
+    } else if (participant && (participant.roleKey === 'groom' || participant.roleKey === 'subject')) {
+      if (ext && (ext.groomFatherLastName || ext.fatherLastName || ext.groomFatherFirstName || ext.fatherFirstName)) {
+        extF = { last: ext.groomFatherLastName || ext.fatherLastName || '', first: ext.groomFatherFirstName || ext.fatherFirstName || '' };
+      }
+      if (ext && (ext.groomMotherLastName || ext.motherLastName || ext.groomMotherFirstName || ext.motherFirstName)) {
+        extM = { last: ext.groomMotherLastName || ext.motherLastName || '', first: ext.groomMotherFirstName || ext.motherFirstName || '' };
+      }
+    }
+    const fmtPair = (pr) => pr ? `${String(pr.last || '').toUpperCase()} ${pr.first || ''}`.trim() : '—';
+    const fmtList = (arr) => (Array.isArray(arr) && arr.length) ? arr.map(fmtPair).slice(0, 2).join(' / ') : '—';
+    const cmpParent = (extPr, treeArr, lbl, isFem) => {
+      const adj = isFem ? 'différente' : 'différent';
+      const missingAdj = isFem ? 'non renseignée' : 'non renseigné';
+      if (!extPr && !treeArr.length) return 'neutral';
+      if (!extPr || !treeArr.length) { doubts.push(`${lbl} ${missingAdj} sur une source`); return 'doubt'; }
+      const hit = treeArr.some(tp => _strictCompareFullName(tp.last, tp.first, extPr.last, extPr.first));
+      if (hit) { matches.push(`${lbl} strictement identique`); return 'match'; }
+      conflicts.push(`${lbl} ${adj} (${fmtPair(extPr)} ≠ ${fmtList(treeArr)})`);
+      return 'conflict';
+    };
+    const firstTreeF = (profTree.fathers && profTree.fathers[0]) || null;
+    const firstTreeM = (profTree.mothers && profTree.mothers[0]) || null;
+    rows.push({
+      key: 'father', label: 'Père',
+      valLeft: fmtPair(extF), valRight: fmtList(profTree.fathers),
+      lastLeft: extF ? String(extF.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstLeft: extF ? String(extF.first || '') : '',
+      lastRight: firstTreeF ? String(firstTreeF.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstRight: firstTreeF ? String(firstTreeF.first || '') : '',
+      isPersonName: true, status: cmpParent(extF, profTree.fathers, 'Père', false), editable: true, hasProof: true
+    });
+    rows.push({
+      key: 'mother', label: 'Mère',
+      valLeft: fmtPair(extM), valRight: fmtList(profTree.mothers),
+      lastLeft: extM ? String(extM.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstLeft: extM ? String(extM.first || '') : '',
+      lastRight: firstTreeM ? String(firstTreeM.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstRight: firstTreeM ? String(firstTreeM.first || '') : '',
+      isPersonName: true, status: cmpParent(extM, profTree.mothers, 'Mère', true), editable: true, hasProof: true
+    });
+
+    // 6. Conjoint(s) (Tolérance Zéro sur nom + tous les prénoms)
+    const extSp = (participant && (participant.spouseLast || participant.spouseFirst))
+      ? { last: participant.spouseLast || '', first: participant.spouseFirst || '' }
+      : null;
+    const firstTreeSp = (profTree.spouses && profTree.spouses[0]) || null;
+    let spStatus = 'neutral';
+    if (extSp && profTree.spouses.length) {
+      const hitSp = profTree.spouses.some(sp => _strictCompareFullName(sp.last, sp.first, extSp.last, extSp.first));
+      if (hitSp) { spStatus = 'match'; matches.push('Conjoint strictement identique'); }
+      else { spStatus = 'conflict'; conflicts.push(`Conjoint différent (${fmtPair(extSp)} ≠ ${fmtList(profTree.spouses)})`); }
+    } else if (extSp || profTree.spouses.length) {
+      spStatus = 'doubt';
+    }
+    rows.push({
+      key: 'spouse', label: 'Conjoint(s)',
+      valLeft: fmtPair(extSp), valRight: fmtList(profTree.spouses),
+      lastLeft: extSp ? String(extSp.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstLeft: extSp ? String(extSp.first || '') : '',
+      lastRight: firstTreeSp ? String(firstTreeSp.last || '').toLocaleUpperCase('fr-FR') : '',
+      firstRight: firstTreeSp ? String(firstTreeSp.first || '') : '',
+      isPersonName: true, status: spStatus, editable: true, hasProof: true
+    });
+
+    // 7A. Lieu de naissance (Strict : 1 champ = 1 commune de naissance, jamais mélangé au domicile ni à la mairie d'un autre acte)
+    const _cleanCommDisp = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return '';
+      const f = s.split(',')[0].trim();
+      return f.replace(/\s*\([^)]*\)\s*/g, '').replace(/\b\d{5}\b/g, '').trim() || f || s;
+    };
+    const extBirthPlRaw = String((participant && participant.birthPlace) || (actKey === 'birth' && participant && participant.isPrimary ? (ext && (ext.communeModern || ext.place)) : '') || '').trim();
+    const extBirthTok = _batchNormCommuneToken(extBirthPlRaw);
+    const extBirthDisp = extBirthPlRaw ? _cleanCommDisp(extBirthPlRaw) : '—';
+    const treeBirthDisp = (profTree.birthPlaceLabels && profTree.birthPlaceLabels.length) ? profTree.birthPlaceLabels.slice(0, 2).join(', ') : '—';
+    let bpStatus = 'neutral';
+    if (extBirthTok && profTree.birthPlaces.size > 0) {
+      if (profTree.birthPlaces.has(extBirthTok)) { bpStatus = 'match'; matches.push('Même lieu de naissance'); }
+      else { bpStatus = 'conflict'; conflicts.push(`Lieu de naissance différent (${extBirthDisp} ≠ ${treeBirthDisp})`); }
+    } else if (extBirthDisp !== '—' || treeBirthDisp !== '—') {
+      bpStatus = 'doubt';
+    }
+    rows.push({ key: 'birthPlace', label: 'Lieu de naissance', valLeft: extBirthDisp, valRight: treeBirthDisp, status: bpStatus, editable: true, hasProof: true });
+
+    // 7B. Domicile (Résidence au moment de l'acte)
+    const extResRaw = String((participant && participant.residence) || '').trim();
+    const extResTok = _batchNormCommuneToken(extResRaw);
+    const extResDisp = extResRaw ? _cleanCommDisp(extResRaw) : '—';
+    const treeResDisp = (profTree.residenceLabels && profTree.residenceLabels.length) ? profTree.residenceLabels.slice(0, 2).join(', ') : '—';
+    let resStatus = 'neutral';
+    if (extResTok && profTree.residences.size > 0) {
+      if (profTree.residences.has(extResTok)) { resStatus = 'match'; matches.push('Même domicile'); }
+      else { resStatus = 'conflict'; conflicts.push(`Domicile différent (${extResDisp} ≠ ${treeResDisp})`); }
+    } else if (extResDisp !== '—' || treeResDisp !== '—') {
+      resStatus = 'doubt';
+    }
+    rows.push({ key: 'residence', label: 'Domicile', valLeft: extResDisp, valRight: treeResDisp, status: resStatus, editable: true, hasProof: true });
+
+    // 7C. Mairie de l'acte (Commune où l'acte lui-même a été dressé — ne génère jamais de faux conflit si 2 actes proviennent de 2 mairies)
+    const extActPlRaw = String((ext && (ext.communeModern || ext.place || ext.communeArrondissement)) || '').trim();
+    const extActTok = _batchNormCommuneToken(extActPlRaw);
+    const extActDisp = extActPlRaw ? _cleanCommDisp(extActPlRaw) : '—';
+    const treeActDisp = (profTree.actPlaceLabels && profTree.actPlaceLabels.length) ? profTree.actPlaceLabels.slice(0, 2).join(', ') : '—';
+    let actPlStatus = 'neutral';
+    if (extActTok && profTree.actPlaces.size > 0) {
+      if (profTree.actPlaces.has(extActTok)) { actPlStatus = 'match'; matches.push("Même mairie d'acte"); }
+      else { actPlStatus = 'neutral'; }
+    }
+    rows.push({ key: 'actPlace', label: "Mairie de l'acte", valLeft: extActDisp, valRight: treeActDisp, status: actPlStatus, editable: true, hasProof: true });
+
+    // 8. Profession (Tolérance Zéro si les 2 sont renseignées et diffèrent)
+    const extOcc = String((participant && participant.occupation) || '').trim();
+    const treeOccs = Array.from(profTree.occupations);
+    let oStatus = 'neutral';
+    if (extOcc && treeOccs.length) {
+      const nO = _auditNormStr(extOcc);
+      if (treeOccs.some(to => to === nO)) { oStatus = 'match'; matches.push('Même profession'); }
+      else { oStatus = 'conflict'; conflicts.push(`Profession différente (${extOcc} ≠ ${treeOccs.slice(0, 2).join(', ')})`); }
+    }
+    rows.push({ key: 'occupation', label: 'Profession', valLeft: extOcc || '—', valRight: treeOccs.slice(0, 2).join(', ') || '—', status: oStatus, editable: true, hasProof: true });
+
+    // Contrôle silencieux des conflits biologiques (sans afficher de lignes Contexte ni Chronologie)
+    const chronoConflicts = _checkParticipantAttachConflicts(treePerson.id, participant, ext, actKey).filter(c => !/^Nom différent/i.test(c));
+    chronoConflicts.forEach(c => { if (!conflicts.includes(c)) conflicts.push(c); });
+
+    const verdict = conflicts.length > 0 ? 'conflict' : (matches.length >= 3 && doubts.length === 0 ? 'strong' : 'doubt');
+    return {
+      verdict,
+      conflicts: Array.from(new Set(conflicts)),
+      doubts: Array.from(new Set(doubts)),
+      matches: Array.from(new Set(matches)),
+      rows
+    };
+  }
+
+  function closeExtractVsTreeCompareSheet() {
+    const ov = document.getElementById('extract-vs-tree-compare-overlay');
+    if (ov) {
+      ov.classList.remove('is-open');
+      setTimeout(() => ov.remove(), 260);
+    }
+    _activeExtractCmpState = null;
+  }
+
+  function _recomputeLiveMatchPct(st) {
+    if (!st || !st.ext || !st.treePerson) return st ? (st.matchPct || 0) : 0;
+    try {
+      const m = _batchFindBestPerson(st.ext, (st.participant && st.participant.roleKey) || 'subject');
+      if (m && m.person && m.person.id === st.treePerson.id) {
+        return Math.round((m.score || 0) * 100);
+      }
+      const sc = _batchScoreParticipantCandidate(st.treePerson, st.participant, st.ext, st.actKey);
+      return Math.round((sc.score || 0) * 100);
+    } catch (_) {
+      return st.matchPct || 0;
+    }
+  }
+
+  function _hydrateProofCanvasesForRow(rowKey) {
+    const st = _activeExtractCmpState;
+    if (!st || !rowKey || typeof window.renderFieldCropToCanvas !== 'function') return;
+    const cLeft = document.getElementById(`extract-cmp-crop-left-${rowKey}`);
+    if (cLeft && !cLeft.dataset.rendered && st.extScanSrc) {
+      cLeft.dataset.rendered = '1';
+      const boxL = _mergeHighlightBoxes(st.extBoxes, _boxKeysForRow(rowKey, (st.participant && st.participant.roleKey) || 'subject', st.actKey));
+      window.renderFieldCropToCanvas(cLeft, st.extScanSrc, st.extIsPdf, boxL);
+    }
+    const cRight = document.getElementById(`extract-cmp-crop-right-${rowKey}`);
+    if (cRight && !cRight.dataset.rendered) {
+      const tSrc = _findTreeSourceForRow(st.treePerson, rowKey);
+      if (tSrc && tSrc.scanSrc) {
+        cRight.dataset.rendered = '1';
+        window.renderFieldCropToCanvas(cRight, tSrc.scanSrc, tSrc.isPdf, tSrc.box);
+      }
+    }
+  }
+
+  function _hydrateExpandedProofCanvases() {
+    const st = _activeExtractCmpState;
+    if (!st || !st.openRows) return;
+    st.openRows.forEach(rowKey => _hydrateProofCanvasesForRow(rowKey));
+  }
+
+  function _isCompareCellEmpty(val) {
+    const s = String(val == null ? '' : val).trim();
+    return !s || s === '—' || s === '-';
+  }
+
+  function _renderExtractVsTreeCompareSheetBody() {
+    const box = document.getElementById('extract-vs-tree-sheet-box');
+    const scrollEl = document.getElementById('extract-cmp-scroll-body');
+    const footerEl = document.getElementById('extract-cmp-footer');
+    const editBtn = document.getElementById('extract-cmp-edit-btn');
+    const st = _activeExtractCmpState;
+    if (!box || !scrollEl || !footerEl || !st) return;
+
+    const prevScrollTop = scrollEl.scrollTop;
+
+    const evalRes = _buildExtractVsTreeEvaluation(st.ext || {}, st.actKey || 'other', st.participant, st.treePerson);
+    const livePct = _recomputeLiveMatchPct(st);
+    st.evalRes = evalRes;
+    st.matchPct = livePct;
+    const verdict = evalRes.conflicts.length > 0 ? 'conflict' : (livePct >= 95 && evalRes.doubts.length === 0 ? 'strong' : 'doubt');
+    st.verdict = verdict;
+
+    const statusIcon = (stt) => {
+      if (stt === 'match') return `<span class="futur-cmp-dot is-match" title="Concordant">✓</span>`;
+      if (stt === 'conflict') return `<span class="futur-cmp-dot is-conflict" title="Conflit">≠</span>`;
+      if (stt === 'doubt') return `<span class="futur-cmp-dot is-doubt" title="Différence / à vérifier">?</span>`;
+      return `<span class="futur-cmp-dot is-neutral">·</span>`;
+    };
+
+    const attachBtnCls = verdict === 'conflict'
+      ? 'futur-cmp-btn-danger'
+      : (verdict === 'strong' ? 'futur-cmp-btn-primary' : 'futur-cmp-btn-warn');
+    const attachBtnLbl = verdict === 'conflict'
+      ? 'Rattacher (conflit)'
+      : 'Rattacher à cette fiche';
+
+    const isEditing = !!st.editMode;
+
+    // Animation morphing fluide Edit <-> Valider sans jamais recréer le header
+    if (editBtn) {
+      editBtn.classList.toggle('is-active', isEditing);
+      const editTitle = isEditing ? 'Valider les modifications' : 'Modifier les champs';
+      editBtn.setAttribute('title', editTitle);
+      editBtn.setAttribute('aria-label', editTitle);
+      editBtn.setAttribute('aria-pressed', isEditing ? 'true' : 'false');
+    }
+
+    const renderCellContent = (row, side) => {
+      const val = side === 'left' ? row.valLeft : row.valRight;
+      if (!row.editable) return _esc(val);
+      if (row.key === 'sex') {
+        const rawG = side === 'left' ? (row.rawLeft || '') : (row.rawRight || '');
+        return `
+          <select class="extract-cmp-edit-select is-${side}" ${isEditing ? '' : 'disabled'}
+                  onchange="applyExtractCompareInlineEdit('${side}', 'sex', this.value)"
+                  onclick="if(_activeExtractCmpState && _activeExtractCmpState.editMode) event.stopPropagation()">
+            <option value="" ${!rawG ? 'selected' : ''}>—</option>
+            <option value="M" ${rawG === 'M' ? 'selected' : ''}>Masculin</option>
+            <option value="F" ${rawG === 'F' ? 'selected' : ''}>Féminin</option>
+          </select>
+        `;
+      }
+      if (row.isPersonName) {
+        const lRaw = String(side === 'left' ? (row.lastLeft || '') : (row.lastRight || '')).trim().toLocaleUpperCase('fr-FR');
+        const fRaw = String(side === 'left' ? (row.firstLeft || '') : (row.firstRight || '')).trim();
+        const isBothEmpty = !lRaw && !fRaw;
+        return `
+          <span class="extract-cmp-name-pair is-${side}" data-pair-side="${side}" data-pair-key="${row.key}">
+            <span class="extract-cmp-edit-span is-surname is-${side}"
+                  data-edit-side="${side}" data-edit-key="${row.key}" data-name-part="last"
+                  data-orig-val="${_esc(lRaw)}"
+                  contenteditable="${isEditing ? 'true' : 'false'}"
+                  spellcheck="false"
+                  onclick="if(this.isContentEditable) event.stopPropagation()"
+                  onfocus="if(this.isContentEditable && (this.textContent.trim()==='—'||this.textContent.trim()==='NOM')){ this.textContent=''; }"
+                  onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+                  onblur="commitExtractCompareNamePairBlur(this, '${side}', '${row.key}')">${_esc(lRaw || (isBothEmpty ? '—' : ''))}</span>
+            <span class="extract-cmp-edit-span is-firstname is-${side}"
+                  data-edit-side="${side}" data-edit-key="${row.key}" data-name-part="first"
+                  data-orig-val="${_esc(fRaw)}"
+                  contenteditable="${isEditing ? 'true' : 'false'}"
+                  spellcheck="false"
+                  onclick="if(this.isContentEditable) event.stopPropagation()"
+                  onfocus="if(this.isContentEditable && (this.textContent.trim()==='—'||this.textContent.trim()==='Prénoms')){ this.textContent=''; }"
+                  onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+                  onblur="commitExtractCompareNamePairBlur(this, '${side}', '${row.key}')">${_esc(fRaw)}</span>
+          </span>
+        `;
+      }
+      const origRaw = _isCompareCellEmpty(val) ? '' : String(val);
+      return `
+        <span class="extract-cmp-edit-span is-${side}"
+              data-edit-side="${side}"
+              data-edit-key="${row.key}"
+              data-orig-val="${_esc(origRaw)}"
+              contenteditable="${isEditing ? 'true' : 'false'}"
+              spellcheck="false"
+              onclick="if(this.isContentEditable) event.stopPropagation()"
+              onfocus="if(this.isContentEditable && this.textContent.trim()==='—'){ this.textContent=''; }"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); this.blur(); }"
+              onblur="if(this.isContentEditable){ const nv=this.textContent.trim(); const ov=this.getAttribute('data-orig-val')||''; if(nv!==ov){ applyExtractCompareInlineEdit('${side}', '${row.key}', nv); } else if(!nv){ this.textContent='—'; } }">${_esc(val)}</span>
+      `;
+    };
+
+    const renderProofDrawer = (row) => {
+      if (!row.hasProof) return '';
+      const isOpen = st.openRows.has(row.key);
+      const roleK = (st.participant && st.participant.roleKey) || 'subject';
+      const boxL = _mergeHighlightBoxes(st.extBoxes, _boxKeysForRow(row.key, roleK, st.actKey));
+      const tSrc = _findTreeSourceForRow(st.treePerson, row.key);
+
+      const leftCtxId = (st.extScanSrc && typeof window.registerQuickLookContext === 'function')
+        ? window.registerQuickLookContext({
+            isPdf: !!st.extIsPdf,
+            boxes: st.extBoxes || {},
+            ext: st.ext || null,
+            focusBox: boxL || null,
+            docs: Array.isArray(st.extDocs) && st.extDocs.length ? st.extDocs : undefined,
+            activeDocIdx: typeof st.extActiveDocIdx === 'number' ? st.extActiveDocIdx : 0
+          })
+        : '';
+      const rightCtxId = (tSrc && tSrc.scanSrc && typeof window.registerQuickLookContext === 'function')
+        ? window.registerQuickLookContext({
+            isPdf: !!tSrc.isPdf,
+            boxes: tSrc.boxes || {},
+            ext: tSrc.ext || null,
+            focusBox: tSrc.box || null,
+            docs: Array.isArray(tSrc.qlDocs) && tSrc.qlDocs.length ? tSrc.qlDocs : undefined,
+            activeDocIdx: typeof tSrc.activeDocIdx === 'number' ? tSrc.activeDocIdx : 0
+          })
+        : '';
+
+      const leftImgHtml = st.extScanSrc
+        ? `<div class="extract-cmp-pure-img"
+                data-quicklook-src="${_esc(st.extScanSrc)}"
+                data-quicklook-title="Extrait de l'acte"
+                data-quicklook-is-pdf="${st.extIsPdf ? '1' : '0'}"
+                ${leftCtxId ? `data-quicklook-ctx="${_esc(leftCtxId)}"` : ''}
+                title="Appui long pour ouvrir dans la visionneuse">
+             <canvas id="extract-cmp-crop-left-${row.key}" class="extract-cmp-crop-canvas"></canvas>
+           </div>`
+        : `<div class="extract-cmp-pure-empty">—</div>`;
+
+      const rightImgHtml = (tSrc && tSrc.scanSrc)
+        ? `<div class="extract-cmp-pure-img"
+                data-quicklook-src="${_esc(tSrc.scanSrc)}"
+                data-quicklook-title="${_esc(tSrc.actLabel)}${tSrc.year ? ` (${_esc(tSrc.year)})` : ''}"
+                data-quicklook-is-pdf="${tSrc.isPdf ? '1' : '0'}"
+                ${rightCtxId ? `data-quicklook-ctx="${_esc(rightCtxId)}"` : ''}
+                title="Appui long pour ouvrir dans la visionneuse">
+             <canvas id="extract-cmp-crop-right-${row.key}" class="extract-cmp-crop-canvas"></canvas>
+           </div>`
+        : `<div class="extract-cmp-pure-empty">—</div>`;
+
+      return `
+        <div id="extract-cmp-drawer-${row.key}" class="extract-cmp-drawer-wrap ${isOpen ? 'is-open' : ''}">
+          <div class="extract-cmp-drawer-inner">
+            <div class="extract-cmp-pure-grid">
+              ${leftImgHtml}
+              ${rightImgHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    // Filtrer les champs vides des deux côtés (inutiles) puis répartir en 3 conteneurs : Rouge (haut) / Vert (milieu) / Gris (bas)
+    const visibleRows = evalRes.rows.filter(r => !(_isCompareCellEmpty(r.valLeft) && _isCompareCellEmpty(r.valRight)));
+    const redRows = [];
+    const greenRows = [];
+    const grayRows = [];
+
+    visibleRows.forEach(r => {
+      const bothFilled = !_isCompareCellEmpty(r.valLeft) && !_isCompareCellEmpty(r.valRight);
+      if (r.status === 'conflict' || (r.status === 'doubt' && bothFilled)) {
+        redRows.push(r);
+      } else if (r.status === 'match') {
+        greenRows.push(r);
+      } else {
+        grayRows.push(r);
+      }
+    });
+    // Dans le conteneur rouge, placer les conflits durs avant les divergences partielles
+    redRows.sort((a, b) => (a.status === 'conflict' ? 0 : 1) - (b.status === 'conflict' ? 0 : 1));
+
+    const renderGroupCard = (groupRows, groupClass) => {
+      if (!groupRows.length) return '';
+      return `
+        <div class="extract-cmp-group ios27-squircle-card ${groupClass}" role="table">
+          ${groupRows.map(r => {
+            const isOpen = st.openRows.has(r.key);
+            const rowClick = r.hasProof ? `onclick="toggleExtractCompareRowDrawer('${r.key}')"` : '';
+            return `
+              <div class="extract-cmp-item is-${r.status}" role="rowgroup">
+                <div class="extract-cmp-grid-row is-${r.status} ${r.hasProof ? 'is-expandable' : ''}" role="row" ${rowClick}>
+                  <div class="extract-cmp-col-crit" role="cell">
+                    <div class="futur-cmp-crit-cell">
+                      ${statusIcon(r.status)}
+                      <span>${_esc(r.label)}</span>
+                    </div>
+                  </div>
+                  <div class="extract-cmp-col-left" role="cell" onclick="if(_activeExtractCmpState && _activeExtractCmpState.editMode){ const el=this.querySelector('.extract-cmp-edit-span,.extract-cmp-edit-select'); if(el){ event.stopPropagation(); el.focus(); } }">${renderCellContent(r, 'left')}</div>
+                  <div class="extract-cmp-col-right" role="cell" onclick="if(_activeExtractCmpState && _activeExtractCmpState.editMode){ const el=this.querySelector('.extract-cmp-edit-span,.extract-cmp-edit-select'); if(el){ event.stopPropagation(); el.focus(); } }">${renderCellContent(r, 'right')}</div>
+                  <div class="extract-cmp-col-arrow" role="cell">
+                    ${r.hasProof ? `
+                      <button type="button" id="extract-cmp-arrow-${r.key}" onclick="event.stopPropagation(); toggleExtractCompareRowDrawer('${r.key}')" class="extract-cmp-row-arrow ${isOpen ? 'is-open' : ''}" aria-expanded="${isOpen ? 'true' : 'false'}" aria-label="Voir la zone du fichier pour ${_esc(r.label)}">
+                        <i data-lucide="chevron-down"></i>
+                      </button>
+                    ` : ''}
+                  </div>
+                </div>
+                ${renderProofDrawer(r)}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    };
+
+    scrollEl.classList.toggle('is-editing', isEditing);
+    scrollEl.innerHTML = `
+      <div class="extract-cmp-col-labels" aria-hidden="true">
+        <div class="extract-cmp-col-crit">Critère</div>
+        <div class="extract-cmp-col-left">Extrait de l'acte</div>
+        <div class="extract-cmp-col-right">Dans mon arbre</div>
+        <div class="extract-cmp-col-arrow"></div>
+      </div>
+      <div class="extract-cmp-groups-stack">
+        ${renderGroupCard(redRows, 'is-group-red')}
+        ${renderGroupCard(greenRows, 'is-group-green')}
+        ${renderGroupCard(grayRows, 'is-group-gray')}
+      </div>
+    `;
+
+    const footerWrap = document.getElementById('extract-cmp-footer-wrap');
+    if (footerWrap) footerWrap.classList.toggle('is-collapsed', isEditing);
+    footerEl.innerHTML = `
+      <button type="button" onclick="handleExtractCompareChooseTemp()" class="futur-cmp-btn-secondary">
+        Créer fiche temp.
+      </button>
+      <button type="button" onclick="handleExtractCompareChooseTree()" class="${attachBtnCls}">
+        ${attachBtnLbl}
+      </button>
+    `;
+
+    scrollEl.scrollTop = prevScrollTop;
+    if (window.lucide) { try { lucide.createIcons({ root: scrollEl }); } catch (_) {} }
+    requestAnimationFrame(_hydrateExpandedProofCanvases);
+  }
+
+  function openExtractVsTreeCompareSheet({ ext, actKey, participant, treePerson, matchPct, extScanSrc, extIsPdf, extDocs, extActiveDocIdx, extBoxes, batchItemIdx, onChooseTree, onChooseTemp }) {
+    if (!participant || !treePerson) return;
+    const prev = document.getElementById('extract-vs-tree-compare-overlay');
+    if (prev) prev.remove();
+
+    _activeExtractCmpState = {
+      ext: ext || {},
+      actKey: actKey || 'other',
+      participant,
+      treePerson,
+      matchPct: typeof matchPct === 'number' ? matchPct : 0,
+      extScanSrc: extScanSrc || '',
+      extIsPdf: !!extIsPdf,
+      extDocs: Array.isArray(extDocs) ? extDocs : [],
+      extActiveDocIdx: typeof extActiveDocIdx === 'number' ? extActiveDocIdx : 0,
+      extBoxes: (extBoxes && typeof extBoxes === 'object') ? extBoxes : ((ext && ext.aiHighlightBoxes) || {}),
+      batchItemIdx: typeof batchItemIdx === 'number' ? batchItemIdx : null,
+      editMode: false,
+      openRows: new Set(),
+      evalRes: null,
+      verdict: 'doubt',
+      onChooseTree,
+      onChooseTemp
+    };
+
+    const ov = document.createElement('div');
+    ov.id = 'extract-vs-tree-compare-overlay';
+    ov.className = 'futur-compare-overlay ios27-squircle-overlay is-elevated-sheet';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', "Comparer l'acte extrait avec la fiche de l'arbre");
+    ov.onclick = (e) => { if (e.target === ov) closeExtractVsTreeCompareSheet(); };
+
+    ov.innerHTML = `
+      <div id="extract-vs-tree-sheet-box" class="futur-compare-sheet ios27-squircle-sheet" onclick="event.stopPropagation()">
+        <div class="ios27-sheet-grabber-wrap" aria-hidden="true"><span class="ios27-sheet-grabber"></span></div>
+        <div class="futur-compare-header">
+          <div class="futur-compare-header-spacer is-double" aria-hidden="true"></div>
+          <h2 class="futur-compare-title">Comparer l'extraction</h2>
+          <div class="futur-compare-header-actions">
+            <button type="button" id="extract-cmp-edit-btn" onclick="toggleExtractCompareEditMode()" class="batch-header-round-btn futur-cmp-edit-btn" title="Modifier les champs" aria-label="Modifier les champs" aria-pressed="false">
+              <span class="extract-cmp-morph-ico is-pen" aria-hidden="true"><i data-lucide="square-pen"></i></span>
+              <span class="extract-cmp-morph-ico is-check" aria-hidden="true"><i data-lucide="check"></i></span>
+            </button>
+            <button type="button" onclick="closeExtractVsTreeCompareSheet()" class="batch-header-round-btn" aria-label="Fermer">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+        </div>
+        <div id="extract-cmp-scroll-body" class="futur-compare-scroll"></div>
+        <div id="extract-cmp-footer-wrap" class="extract-cmp-footer-wrap">
+          <div class="extract-cmp-footer-inner">
+            <div id="extract-cmp-footer" class="futur-compare-footer"></div>
+          </div>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const headerEl = ov.querySelector('.futur-compare-header');
+    if (window.lucide && headerEl) { try { lucide.createIcons({ root: headerEl }); } catch (_) {} }
+    _renderExtractVsTreeCompareSheetBody();
+    void ov.offsetWidth;
+    ov.classList.add('is-open');
+  }
+
+  function toggleExtractCompareRowDrawer(rowKey) {
+    const st = _activeExtractCmpState;
+    if (!st || !rowKey) return;
+    const willOpen = !st.openRows.has(rowKey);
+
+    // Accordéon exclusif : ouvrir une flèche ferme automatiquement toutes les autres
+    if (willOpen) {
+      Array.from(st.openRows).forEach(otherKey => {
+        if (otherKey === rowKey) return;
+        st.openRows.delete(otherKey);
+        const od = document.getElementById(`extract-cmp-drawer-${otherKey}`);
+        const oa = document.getElementById(`extract-cmp-arrow-${otherKey}`);
+        if (od) od.classList.remove('is-open');
+        if (oa) {
+          oa.classList.remove('is-open');
+          oa.setAttribute('aria-expanded', 'false');
+        }
+      });
+      st.openRows.add(rowKey);
+    } else {
+      st.openRows.delete(rowKey);
+    }
+
+    // Animation 120fps pure CSS (sans jamais détruire/recréer le DOM !)
+    const drawer = document.getElementById(`extract-cmp-drawer-${rowKey}`);
+    const arrow = document.getElementById(`extract-cmp-arrow-${rowKey}`);
+    if (drawer) drawer.classList.toggle('is-open', willOpen);
+    if (arrow) {
+      arrow.classList.toggle('is-open', willOpen);
+      arrow.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    }
+    if (willOpen) {
+      requestAnimationFrame(() => _hydrateProofCanvasesForRow(rowKey));
+    }
+  }
+
+  function commitExtractCompareNamePairBlur(spanEl, side, rowKey) {
+    if (!spanEl || !spanEl.isContentEditable) return;
+    const pair = spanEl.closest('.extract-cmp-name-pair');
+    if (!pair) return;
+    const lastEl = pair.querySelector('[data-name-part="last"]');
+    const firstEl = pair.querySelector('[data-name-part="first"]');
+    const rawLast = lastEl ? lastEl.textContent.trim().replace(/^—$/, '') : '';
+    const rawFirst = firstEl ? firstEl.textContent.trim().replace(/^—$/, '') : '';
+    const normLast = rawLast.toLocaleUpperCase('fr-FR');
+    const normFirst = (rawFirst && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(rawFirst) : rawFirst;
+    const origLast = lastEl ? (lastEl.getAttribute('data-orig-val') || '') : '';
+    const origFirst = firstEl ? (firstEl.getAttribute('data-orig-val') || '') : '';
+    if (lastEl) lastEl.textContent = normLast || (!normFirst ? '—' : '');
+    if (firstEl) firstEl.textContent = normFirst;
+    if (normLast !== origLast || normFirst !== origFirst) {
+      applyExtractCompareInlineEdit(side, rowKey, `${normLast} ${normFirst}`.trim(), { last: normLast, first: normFirst });
+    }
+  }
+  window.commitExtractCompareNamePairBlur = commitExtractCompareNamePairBlur;
+
+  function toggleExtractCompareEditMode() {
+    const st = _activeExtractCmpState;
+    if (!st) return;
+    // Si on clique Valider pendant qu'un champ est en cours de saisie, valider sa saisie d'abord
+    if (st.editMode && document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('extract-cmp-edit-span')) {
+      document.activeElement.blur();
+    }
+    st.editMode = !st.editMode;
+    const editBtn = document.getElementById('extract-cmp-edit-btn');
+    const scrollEl = document.getElementById('extract-cmp-scroll-body');
+    const footerWrap = document.getElementById('extract-cmp-footer-wrap');
+    if (footerWrap) footerWrap.classList.toggle('is-collapsed', st.editMode);
+    if (editBtn) {
+      editBtn.classList.toggle('is-active', st.editMode);
+      const editTitle = st.editMode ? 'Valider les modifications' : 'Modifier les champs';
+      editBtn.setAttribute('title', editTitle);
+      editBtn.setAttribute('aria-label', editTitle);
+      editBtn.setAttribute('aria-pressed', st.editMode ? 'true' : 'false');
+    }
+    // Bascule 100 % sur place : ZÉRO déplacement de pixel, ZÉRO destruction DOM
+    if (scrollEl) {
+      scrollEl.classList.toggle('is-editing', st.editMode);
+      scrollEl.querySelectorAll('.extract-cmp-edit-span').forEach(sp => {
+        sp.setAttribute('contenteditable', st.editMode ? 'true' : 'false');
+      });
+      scrollEl.querySelectorAll('.extract-cmp-edit-select').forEach(sel => {
+        sel.disabled = !st.editMode;
+      });
+    }
+  }
+
+  function openExtractCompareQuickLook(side, rowKey) {
+    const st = _activeExtractCmpState;
+    if (!st || typeof window.openDocumentQuickLook !== 'function') return;
+    if (side === 'left') {
+      if (!st.extScanSrc) return;
+      window.openDocumentQuickLook(st.extScanSrc, "Extrait de l'acte", {
+        isPdf: st.extIsPdf,
+        boxes: st.extBoxes || {}
+      });
+    } else {
+      const tSrc = _findTreeSourceForRow(st.treePerson, rowKey);
+      if (!tSrc || !tSrc.scanSrc) return;
+      window.openDocumentQuickLook(tSrc.scanSrc, `${tSrc.actLabel}${tSrc.year ? ` (${tSrc.year})` : ''}`, {
+        isPdf: tSrc.isPdf,
+        boxes: tSrc.boxes || {}
+      });
+    }
+  }
+
+  function updateNativePersonFieldEverywhere(tp, rowKey, rawValue, explicitParts = null) {
+    if (!tp) return;
+    const val = String(rawValue == null ? '' : rawValue).trim();
+    const resolveNameParts = () => {
+      if (explicitParts && typeof explicitParts === 'object') {
+        return {
+          last: String(explicitParts.last || '').trim().toLocaleUpperCase('fr-FR'),
+          first: (explicitParts.first && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(explicitParts.first) : String(explicitParts.first || '').trim()
+        };
+      }
+      return _splitLastFirstInput(val);
+    };
+
+    const people = (typeof db !== 'undefined' && Array.isArray(db.people)) ? db.people : [];
+    const ownActs = [];
+    ['birth', 'marriage', 'death', 'other'].forEach(k => {
+      const verEv = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(tp, k) : null;
+      const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(tp.id, k) : null;
+      const pair = [verEv, dr].filter(Boolean);
+      if (!pair.length) return;
+      const mergedExt = Object.assign({}, (verEv && verEv.extraction) || {}, (dr && dr.extraction) || {});
+      let isBrideSide = false;
+      if (k === 'marriage') {
+        const gCmp = (mergedExt.groomLastName || mergedExt.groomFirstName) ? _auditCompareNames(tp.lastName, tp.firstName, mergedExt.groomLastName, mergedExt.groomFirstName) : { level: 'skip', lastSim: 0, firstSim: 0 };
+        const bCmp = (mergedExt.brideLastName || mergedExt.brideFirstName) ? _auditCompareNames(tp.lastName, tp.firstName, mergedExt.brideLastName, mergedExt.brideFirstName) : { level: 'skip', lastSim: 0, firstSim: 0 };
+        isBrideSide = tp.gender === 'F' || ((bCmp.level !== 'error' && bCmp.level !== 'skip') && (gCmp.level === 'error' || gCmp.level === 'skip' || (bCmp.lastSim + bCmp.firstSim > gCmp.lastSim + gCmp.firstSim)));
+      }
+      ownActs.push({ actKey: k, isBrideSide, targets: pair });
+    });
+
+    const eachOwnTarget = (fn) => {
+      ownActs.forEach(a => {
+        a.targets.forEach(t => {
+          if (!t.extraction || typeof t.extraction !== 'object') t.extraction = {};
+          fn(t, t.extraction, a.actKey, a.isBrideSide);
+        });
+      });
+    };
+
+    const eachLinkedAppTarget = (fn) => {
+      if (!Array.isArray(tp.linkedAppearances)) return;
+      tp.linkedAppearances.forEach(app => {
+        if (!app) return;
+        const rk = String(app.roleKey || '');
+        const subj = app.subjectPersonId ? people.find(x => x.id === app.subjectPersonId) : null;
+        const subjTargets = [];
+        if (subj) {
+          const ev = (app.docId && Array.isArray(subj.events)) ? subj.events.find(e => e && e.docId === app.docId) : (typeof findEnqueteEvent === 'function' ? findEnqueteEvent(subj, app.actKey || 'other') : null);
+          const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(subj.id, app.actKey || 'other') : null;
+          if (ev) subjTargets.push(ev);
+          if (dr) subjTargets.push(dr);
+        }
+        fn(app, rk, subjTargets);
+      });
+    };
+
+    if (rowKey === 'identity') {
+      const sp = resolveNameParts();
+      tp.lastName = sp.last;
+      tp.firstName = sp.first;
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) { ex.brideLastName = sp.last; ex.brideFirstName = sp.first; }
+          else { ex.groomLastName = sp.last; ex.groomFirstName = sp.first; }
+        } else {
+          ex.subjectLastName = sp.last; ex.subjectFirstName = sp.first;
+        }
+      });
+      eachLinkedAppTarget((app, rk, subjTargets) => {
+        const wm = /^witness([1-4])$/.exec(rk);
+        const wi = wm ? wm[1] : null;
+        subjTargets.forEach(t => {
+          if (!t.extraction || typeof t.extraction !== 'object') t.extraction = {};
+          const ex = t.extraction;
+          if (rk === 'groomFather') { ex.groomFatherLastName = sp.last; ex.groomFatherFirstName = sp.first; }
+          else if (rk === 'groomMother') { ex.groomMotherLastName = sp.last; ex.groomMotherFirstName = sp.first; }
+          else if (rk === 'brideFather') { ex.brideFatherLastName = sp.last; ex.brideFatherFirstName = sp.first; }
+          else if (rk === 'brideMother') { ex.brideMotherLastName = sp.last; ex.brideMotherFirstName = sp.first; }
+          else if (rk === 'father') { ex.fatherLastName = sp.last; ex.fatherFirstName = sp.first; }
+          else if (rk === 'mother') { ex.motherLastName = sp.last; ex.motherFirstName = sp.first; }
+          else if (rk === 'declarant') { ex.declarantLastName = sp.last; ex.declarantFirstName = sp.first; }
+          else if (rk === 'godfather') { ex.godfatherLastName = sp.last; ex.godfatherFirstName = sp.first; }
+          else if (rk === 'godmother') { ex.godmotherLastName = sp.last; ex.godmotherFirstName = sp.first; }
+          else if (rk === 'officiant') { ex.officiantLastName = sp.last; ex.officiantFirstName = sp.first; }
+          else if (wi) { ex[`witness${wi}Name`] = sp.last; ex[`witness${wi}FirstName`] = sp.first; }
+        });
+      });
+    } else if (rowKey === 'sex') {
+      tp.gender = val;
+      eachOwnTarget((t, ex, k) => {
+        if (k !== 'marriage') ex.subjectGender = val === 'M' ? 'Masculin' : (val === 'F' ? 'Féminin' : '');
+      });
+    } else if (rowKey === 'birth') {
+      const normD = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(val) : val;
+      const parsedD = (typeof parseEnqueteDateInput === 'function') ? parseEnqueteDateInput(normD) : { storedDate: normD, year: null };
+      tp.birthDate = normD;
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'birth') {
+          t.date = parsedD.storedDate || normD;
+          t.year = parsedD.year || null;
+          ex.date = normD;
+          ex.subjectBirthDate = normD;
+        } else if (k === 'marriage') {
+          if (isBride) ex.brideBirthDate = normD;
+          else ex.groomBirthDate = normD;
+        } else if (k === 'death') {
+          ex.deceasedBirthDate = normD;
+          ex.subjectBirthDate = normD;
+        } else {
+          ex.subjectBirthDate = normD;
+        }
+      });
+    } else if (rowKey === 'death') {
+      const normD = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(val) : val;
+      const parsedD = (typeof parseEnqueteDateInput === 'function') ? parseEnqueteDateInput(normD) : { storedDate: normD, year: null };
+      tp.deathDate = normD;
+      eachOwnTarget((t, ex, k) => {
+        if (k === 'death') {
+          t.date = parsedD.storedDate || normD;
+          t.year = parsedD.year || null;
+          ex.date = normD;
+        } else if (ex.marginalDeathDate !== undefined || !ownActs.some(a => a.actKey === 'death')) {
+          ex.marginalDeathDate = normD;
+        }
+      });
+    } else if (rowKey === 'father') {
+      const sp = resolveNameParts();
+      if (tp.fatherId) {
+        const fObj = people.find(x => x.id === tp.fatherId && isBatchAppNativePerson(x));
+        if (fObj) { fObj.lastName = sp.last; fObj.firstName = sp.first; }
+      }
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) { ex.brideFatherLastName = sp.last; ex.brideFatherFirstName = sp.first; }
+          else { ex.groomFatherLastName = sp.last; ex.groomFatherFirstName = sp.first; ex.fatherLastName = sp.last; ex.fatherFirstName = sp.first; }
+        } else {
+          ex.fatherLastName = sp.last; ex.fatherFirstName = sp.first;
+        }
+      });
+    } else if (rowKey === 'mother') {
+      const sp = resolveNameParts();
+      if (tp.motherId) {
+        const mObj = people.find(x => x.id === tp.motherId && isBatchAppNativePerson(x));
+        if (mObj) { mObj.lastName = sp.last; mObj.firstName = sp.first; }
+      }
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) { ex.brideMotherLastName = sp.last; ex.brideMotherFirstName = sp.first; }
+          else { ex.groomMotherLastName = sp.last; ex.groomMotherFirstName = sp.first; ex.motherLastName = sp.last; ex.motherFirstName = sp.first; }
+        } else {
+          ex.motherLastName = sp.last; ex.motherFirstName = sp.first;
+        }
+      });
+    } else if (rowKey === 'spouse') {
+      const sp = resolveNameParts();
+      if (Array.isArray(tp.spouseIds) && tp.spouseIds.length > 0) {
+        const sObj = people.find(x => x.id === tp.spouseIds[0] && isBatchAppNativePerson(x));
+        if (sObj) { sObj.lastName = sp.last; sObj.firstName = sp.first; }
+      }
+      const fullSp = `${sp.last} ${sp.first}`.trim();
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) { ex.groomLastName = sp.last; ex.groomFirstName = sp.first; }
+          else { ex.brideLastName = sp.last; ex.brideFirstName = sp.first; }
+        } else {
+          if (ex.marginalMarriageSpouse !== undefined) ex.marginalMarriageSpouse = fullSp;
+          if (ex.spouseName !== undefined) ex.spouseName = fullSp;
+        }
+      });
+    } else if (rowKey === 'birthPlace') {
+      tp.birthPlace = val;
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'birth') {
+          ex.subjectBirthPlace = val;
+        } else if (k === 'marriage') {
+          if (isBride) ex.brideBirthPlace = val;
+          else ex.groomBirthPlace = val;
+        } else if (k === 'death') {
+          ex.deceasedBirthPlace = val;
+          ex.subjectBirthPlace = val;
+        } else {
+          ex.subjectBirthPlace = val;
+        }
+      });
+    } else if (rowKey === 'residence') {
+      tp.residence = val;
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) ex.brideResidence = val;
+          else ex.groomResidence = val;
+        } else if (k === 'death') {
+          ex.deceasedResidence = val;
+          ex.subjectResidence = val;
+        } else {
+          ex.subjectResidence = val;
+        }
+      });
+      eachLinkedAppTarget((app, rk, subjTargets) => {
+        app.residenceInAct = val;
+        const wm = /^witness([1-4])$/.exec(rk);
+        const wi = wm ? wm[1] : null;
+        subjTargets.forEach(t => {
+          if (!t.extraction || typeof t.extraction !== 'object') t.extraction = {};
+          const ex = t.extraction;
+          if (rk === 'groomFather') ex.groomFatherResidence = val;
+          else if (rk === 'groomMother') ex.groomMotherResidence = val;
+          else if (rk === 'brideFather') ex.brideFatherResidence = val;
+          else if (rk === 'brideMother') ex.brideMotherResidence = val;
+          else if (rk === 'father') ex.fatherResidence = val;
+          else if (rk === 'mother') ex.motherResidence = val;
+          else if (rk === 'declarant') ex.declarantResidence = val;
+          else if (wi) ex[`witness${wi}Residence`] = val;
+        });
+      });
+    } else if (rowKey === 'actPlace') {
+      eachOwnTarget((t, ex) => {
+        t.place = val;
+        ex.place = val;
+        ex.communeModern = val;
+      });
+      eachLinkedAppTarget((app) => {
+        app.place = val;
+      });
+    } else if (rowKey === 'place') {
+      const plList = val.split(',').map(s => s.trim()).filter(Boolean);
+      const p1 = plList[0] || '';
+      const p2 = plList[1] || '';
+      tp.birthPlace = p1;
+      tp.deathPlace = p2;
+      eachOwnTarget((t, ex, k, isBride) => {
+        t.place = p1;
+        ex.place = p1;
+        ex.communeModern = p1;
+        if (k === 'marriage') {
+          if (isBride) { ex.brideBirthPlace = p1; ex.brideResidence = p2 || p1; }
+          else { ex.groomBirthPlace = p1; ex.groomResidence = p2 || p1; }
+        } else if (k === 'death') {
+          ex.deceasedBirthPlace = p1;
+          ex.subjectBirthPlace = p1;
+        } else {
+          ex.subjectBirthPlace = p1;
+        }
+      });
+      eachLinkedAppTarget((app, rk, subjTargets) => {
+        app.place = p1;
+        app.residenceInAct = p2 || p1;
+        const wm = /^witness([1-4])$/.exec(rk);
+        const wi = wm ? wm[1] : null;
+        subjTargets.forEach(t => {
+          if (!t.extraction || typeof t.extraction !== 'object') t.extraction = {};
+          const ex = t.extraction;
+          if (rk === 'groomFather') ex.groomFatherResidence = p1;
+          else if (rk === 'groomMother') ex.groomMotherResidence = p1;
+          else if (rk === 'brideFather') ex.brideFatherResidence = p1;
+          else if (rk === 'brideMother') ex.brideMotherResidence = p1;
+          else if (rk === 'father') ex.fatherResidence = p1;
+          else if (rk === 'mother') ex.motherResidence = p1;
+          else if (rk === 'declarant') ex.declarantResidence = p1;
+          else if (wi) ex[`witness${wi}Residence`] = p1;
+        });
+      });
+    } else if (rowKey === 'occupation') {
+      const occList = val.split(',').map(s => s.trim()).filter(Boolean).map(s => (typeof normalizeEnqueteProfession === 'function') ? normalizeEnqueteProfession(s) : s);
+      const primaryOcc = occList[0] || '';
+      tp.occupation = primaryOcc;
+      eachOwnTarget((t, ex, k, isBride) => {
+        if (k === 'marriage') {
+          if (isBride) ex.brideOccupation = primaryOcc;
+          else ex.groomOccupation = primaryOcc;
+        } else {
+          ex.subjectOccupation = primaryOcc;
+          ex.deceasedOccupation = primaryOcc;
+          ex.occupation = primaryOcc;
+        }
+      });
+      eachLinkedAppTarget((app, rk, subjTargets) => {
+        app.occupationInAct = primaryOcc;
+        const wm = /^witness([1-4])$/.exec(rk);
+        const wi = wm ? wm[1] : null;
+        subjTargets.forEach(t => {
+          if (!t.extraction || typeof t.extraction !== 'object') t.extraction = {};
+          const ex = t.extraction;
+          if (rk === 'groomFather') ex.groomFatherOccupation = primaryOcc;
+          else if (rk === 'groomMother') ex.groomMotherOccupation = primaryOcc;
+          else if (rk === 'brideFather') ex.brideFatherOccupation = primaryOcc;
+          else if (rk === 'brideMother') ex.brideMotherOccupation = primaryOcc;
+          else if (rk === 'father') ex.fatherOccupation = primaryOcc;
+          else if (rk === 'mother') ex.motherOccupation = primaryOcc;
+          else if (rk === 'declarant') ex.declarantOccupation = primaryOcc;
+          else if (wi) ex[`witness${wi}Occupation`] = primaryOcc;
+        });
+      });
+    }
+  }
+
+  function applyExtractCompareInlineEdit(side, rowKey, rawValue, explicitParts = null) {
+    const st = _activeExtractCmpState;
+    if (!st) return;
+    const val = String(rawValue == null ? '' : rawValue).trim();
+    const resolveNameParts = () => {
+      if (explicitParts && typeof explicitParts === 'object') {
+        return {
+          last: String(explicitParts.last || '').trim().toLocaleUpperCase('fr-FR'),
+          first: (explicitParts.first && typeof formatEnqueteProperFirstName === 'function') ? formatEnqueteProperFirstName(explicitParts.first) : String(explicitParts.first || '').trim()
+        };
+      }
+      return _splitLastFirstInput(val);
+    };
+
+    if (side === 'left') {
+      // Met à jour l'acte en cours d'extraction (conserve son processus GPS complet !)
+      const ext = st.ext;
+      const pt = st.participant;
+      const rk = (pt && pt.roleKey) || 'subject';
+      const wLeftM = /^witness([1-4])$/.exec(String(rk));
+      const wLeftI = wLeftM ? wLeftM[1] : null;
+      if (rowKey === 'identity') {
+        const sp = resolveNameParts();
+        pt.last = sp.last; pt.first = sp.first;
+        if (rk === 'groom') { ext.groomLastName = sp.last; ext.groomFirstName = sp.first; }
+        else if (rk === 'bride') { ext.brideLastName = sp.last; ext.brideFirstName = sp.first; }
+        else if (rk === 'groomFather') { ext.groomFatherLastName = sp.last; ext.groomFatherFirstName = sp.first; }
+        else if (rk === 'groomMother') { ext.groomMotherLastName = sp.last; ext.groomMotherFirstName = sp.first; }
+        else if (rk === 'brideFather') { ext.brideFatherLastName = sp.last; ext.brideFatherFirstName = sp.first; }
+        else if (rk === 'brideMother') { ext.brideMotherLastName = sp.last; ext.brideMotherFirstName = sp.first; }
+        else if (rk === 'father') { ext.fatherLastName = sp.last; ext.fatherFirstName = sp.first; }
+        else if (rk === 'mother') { ext.motherLastName = sp.last; ext.motherFirstName = sp.first; }
+        else if (rk === 'declarant') { ext.declarantLastName = sp.last; ext.declarantFirstName = sp.first; }
+        else if (rk === 'godfather') { ext.godfatherLastName = sp.last; ext.godfatherFirstName = sp.first; }
+        else if (rk === 'godmother') { ext.godmotherLastName = sp.last; ext.godmotherFirstName = sp.first; }
+        else if (rk === 'officiant') { ext.officiantLastName = sp.last; ext.officiantFirstName = sp.first; }
+        else if (wLeftI) { ext[`witness${wLeftI}Name`] = sp.last; ext[`witness${wLeftI}FirstName`] = sp.first; }
+        else { ext.subjectLastName = sp.last; ext.subjectFirstName = sp.first; }
+      } else if (rowKey === 'sex') {
+        pt.gender = val;
+        ext.subjectGender = val === 'M' ? 'Masculin' : (val === 'F' ? 'Féminin' : '');
+      } else if (rowKey === 'birth') {
+        const normD = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(val) : val;
+        pt.birthDate = normD;
+        if (normD) pt.age = '';
+        if (rk === 'groom') ext.groomBirthDate = normD;
+        else if (rk === 'bride') ext.brideBirthDate = normD;
+        else if (st.actKey === 'birth') { ext.date = normD; if (!ext.actDate) ext.actDate = normD; }
+        else if (st.actKey === 'death') ext.deceasedBirthDate = normD;
+        else ext.subjectBirthDate = normD;
+      } else if (rowKey === 'death') {
+        const normD = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(val) : val;
+        if (st.actKey === 'death') ext.date = normD;
+        else ext.marginalDeathDate = normD;
+      } else if (rowKey === 'father') {
+        const sp = resolveNameParts();
+        if (rk === 'bride') { ext.brideFatherLastName = sp.last; ext.brideFatherFirstName = sp.first; }
+        else if (st.actKey === 'marriage') { ext.groomFatherLastName = sp.last; ext.groomFatherFirstName = sp.first; ext.fatherLastName = sp.last; ext.fatherFirstName = sp.first; }
+        else { ext.fatherLastName = sp.last; ext.fatherFirstName = sp.first; }
+      } else if (rowKey === 'mother') {
+        const sp = resolveNameParts();
+        if (rk === 'bride') { ext.brideMotherLastName = sp.last; ext.brideMotherFirstName = sp.first; }
+        else if (st.actKey === 'marriage') { ext.groomMotherLastName = sp.last; ext.groomMotherFirstName = sp.first; ext.motherLastName = sp.last; ext.motherFirstName = sp.first; }
+        else { ext.motherLastName = sp.last; ext.motherFirstName = sp.first; }
+      } else if (rowKey === 'spouse') {
+        const sp = resolveNameParts();
+        pt.spouseLast = sp.last; pt.spouseFirst = sp.first;
+        if (rk === 'groom') { ext.brideLastName = sp.last; ext.brideFirstName = sp.first; }
+        else if (rk === 'bride') { ext.groomLastName = sp.last; ext.groomFirstName = sp.first; }
+        else { ext.spouseName = val; }
+      } else if (rowKey === 'birthPlace') {
+        pt.birthPlace = val;
+        if (rk === 'groom') ext.groomBirthPlace = val;
+        else if (rk === 'bride') ext.brideBirthPlace = val;
+        else if (st.actKey === 'death') ext.deceasedBirthPlace = val;
+        else ext.subjectBirthPlace = val;
+      } else if (rowKey === 'residence') {
+        pt.residence = val;
+        if (rk === 'groom') ext.groomResidence = val;
+        else if (rk === 'bride') ext.brideResidence = val;
+        else if (rk === 'groomFather') ext.groomFatherResidence = val;
+        else if (rk === 'groomMother') ext.groomMotherResidence = val;
+        else if (rk === 'brideFather') ext.brideFatherResidence = val;
+        else if (rk === 'brideMother') ext.brideMotherResidence = val;
+        else if (rk === 'father') ext.fatherResidence = val;
+        else if (rk === 'mother') ext.motherResidence = val;
+        else if (rk === 'declarant') ext.declarantResidence = val;
+        else if (wLeftI) ext[`witness${wLeftI}Residence`] = val;
+        else if (st.actKey === 'death') ext.deceasedResidence = val;
+        else ext.subjectResidence = val;
+      } else if (rowKey === 'actPlace') {
+        ext.place = val;
+        ext.communeModern = val;
+      } else if (rowKey === 'place') {
+        const plList = val.split(',').map(s => s.trim()).filter(Boolean);
+        const p1 = plList[0] || '';
+        const p2 = plList[1] || '';
+        ext.place = p1;
+        ext.communeModern = p1;
+        pt.birthPlace = p1;
+        pt.residence = p2;
+        if (rk === 'groom') { ext.groomBirthPlace = p1; ext.groomResidence = p2 || p1; }
+        else if (rk === 'bride') { ext.brideBirthPlace = p1; ext.brideResidence = p2 || p1; }
+      } else if (rowKey === 'occupation') {
+        const normOcc = (typeof normalizeEnqueteProfession === 'function') ? normalizeEnqueteProfession(val) : val;
+        pt.occupation = normOcc;
+        if (rk === 'groom') ext.groomOccupation = normOcc;
+        else if (rk === 'bride') ext.brideOccupation = normOcc;
+        else ext.subjectOccupation = normOcc;
+      }
+
+      // Synchroniser l'item du lot en cours (score & affichage Step 3)
+      if (st.batchItemIdx !== null && batchImportState && Array.isArray(batchImportState.items) && batchImportState.items[st.batchItemIdx]) {
+        const bi = batchImportState.items[st.batchItemIdx];
+        const m = _batchFindBestPerson(bi.ext, bi.roleSide);
+        const pct = Math.round((m.score || 0) * 100);
+        bi.confidence = pct;
+        bi.matchReasons = Array.isArray(m.reasons) ? m.reasons : [];
+        if (m.person && pct >= 95) {
+          bi.targetPersonId = m.person.id;
+          bi.suggestedPersonId = null;
+          bi.suggestedConfidence = 0;
+        } else if (m.person && pct >= 54) {
+          bi.suggestedPersonId = m.person.id;
+          bi.suggestedConfidence = pct;
+        }
+        renderBatchImportPreview();
+      }
+      if (_postGpsState && typeof _renderPostGpsCitedSheet === 'function') _renderPostGpsCitedSheet();
+    } else {
+      // CÔTÉ DROIT : met à jour partout sur la fiche de l'arbre SANS repasser le GPS !
+      const tp = st.treePerson;
+      updateNativePersonFieldEverywhere(tp, rowKey, rawValue, explicitParts);
+
+      // Persister silencieusement sans toucher au statut GPS existant
+      if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+      if (typeof savePersonMetaSidecar === 'function') savePersonMetaSidecar();
+      if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+      if (typeof renderPersonFiche === 'function' && activeFichePersonId === tp.id) renderPersonFiche();
+      if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+      if (st.batchItemIdx !== null && batchImportState && Array.isArray(batchImportState.items) && batchImportState.items[st.batchItemIdx]) {
+        const bi = batchImportState.items[st.batchItemIdx];
+        const m = _batchFindBestPerson(bi.ext, bi.roleSide);
+        bi.confidence = Math.round((m.score || 0) * 100);
+        bi.matchReasons = Array.isArray(m.reasons) ? m.reasons : [];
+        if (m.person && bi.confidence >= 95) bi.targetPersonId = m.person.id;
+        renderBatchImportPreview();
+      }
+      if (typeof showToast === 'function') showToast("Acte de l'arbre mis à jour");
+    }
+
+    _renderExtractVsTreeCompareSheetBody();
+  }
+
+  function handleExtractCompareChooseTemp() {
+    const cb = _activeExtractCmpState;
+    closeExtractVsTreeCompareSheet();
+    if (cb && typeof cb.onChooseTemp === 'function') cb.onChooseTemp();
+  }
+
+  async function handleExtractCompareChooseTree() {
+    const cb = _activeExtractCmpState;
+    if (!cb) return;
+    const { evalRes, verdict, participant, treePerson, onChooseTree } = cb;
+    const pName = `${participant.last || ''} ${participant.first || ''}`.trim();
+    const tName = `${(treePerson.lastName || '').toUpperCase()} ${treePerson.firstName || ''}`.trim();
+
+    if ((verdict === 'conflict' || verdict === 'doubt') && typeof appleConfirm === 'function') {
+      const reasonsList = verdict === 'conflict' ? evalRes.conflicts : evalRes.doubts;
+      const ok = await appleConfirm(
+        `${verdict === 'conflict' ? 'ATTENTION — Conflits détectés :' : 'Tolérance zéro — Doute subsistant :'}\n\n• ${reasonsList.join('\n• ')}\n\nConfirmes-tu que « ${pName} » (acte) et « ${tName} » (arbre) sont bien la MÊME personne ?`,
+        {
+          title: verdict === 'conflict' ? 'Conflit détecté' : 'Confirmation requise',
+          confirmText: 'Oui, rattacher',
+          cancelText: 'Garder séparées',
+          destructive: true
+        }
+      );
+      if (!ok) return;
+    }
+
+    closeExtractVsTreeCompareSheet();
+    if (typeof onChooseTree === 'function') onChooseTree();
+  }
+
+  function openBatchPrimaryCompareSheet(itemIdx) {
+    const it = (batchImportState && Array.isArray(batchImportState.items)) ? batchImportState.items[itemIdx] : null;
+    if (!it || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+    const targetId = (it.targetPersonId && it.targetPersonId !== '__TEMP__') ? it.targetPersonId : it.suggestedPersonId;
+    const treePerson = targetId ? db.people.find(x => x.id === targetId) : null;
+    if (!treePerson) return;
+
+    const pts = Array.isArray(it.participants) ? it.participants : _extractAllActParticipants(it.ext || {}, it.actKey || 'other');
+    let pt = pts.find(x => x.roleKey === it.roleSide);
+    if (!pt) {
+      const ext = it.ext || {};
+      pt = {
+        roleKey: it.roleSide || 'subject',
+        roleLabel: it.roleSide === 'groom' ? 'Époux' : (it.roleSide === 'bride' ? 'Épouse' : 'Sujet'),
+        isPrimary: true,
+        last: ext.subjectLastName || ext.groomLastName || ext.brideLastName || '',
+        first: ext.subjectFirstName || ext.groomFirstName || ext.brideFirstName || '',
+        gender: it.roleSide === 'groom' ? 'M' : (it.roleSide === 'bride' ? 'F' : ''),
+        birthDate: ext.groomBirthDate || ext.brideBirthDate || ext.subjectBirthDate || ext.deceasedBirthDate || (it.actKey === 'birth' ? (ext.date || ext.actDate) : ''),
+        age: ext.groomAge || ext.brideAge || ext.ageAtDeath || ext.subjectAge || '',
+        occupation: ext.groomOccupation || ext.brideOccupation || ext.subjectOccupation || ext.deceasedOccupation || '',
+        residence: ext.groomResidence || ext.brideResidence || ext.subjectResidence || '',
+        spouseLast: it.roleSide === 'groom' ? (ext.brideLastName || '') : (it.roleSide === 'bride' ? (ext.groomLastName || '') : ''),
+        spouseFirst: it.roleSide === 'groom' ? (ext.brideFirstName || '') : (it.roleSide === 'bride' ? (ext.groomFirstName || '') : '')
+      };
+    }
+
+    const scanInfo = _buildQuickLookDocsFromFiles(
+      (Array.isArray(it.scans) && it.scans.length) ? it.scans : (it.scan ? [it.scan] : []),
+      ''
+    );
+
+    openExtractVsTreeCompareSheet({
+      ext: it.ext,
+      actKey: it.actKey,
+      participant: pt,
+      treePerson,
+      matchPct: it.confidence || it.suggestedConfidence || 0,
+      extScanSrc: scanInfo.src,
+      extIsPdf: scanInfo.isPdf,
+      extDocs: scanInfo.docs,
+      extActiveDocIdx: scanInfo.activeDocIdx,
+      extBoxes: (it.ext && it.ext.aiHighlightBoxes) || {},
+      batchItemIdx: itemIdx,
+      onChooseTemp: () => {
+        it.targetPersonId = '__TEMP__';
+        renderBatchImportPreview();
+      },
+      onChooseTree: () => {
+        it.targetPersonId = treePerson.id;
+        renderBatchImportPreview();
+      }
+    });
+  }
+
+  // --------------------------------------------------------------------------
+  // POST-VALIDATION GPS : PERSONNES CITÉES (FAMILLE & CERCLE FAN)
+  // --------------------------------------------------------------------------
+  function closePostGpsCitedSheet() {
+    const ov = document.getElementById('post-gps-cited-sheet-overlay');
+    if (ov) {
+      ov.classList.remove('is-open');
+      setTimeout(() => ov.remove(), 260);
+    }
+    _postGpsState = null;
+  }
+
+  function openPostGpsCitedPeopleSheet(subjectPerson, actKey, officialEv) {
+    if (!subjectPerson || !officialEv) return;
+    const ext = (officialEv.extraction && typeof officialEv.extraction === 'object') ? officialEv.extraction : {};
+    const allPts = _extractAllActParticipants(ext, actKey || 'other');
+
+    // Exclure la personne principale qui vient d'être validée GPS
+    const cited = allPts.filter(pt => {
+      if (actKey !== 'marriage' && pt.roleKey === 'subject') return false;
+      if (actKey === 'marriage' && (pt.roleKey === 'groom' || pt.roleKey === 'bride')) {
+        const c = _auditCompareNames(subjectPerson.lastName, subjectPerson.firstName, pt.last, pt.first);
+        if (c.level === 'exact' || c.level === 'tolerated') return false;
+      }
+      return true;
+    });
+
+    if (cited.length === 0) return;
+
+    // Empêcher qu'une personne citée ne matche accidentellement le sujet principal lui-même
+    cited.forEach(pt => {
+      if (pt.targetPersonId === subjectPerson.id) pt.targetPersonId = '__TEMP__';
+      if (pt.suggestedPersonId === subjectPerson.id) {
+        pt.suggestedPersonId = null;
+        pt.suggestedConfidence = 0;
+        pt.confidence = 0;
+      }
+    });
+
+    const prev = document.getElementById('post-gps-cited-sheet-overlay');
+    if (prev) prev.remove();
+
+    _postGpsState = {
+      step: 'ask', // 'ask' | 'review'
+      subjectPerson,
+      actKey: actKey || 'other',
+      officialEv,
+      ext,
+      cited
+    };
+
+    const ov = document.createElement('div');
+    ov.id = 'post-gps-cited-sheet-overlay';
+    ov.className = 'futur-compare-overlay ios27-squircle-overlay';
+    ov.setAttribute('role', 'dialog');
+    ov.setAttribute('aria-modal', 'true');
+    ov.setAttribute('aria-label', 'Personnes citées dans l’acte validé');
+    ov.onclick = (e) => { if (e.target === ov) closePostGpsCitedSheet(); };
+
+    ov.innerHTML = `<div id="post-gps-cited-sheet-box" class="futur-compare-sheet ios27-squircle-sheet" onclick="event.stopPropagation()"></div>`;
+    document.body.appendChild(ov);
+    _renderPostGpsCitedSheet();
+    void ov.offsetWidth;
+    ov.classList.add('is-open');
+  }
+
+  function _renderPostGpsCitedSheet() {
+    const box = document.getElementById('post-gps-cited-sheet-box');
+    if (!box || !_postGpsState) return;
+    const { step, subjectPerson, actKey, cited } = _postGpsState;
+    const sortedPeople = (typeof db !== 'undefined' && Array.isArray(db.people))
+      ? db.people.filter(p => isBatchAppNativePerson(p) && p.id !== subjectPerson.id)
+          .sort((a, b) => `${a.lastName || ''} ${a.firstName || ''}`.localeCompare(`${b.lastName || ''} ${b.firstName || ''}`))
+      : [];
+
+    if (step === 'ask') {
+      const n = cited.length;
+      const probableCount = cited.filter(x => (x.suggestedConfidence || x.confidence || 0) >= 54).length;
+      box.innerHTML = `
+        <div class="ios27-sheet-grabber-wrap" aria-hidden="true"><span class="ios27-sheet-grabber"></span></div>
+        <div class="futur-compare-header is-borderless">
+          <div class="futur-compare-header-spacer" aria-hidden="true"></div>
+          <span class="futur-compare-title">Validation GPS terminée</span>
+          <button type="button" onclick="closePostGpsCitedSheet()" class="batch-header-round-btn" aria-label="Fermer">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div class="post-gps-ask-body">
+          <div class="post-gps-ask-icon">
+            <i data-lucide="users" class="w-7 h-7"></i>
+          </div>
+          <h3 class="post-gps-ask-title">${n} personne${n > 1 ? 's' : ''} citée${n > 1 ? 's' : ''} dans l'acte</h3>
+          <p class="post-gps-ask-sub">
+            Famille &amp; Cercle FAN relevés${probableCount > 0 ? ` (${probableCount} correspondance${probableCount > 1 ? 's' : ''} probable${probableCount > 1 ? 's' : ''})` : ''}.
+            Veux-tu les vérifier maintenant ?
+          </p>
+          <p class="post-gps-ask-note">
+            Sinon, chacune recevra automatiquement sa propre fiche temporaire sans aucun risque de confusion.
+          </p>
+          <div class="post-gps-ask-actions">
+            <button type="button" onclick="setPostGpsCitedStep('review')" class="futur-cmp-btn-primary">
+              Vérifier maintenant
+            </button>
+            <button type="button" onclick="commitPostGpsCitedPeople(true)" class="futur-cmp-btn-secondary">
+              Créer les fiches temporaires
+            </button>
+          </div>
+        </div>
+      `;
+      if (window.lucide) { try { lucide.createIcons({ root: box }); } catch (_) {} }
+      return;
+    }
+
+    // STEP 2 : 1 bloc squircle épuré par personne citée
+    const activeCount = cited.filter(x => x.targetPersonId !== '__SKIP__').length;
+    box.innerHTML = `
+      <div class="ios27-sheet-grabber-wrap" aria-hidden="true"><span class="ios27-sheet-grabber"></span></div>
+      <div class="futur-compare-header">
+        <button type="button" onclick="setPostGpsCitedStep('ask')" class="batch-header-round-btn" aria-label="Retour">
+          <i data-lucide="chevron-left"></i>
+        </button>
+        <h2 class="futur-compare-title">Personnes citées (${cited.length})</h2>
+        <button type="button" onclick="closePostGpsCitedSheet()" class="batch-header-round-btn" aria-label="Fermer">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div class="futur-compare-scroll post-gps-cards-scroll">
+        <div class="post-gps-cards-stack">
+          ${cited.map((pt, idx) => {
+            const matchCandId = (pt.targetPersonId && pt.targetPersonId !== '__TEMP__' && pt.targetPersonId !== '__SKIP__')
+              ? pt.targetPersonId
+              : pt.suggestedPersonId;
+            const matchPct = pt.suggestedConfidence || pt.confidence || 0;
+            const hasProbableMatch = !!(matchCandId && matchPct >= 54);
+            const matchBadgeCls = matchPct >= 95 ? 'is-verified' : 'is-draft';
+            const sugObj = pt.suggestedPersonId ? sortedPeople.find(x => x.id === pt.suggestedPersonId) : null;
+            const conflicts = Array.isArray(pt.attachConflicts) ? pt.attachConflicts : [];
+
+            const optsHtml = [
+              `<option value="__TEMP__" ${pt.targetPersonId === '__TEMP__' ? 'selected' : ''}>Créer une nouvelle fiche temp.</option>`,
+              ...(sugObj ? [`<option value="${_esc(sugObj.id)}" ${pt.targetPersonId === sugObj.id ? 'selected' : ''}>${_esc((sugObj.lastName || '').toUpperCase())} ${_esc(sugObj.firstName || '')} (Match ${pt.suggestedConfidence}%)</option>`] : []),
+              ...sortedPeople.filter(p => !sugObj || p.id !== sugObj.id).map(p => {
+                const span = (typeof getPersonLifeSpan === 'function') ? getPersonLifeSpan(p) : '';
+                const spanTxt = span && span !== 'Dates n.c.' ? ` (${span})` : '';
+                return `<option value="${_esc(p.id)}" ${pt.targetPersonId === p.id ? 'selected' : ''}>${_esc((p.lastName || '').toUpperCase())} ${_esc(p.firstName || '')}${_esc(spanTxt)}</option>`;
+              }),
+              `<option value="__SKIP__" ${pt.targetPersonId === '__SKIP__' ? 'selected' : ''}>Ne pas inclure cette personne</option>`
+            ].join('');
+
+            return `
+              <div class="post-gps-person-card ios27-squircle-card ${pt.targetPersonId === '__SKIP__' ? 'is-skipped' : ''}">
+                <div class="post-gps-person-head">
+                  <div class="post-gps-person-ident min-w-0">
+                    <div class="post-gps-person-name truncate">${_esc(pt.last)} ${_esc(pt.first)}</div>
+                    <div class="post-gps-person-role truncate">${_esc(pt.roleLabel)}${pt.age ? ` · ${_esc(pt.age)}` : ''}</div>
+                  </div>
+                  ${hasProbableMatch ? `
+                    <button type="button" onclick="openPostGpsCompareForIdx(${idx})" class="fiche-lineage-badge ${matchBadgeCls} batch-match-pill-btn shrink-0" title="Comparer avec la fiche de l'arbre">
+                      Match ${matchPct}%
+                    </button>
+                  ` : ''}
+                </div>
+                <div class="post-gps-person-select-wrap">
+                  <select onchange="updatePostGpsCitedTarget(${idx}, this.value)" class="post-gps-person-select" aria-label="Destination pour ${_esc(pt.first)} ${_esc(pt.last)}">
+                    ${optsHtml}
+                  </select>
+                </div>
+                ${conflicts.length > 0 ? `<div class="batch-conflict-warn post-gps-conflict-warn">${_esc(conflicts.join(' · '))}</div>` : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="futur-compare-footer">
+        <button type="button" onclick="commitPostGpsCitedPeople(true)" class="futur-cmp-btn-secondary">
+          Tout en temporaire
+        </button>
+        <button type="button" onclick="commitPostGpsCitedPeople(false)" class="futur-cmp-btn-primary">
+          Valider (${activeCount})
+        </button>
+      </div>
+    `;
+    if (window.lucide) { try { lucide.createIcons({ root: box }); } catch (_) {} }
+  }
+
+  function setPostGpsCitedStep(step) {
+    if (!_postGpsState) return;
+    _postGpsState.step = step === 'review' ? 'review' : 'ask';
+    _renderPostGpsCitedSheet();
+  }
+
+  function updatePostGpsCitedTarget(idx, val) {
+    if (!_postGpsState || !_postGpsState.cited[idx]) return;
+    const pt = _postGpsState.cited[idx];
+    pt.targetPersonId = val || '__TEMP__';
+    pt.attachConflicts = (val && val !== '__TEMP__' && val !== '__SKIP__')
+      ? _checkParticipantAttachConflicts(val, pt, _postGpsState.ext, _postGpsState.actKey)
+      : [];
+    _renderPostGpsCitedSheet();
+  }
+
+  function openPostGpsCompareForIdx(idx) {
+    if (!_postGpsState || !_postGpsState.cited[idx]) return;
+    const pt = _postGpsState.cited[idx];
+    const targetId = (pt.targetPersonId && pt.targetPersonId !== '__TEMP__' && pt.targetPersonId !== '__SKIP__')
+      ? pt.targetPersonId
+      : pt.suggestedPersonId;
+    const treePerson = (targetId && typeof db !== 'undefined' && Array.isArray(db.people))
+      ? db.people.find(x => x.id === targetId)
+      : null;
+    if (!treePerson) return;
+
+    const evScan = _pickFirstScanFromFiles(_postGpsState.officialEv && _postGpsState.officialEv.sourceFiles, _postGpsState.officialEv && _postGpsState.officialEv.mediaUrl);
+    openExtractVsTreeCompareSheet({
+      ext: _postGpsState.ext,
+      actKey: _postGpsState.actKey,
+      participant: pt,
+      treePerson,
+      matchPct: pt.suggestedConfidence || pt.confidence || 0,
+      extScanSrc: evScan.src,
+      extIsPdf: evScan.isPdf,
+      extDocs: evScan.docs,
+      extActiveDocIdx: evScan.activeDocIdx,
+      extBoxes: (_postGpsState.ext && _postGpsState.ext.aiHighlightBoxes) || {},
+      onChooseTemp: () => {
+        pt.targetPersonId = '__TEMP__';
+        pt.attachConflicts = [];
+        _renderPostGpsCitedSheet();
+      },
+      onChooseTree: () => {
+        pt.targetPersonId = treePerson.id;
+        pt.attachConflicts = _checkParticipantAttachConflicts(treePerson.id, pt, _postGpsState.ext, _postGpsState.actKey);
+        _renderPostGpsCitedSheet();
+      }
+    });
+  }
+
+  async function commitPostGpsCitedPeople(forceAllTemp = false) {
+    if (!_postGpsState || typeof db === 'undefined' || !Array.isArray(db.people)) return;
+    const { subjectPerson, actKey, officialEv, ext, cited } = _postGpsState;
+
+    if (!forceAllTemp) {
+      const conflictLines = [];
+      cited.forEach(pt => {
+        if (!pt || pt.targetPersonId === '__TEMP__' || pt.targetPersonId === '__SKIP__') return;
+        const cf = _checkParticipantAttachConflicts(pt.targetPersonId, pt, ext, actKey);
+        if (cf.length) conflictLines.push(`${pt.roleLabel} (${pt.last} ${pt.first}) : ${cf.join(', ')}`);
+      });
+      if (conflictLines.length > 0 && typeof appleConfirm === 'function') {
+        const ok = await appleConfirm(
+          `Tolérance zéro — Incohérences détectées :\n\n• ${conflictLines.join('\n• ')}\n\nVeux-tu vraiment forcer ces rattachements ?`,
+          { title: 'Conflit détecté', confirmText: 'Forcer', cancelText: 'Corriger', destructive: true }
+        );
+        if (!ok) return;
+      }
+    }
+
+    const sharedDocId = officialEv.docId || `doc-${Date.now()}`;
+    officialEv.docId = sharedDocId;
+    const sharedFileRecs = Array.isArray(officialEv.sourceFiles) ? officialEv.sourceFiles.map(f => ({ ...f })) : [];
+    const actLblMap = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Autres' };
+    const actLabel = actLblMap[actKey] || 'Acte';
+    const subjectName = `${(subjectPerson.lastName || '').toUpperCase()} ${subjectPerson.firstName || ''}`.trim();
+
+    const linkSpouses = (a, b) => {
+      if (!a || !b || a.id === b.id) return;
+      if (!Array.isArray(a.spouseIds)) a.spouseIds = [];
+      if (!Array.isArray(b.spouseIds)) b.spouseIds = [];
+      if (!a.spouseIds.includes(b.id)) a.spouseIds.push(b.id);
+      if (!b.spouseIds.includes(a.id)) b.spouseIds.push(a.id);
+    };
+
+    const roleToPerson = {};
+    if (actKey === 'marriage') {
+      const isBride = subjectPerson.gender === 'F' ||
+        (_auditCompareNames(subjectPerson.lastName, subjectPerson.firstName, ext.brideLastName, ext.brideFirstName).level === 'exact');
+      roleToPerson[isBride ? 'bride' : 'groom'] = subjectPerson;
+    } else {
+      roleToPerson.subject = subjectPerson;
+    }
+
+    let createdCount = 0;
+    let linkedCount = 0;
+
+    cited.forEach((pt, idx) => {
+      if (!pt) return;
+      const chosenId = forceAllTemp ? '__TEMP__' : pt.targetPersonId;
+      if (chosenId === '__SKIP__') return;
+
+      let pTarget = null;
+      if (chosenId && chosenId !== '__TEMP__') {
+        pTarget = db.people.find(x => x.id === chosenId);
+      } else {
+        const expB = (typeof normalizeEnqueteDateJJMMAAAA === 'function') ? normalizeEnqueteDateJJMMAAAA(pt.birthDate || '') : '';
+        const safeB = /^\d{2}\/\d{2}\/\d{4}$/.test(expB) ? expB : '';
+        pTarget = {
+          id: `temp-${Date.now()}-gps-${idx}`,
+          lastName: pt.last || 'INCONNU',
+          firstName: pt.first || 'À identifier',
+          gender: pt.gender || '',
+          birthDate: safeB,
+          birthPlace: pt.birthPlace || '',
+          deathDate: '',
+          occupation: pt.occupation || '',
+          isTemporary: true,
+          quarantined: true,
+          dataOrigin: 'USER_UNVERIFIED',
+          dataSource: 'QUARANTINE_TEMP',
+          provenance: 'QUARANTINE',
+          spouseIds: [],
+          linkedAppearances: [],
+          events: []
+        };
+        db.people.push(pTarget);
+        createdCount++;
+      }
+      if (!pTarget) return;
+
+      roleToPerson[pt.roleKey] = pTarget;
+      if (Array.isArray(pt.roles)) pt.roles.forEach(rk => { if (!roleToPerson[rk]) roleToPerson[rk] = pTarget; });
+
+      // Sur un Mariage : l'autre époux reçoit aussi l'acte comme acte principal de Mariage
+      if (actKey === 'marriage' && (pt.roleKey === 'bride' || pt.roleKey === 'groom')) {
+        const spEv = (typeof ensureEnqueteDraft === 'function') ? ensureEnqueteDraft(pTarget, 'marriage') : null;
+        if (spEv) {
+          spEv.docId = sharedDocId;
+          spEv.date = officialEv.date || '';
+          spEv.year = officialEv.year || null;
+          spEv.place = officialEv.place || '';
+          spEv.sources = officialEv.sources || '';
+          spEv.gpsVerdict = officialEv.gpsVerdict || '';
+          spEv.extraction = Object.assign({}, officialEv.extraction || {});
+          spEv.sourceFiles = sharedFileRecs.map(f => ({ ...f }));
+          spEv._manualMode = true;
+        }
+        linkedCount++;
+      } else {
+        if (!Array.isArray(pTarget.linkedAppearances)) pTarget.linkedAppearances = [];
+        const dup = pTarget.linkedAppearances.some(a => a && a.docId === sharedDocId && a.roleKey === pt.roleKey);
+        if (!dup) {
+          pTarget.linkedAppearances.push({
+            docId: sharedDocId,
+            actKey,
+            actLabel,
+            roleKey: pt.roleKey,
+            roles: Array.isArray(pt.roles) ? pt.roles.slice() : [pt.roleKey],
+            roleLabel: pt.roleLabel,
+            category: pt.category || 'fan',
+            date: officialEv.date || ext.actDate || ext.date || '',
+            year: officialEv.year || null,
+            place: officialEv.place || ext.place || ext.communeModern || '',
+            subjectPersonId: subjectPerson.id,
+            subjectName,
+            cote: officialEv.sources || ext.cote || '',
+            actNumber: ext.actNumber || '',
+            ageInAct: pt.age || '',
+            occupationInAct: pt.occupation || '',
+            residenceInAct: pt.residence || '',
+            aliveChoice: pt.aliveChoice || '',
+            signatureInAct: pt.signature || '',
+            sourceFiles: sharedFileRecs.map(f => ({ ...f })),
+            verified: true
+          });
+          linkedCount++;
+        }
+      }
+    });
+
+    // Raccorder les liens familiaux natifs (vase clos)
+    if (actKey === 'marriage') {
+      const gP = roleToPerson.groom, bP = roleToPerson.bride;
+      if (gP && bP) linkSpouses(gP, bP);
+      if (gP && roleToPerson.groomFather && !gP.fatherId) gP.fatherId = roleToPerson.groomFather.id;
+      if (gP && roleToPerson.groomMother && !gP.motherId) gP.motherId = roleToPerson.groomMother.id;
+      if (roleToPerson.groomFather && roleToPerson.groomMother) linkSpouses(roleToPerson.groomFather, roleToPerson.groomMother);
+      if (bP && roleToPerson.brideFather && !bP.fatherId) bP.fatherId = roleToPerson.brideFather.id;
+      if (bP && roleToPerson.brideMother && !bP.motherId) bP.motherId = roleToPerson.brideMother.id;
+      if (roleToPerson.brideFather && roleToPerson.brideMother) linkSpouses(roleToPerson.brideFather, roleToPerson.brideMother);
+    } else {
+      const subjP = roleToPerson.subject || subjectPerson;
+      if (subjP && roleToPerson.father && !subjP.fatherId) subjP.fatherId = roleToPerson.father.id;
+      if (subjP && roleToPerson.mother && !subjP.motherId) subjP.motherId = roleToPerson.mother.id;
+      if (roleToPerson.father && roleToPerson.mother) linkSpouses(roleToPerson.father, roleToPerson.mother);
+      if (subjP && roleToPerson.spouse) linkSpouses(subjP, roleToPerson.spouse);
+    }
+
+    if (typeof rebuildGenealogicalEdgesFromPeople === 'function') rebuildGenealogicalEdgesFromPeople();
+    if (typeof saveEnqueteDraftsToStorage === 'function') saveEnqueteDraftsToStorage();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend(true);
+    if (window.Futur3DEngine && typeof Futur3DEngine.refresh === 'function') Futur3DEngine.refresh();
+    if (typeof updateFuturCompareBadge === 'function') updateFuturCompareBadge();
+    if (typeof renderSourcesView === 'function') renderSourcesView();
+    if (typeof renderFicheDirectoryView === 'function') renderFicheDirectoryView();
+    if (typeof renderPersonFiche === 'function' && activeFichePersonId) renderPersonFiche();
+
+    closePostGpsCitedSheet();
+    if (typeof showToast === 'function') {
+      showToast(`${linkedCount} apparition(s) enregistrée(s)${createdCount ? ` · ${createdCount} fiche(s) temporaire(s)` : ''}`);
+    }
+  }
+
+  window._extractCmpHelpers = {
+    findTreeSourceForRow: _findTreeSourceForRow,
+    strictCompareFullName: _strictCompareFullName,
+    strictDatesEqual: _strictDatesEqual,
+    isCompareCellEmpty: _isCompareCellEmpty,
+    splitLastFirstInput: _splitLastFirstInput,
+    updateNativePersonFieldEverywhere: updateNativePersonFieldEverywhere
+  };
+  window.openExtractVsTreeCompareSheet = openExtractVsTreeCompareSheet;
+  window.closeExtractVsTreeCompareSheet = closeExtractVsTreeCompareSheet;
+  window.toggleExtractCompareRowDrawer = toggleExtractCompareRowDrawer;
+  window.toggleExtractCompareEditMode = toggleExtractCompareEditMode;
+  window.openExtractCompareQuickLook = openExtractCompareQuickLook;
+  window.applyExtractCompareInlineEdit = applyExtractCompareInlineEdit;
+  window.handleExtractCompareChooseTemp = handleExtractCompareChooseTemp;
+  window.handleExtractCompareChooseTree = handleExtractCompareChooseTree;
+  window.openBatchPrimaryCompareSheet = openBatchPrimaryCompareSheet;
+  window.commitCitedPeopleListDirect = function (subjectPerson, actKey, officialEv, citedList) {
+    if (!subjectPerson || !officialEv || !Array.isArray(citedList) || !citedList.length) return;
+    _postGpsState = {
+      step: 'review',
+      subjectPerson,
+      actKey: actKey || 'other',
+      officialEv,
+      ext: (officialEv.extraction && typeof officialEv.extraction === 'object') ? officialEv.extraction : {},
+      cited: citedList
+    };
+    commitPostGpsCitedPeople(false);
+  };
+
+  /* ========================================================================
+     PERSISTANCE & AUTO-RÉPARATION DES APPARITIONS LIÉES (FAMILLE & CERCLE FAN)
+     - Sauvegarde un miroir compact localStorage (lignee_person_meta_v1) en plus
+       de SQLite pour survivre à tout F5 même sans redémarrer app.py.
+     - Reconstruit automatiquement les linkedAppearances perdues des fiches
+       temp-*-gps-* à partir des brouillons/actes déjà présents dans l'app.
+     ======================================================================== */
+  function _compactSourceFilesForSidecar(files) {
+    if (!Array.isArray(files)) return [];
+    return files.map(f => {
+      if (!f || typeof f !== 'object') return null;
+      const rec = {
+        id: f.id || '',
+        name: f.name || '',
+        type: f.type || '',
+        size: f.size || 0,
+        url: f.url || ''
+      };
+      if (f.isHighlightView) rec.isHighlightView = true;
+      if (!rec.url && f.dataUrl && String(f.dataUrl).length < 60000) rec.dataUrl = f.dataUrl;
+      return rec;
+    }).filter(Boolean);
+  }
+
+  function savePersonMetaSidecar() {
+    if (typeof db === 'undefined' || !db || !Array.isArray(db.people)) return;
+    try {
+      const map = {};
+      db.people.forEach(p => {
+        if (!p || !p.id) return;
+        const entry = {};
+        if (Array.isArray(p.linkedAppearances) && p.linkedAppearances.length > 0) {
+          entry.linkedAppearances = p.linkedAppearances.map(a => a ? Object.assign({}, a, {
+            sourceFiles: _compactSourceFilesForSidecar(a.sourceFiles)
+          }) : null).filter(Boolean);
+        }
+        ['isTemporary', 'quarantined', 'dataOrigin', 'dataSource', 'provenance', 'birthDate', 'birthPlace', 'deathDate', 'residence', 'isVillageStudy'].forEach(k => {
+          if (p[k] !== undefined && p[k] !== null && p[k] !== '') entry[k] = p[k];
+        });
+        if (Object.keys(entry).length > 0) map[p.id] = entry;
+      });
+      const key = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_person_meta_v1') : 'lignee_person_meta_v1';
+      localStorage.setItem(key, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function hydratePersonMetaSidecar() {
+    if (typeof db === 'undefined' || !db || !Array.isArray(db.people)) return;
+    let map = null;
+    try {
+      const key = (typeof treeStorageKey === 'function') ? treeStorageKey('lignee_person_meta_v1') : 'lignee_person_meta_v1';
+      const raw = localStorage.getItem(key);
+      if (raw) map = JSON.parse(raw);
+    } catch (_) {}
+    db.people.forEach(p => {
+      if (!p || !p.id) return;
+      if (String(p.id).startsWith('temp-')) {
+        if (p.isTemporary === undefined) p.isTemporary = true;
+        if (p.quarantined === undefined) p.quarantined = true;
+        if (!p.dataOrigin) p.dataOrigin = 'USER_UNVERIFIED';
+      }
+      const saved = (map && typeof map === 'object') ? map[p.id] : null;
+      if (!saved || typeof saved !== 'object') return;
+      if ((!Array.isArray(p.linkedAppearances) || p.linkedAppearances.length === 0) && Array.isArray(saved.linkedAppearances) && saved.linkedAppearances.length > 0) {
+        p.linkedAppearances = saved.linkedAppearances;
+      }
+      ['isTemporary', 'quarantined', 'dataOrigin', 'dataSource', 'provenance', 'birthDate', 'birthPlace', 'deathDate', 'isVillageStudy'].forEach(k => {
+        if ((p[k] === undefined || p[k] === null || p[k] === '') && saved[k] !== undefined) {
+          p[k] = saved[k];
+        }
+      });
+    });
+  }
+
+  function rehydrateMissingLinkedAppearances() {
+    if (typeof db === 'undefined' || !db || !Array.isArray(db.people) || typeof _extractAllActParticipants !== 'function') return 0;
+    const actLabels = { birth: 'Naissance', marriage: 'Mariage', death: 'Décès', other: 'Autres' };
+    const peopleById = new Map(db.people.map(p => [p.id, p]));
+    const collectedActs = [];
+    const seenActSig = new Set();
+
+    const pushAct = (subj, actKey, ev) => {
+      if (!subj || !ev || !ev.extraction || typeof ev.extraction !== 'object') return;
+      if (Object.keys(ev.extraction).length === 0) return;
+      const sig = `${subj.id}::${actKey}::${ev.docId || ''}`;
+      if (seenActSig.has(sig)) return;
+      seenActSig.add(sig);
+      collectedActs.push({ subj, actKey, ev });
+    };
+
+    if (typeof enqueteDrafts !== 'undefined' && enqueteDrafts && typeof enqueteDrafts === 'object') {
+      Object.keys(enqueteDrafts).forEach(dk => {
+        const dr = enqueteDrafts[dk];
+        if (!dr) return;
+        const parts = dk.split('::');
+        const pid = dr.personId || parts[0];
+        const actKey = dr.actKey || parts[1] || 'other';
+        const subj = peopleById.get(pid);
+        if (subj) pushAct(subj, actKey, dr);
+      });
+    }
+    db.people.forEach(p => {
+      if (!p || !Array.isArray(p.events)) return;
+      ['birth', 'marriage', 'death', 'other'].forEach(k => {
+        const ev = (typeof findEnqueteEvent === 'function') ? findEnqueteEvent(p, k) : null;
+        if (ev && ev.extraction && Object.keys(ev.extraction).length > 0) pushAct(p, k, ev);
+      });
+    });
+
+    if (!collectedActs.length) return 0;
+
+    const handledDocKey = new Set();
+    let recovered = 0;
+
+    const getTempTimestamp = (id) => {
+      const m = /^temp-(\d+)/.exec(String(id || ''));
+      return m ? Number(m[1]) : 0;
+    };
+
+    collectedActs.forEach(({ subj, actKey, ev }) => {
+      const ext = ev.extraction || {};
+      const sharedDocId = ev.docId || `doc-${subj.id}-${actKey}`;
+      const dedupKey = ev.docId ? `doc::${ev.docId}` : `subj::${subj.id}::${actKey}`;
+      if (handledDocKey.has(dedupKey)) return;
+      handledDocKey.add(dedupKey);
+
+      const allPts = _extractAllActParticipants(ext, actKey);
+      if (!allPts.length) return;
+      const files = Array.isArray(ev.sourceFiles) ? ev.sourceFiles : [];
+      const subjectName = `${(subj.lastName || '').toUpperCase()} ${subj.firstName || ''}`.trim();
+      const usedPersonIdsOnAct = new Set([subj.id]);
+
+      if (actKey === 'marriage') {
+        db.people.forEach(other => {
+          if (!other || other.id === subj.id) return;
+          const dr = (typeof getEnqueteDraft === 'function') ? getEnqueteDraft(other.id, 'marriage') : null;
+          if (dr && ((ev.docId && dr.docId === ev.docId) || (Array.isArray(subj.spouseIds) && subj.spouseIds.includes(other.id)))) {
+            usedPersonIdsOnAct.add(other.id);
+          }
+        });
+      }
+
+      allPts.forEach(pt => {
+        if (!pt || (!pt.last && !pt.first)) return;
+        if (actKey !== 'marriage' && pt.roleKey === 'subject') return;
+        if (actKey === 'marriage' && (pt.roleKey === 'groom' || pt.roleKey === 'bride')) return;
+
+        const alreadyHas = db.people.some(cand =>
+          Array.isArray(cand.linkedAppearances) && cand.linkedAppearances.some(a =>
+            a && (
+              (ev.docId && a.docId === ev.docId && a.roleKey === pt.roleKey) ||
+              (a.subjectPersonId === subj.id && a.actKey === actKey && a.roleKey === pt.roleKey)
+            )
+          )
+        );
+        if (alreadyHas) return;
+
+        let target = null;
+
+        if (pt.roleKey === 'father' || pt.roleKey === 'groomFather') {
+          if (subj.fatherId && peopleById.has(subj.fatherId)) target = peopleById.get(subj.fatherId);
+        } else if (pt.roleKey === 'mother' || pt.roleKey === 'groomMother') {
+          if (subj.motherId && peopleById.has(subj.motherId)) target = peopleById.get(subj.motherId);
+        } else if (pt.roleKey === 'brideFather' || pt.roleKey === 'brideMother') {
+          const spId = Array.isArray(subj.spouseIds) ? subj.spouseIds.find(sid => peopleById.has(sid)) : null;
+          const spP = spId ? peopleById.get(spId) : null;
+          if (spP) {
+            const pid = pt.roleKey === 'brideFather' ? spP.fatherId : spP.motherId;
+            if (pid && peopleById.has(pid)) target = peopleById.get(pid);
+          }
+        }
+
+        if (!target && typeof _auditCompareNames === 'function') {
+          const matches = db.people.filter(cand => {
+            if (!cand || usedPersonIdsOnAct.has(cand.id)) return false;
+            if (!String(cand.id).startsWith('temp-') && !cand.isTemporary) return false;
+            const cmp = _auditCompareNames(cand.lastName, cand.firstName, pt.last, pt.first);
+            return cmp.level === 'exact' || cmp.level === 'tolerated';
+          });
+          matches.sort((a, b) => {
+            const aExact = _auditCompareNames(a.lastName, a.firstName, pt.last, pt.first).level === 'exact' ? 1 : 0;
+            const bExact = _auditCompareNames(b.lastName, b.firstName, pt.last, pt.first).level === 'exact' ? 1 : 0;
+            if (aExact !== bExact) return bExact - aExact;
+            return getTempTimestamp(b.id) - getTempTimestamp(a.id);
+          });
+          if (matches.length > 0) target = matches[0];
+        }
+
+        if (!target) return;
+        usedPersonIdsOnAct.add(target.id);
+        if (!Array.isArray(target.linkedAppearances)) target.linkedAppearances = [];
+        target.linkedAppearances.push({
+          docId: sharedDocId,
+          actKey,
+          actLabel: actLabels[actKey] || 'Acte',
+          roleKey: pt.roleKey,
+          roles: Array.isArray(pt.roles) ? pt.roles.slice() : [pt.roleKey],
+          roleLabel: pt.roleLabel,
+          category: pt.category || 'fan',
+          date: ev.date || ext.actDate || ext.date || '',
+          year: ev.year || null,
+          place: ev.place || ext.place || ext.communeModern || '',
+          subjectPersonId: subj.id,
+          subjectName,
+          cote: ev.sources || ext.cote || '',
+          actNumber: ext.actNumber || '',
+          ageInAct: pt.age || '',
+          occupationInAct: pt.occupation || '',
+          residenceInAct: pt.residence || '',
+          aliveChoice: pt.aliveChoice || '',
+          signatureInAct: pt.signature || '',
+          sourceFiles: files.map(f => ({ ...f })),
+          verified: true
+        });
+        recovered++;
+      });
+    });
+
+    if (recovered > 0) {
+      savePersonMetaSidecar();
+    }
+    return recovered;
+  }
+
+  function purgeSourcelessOrphanTempPeople() {
+    if (typeof db === 'undefined' || !db || !Array.isArray(db.people) || typeof _personHasRealSourceDoc !== 'function') return 0;
+    const isTempRec = (p) => !!(p && (p.isTemporary || p.dataSource === 'QUARANTINE_TEMP' || p.provenance === 'QUARANTINE' || String(p.id || '').startsWith('temp-')));
+    // Identifier d'abord toutes les personnes soutenues par au moins 1 vrai document/brouillon/apparition liée
+    const backedIds = new Set(db.people.filter(p => p && (!isTempRec(p) || _personHasRealSourceDoc(p))).map(p => p.id));
+    // Garder aussi tout parent direct d'une personne réellement sourcée (cas exceptionnel)
+    db.people.forEach(p => {
+      if (!p || !backedIds.has(p.id)) return;
+      if (p.fatherId) backedIds.add(p.fatherId);
+      if (p.motherId) backedIds.add(p.motherId);
+    });
+    const orphanIds = new Set();
+    db.people.forEach(p => {
+      if (!p || p.id === db.rootPersonId) return;
+      if (isTempRec(p) && !_personHasRealSourceDoc(p) && !backedIds.has(p.id)) {
+        orphanIds.add(p.id);
+      }
+    });
+    if (orphanIds.size === 0) return 0;
+    db.people = db.people.filter(p => p && !orphanIds.has(p.id));
+    db.people.forEach(p => {
+      if (!p) return;
+      if (p.fatherId && orphanIds.has(p.fatherId)) p.fatherId = null;
+      if (p.motherId && orphanIds.has(p.motherId)) p.motherId = null;
+      if (Array.isArray(p.spouseIds)) p.spouseIds = p.spouseIds.filter(sid => !orphanIds.has(sid));
+    });
+    savePersonMetaSidecar();
+    if (typeof syncDataToBackend === 'function') syncDataToBackend();
+    return orphanIds.size;
+  }
+
+  window.savePersonMetaSidecar = savePersonMetaSidecar;
+  window.hydratePersonMetaSidecar = hydratePersonMetaSidecar;
+  window.rehydrateMissingLinkedAppearances = rehydrateMissingLinkedAppearances;
+  window.purgeSourcelessOrphanTempPeople = purgeSourcelessOrphanTempPeople;
+  window.openPostGpsCitedPeopleSheet = openPostGpsCitedPeopleSheet;
+  window.closePostGpsCitedSheet = closePostGpsCitedSheet;
+  window.setPostGpsCitedStep = setPostGpsCitedStep;
+  window.updatePostGpsCitedTarget = updatePostGpsCitedTarget;
+  window.openPostGpsCompareForIdx = openPostGpsCompareForIdx;
+  window.commitPostGpsCitedPeople = commitPostGpsCitedPeople;
 })();
